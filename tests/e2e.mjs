@@ -64,6 +64,13 @@ async function onboard(p, a) {
 
 const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronica-v2')));
 const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
+// Vontade: abre o painel de trocas, escolhe uma e confirma que passou.
+async function resist(pg, key, swap) {
+  await pg.locator(`.qbtn[data-id=tpl-resist-${key}]`).click();
+  await pg.locator('.sheet .crave-tip').waitFor();
+  if (swap) { await pg.locator(`[data-act=swap-pick][data-swap=${swap}]`).click(); await pg.locator('[data-act=swap-done]').click(); }
+  else await pg.locator('.sheet [data-act=quick]').click();
+}
 const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
 
 const A = { goal: 'gordura', prio: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], train: 'musculacao', trainDays: [1, 2, 4, 5], times: { wake: '06:30', workStart: '08:00', workEnd: '17:30' }, track: ['cigarro', 'alcool'] };
@@ -111,16 +118,18 @@ await step('Checklist: copo de água, salada e escolha de disciplina em um toque
   await p.locator('.plus[data-id=tpl-agua]').click(); await p.waitForTimeout(500);
   assert.match(await p.locator('.check:has(.plus[data-id=tpl-agua])').innerText(), /250 ml \/ 2 L/);
   await p.locator('.cbox[data-id=tpl-salada]').click(); await p.waitForTimeout(500);
-  await p.locator('.qbtn:has-text("Não fumei")').click(); await p.waitForTimeout(500);
+  assert.equal(await p.locator('.qbtn:has-text("Quero fumar")').count(), 1, 'botão de vontade');
+  await resist(p, 'cigarro', 'aguaGas'); await p.waitForTimeout(500);
   const st = await getState(p);
-  assert.equal(xpOf(st, 'vitalidade'), 10); assert.equal(xpOf(st, 'disciplina'), 15);
-  assert.equal(st.logs.length, 3);
+  assert.equal(xpOf(st, 'vitalidade'), 10 + 5, 'salada + troca (água com gás → Vitalidade)'); assert.equal(xpOf(st, 'disciplina'), 15);
+  assert.equal(st.logs.length, 4, 'copo, salada, vontade vencida e a troca');
   assert.match(await p.locator('.daycard').innerText(), /1 de \d+ feitas/);
 });
 
 await step('Toque duplo não duplica XP', async () => {
   const before = await getState(p);
-  await p.locator('.qbtn:has-text("Não bebi")').dblclick(); await p.waitForTimeout(500);
+  await p.locator('.qbtn[data-id=tpl-resist-alcool]').click();
+  await p.locator('.sheet [data-act=quick]').click(); await p.waitForTimeout(500);
   await p.locator('.plus[data-id=tpl-agua]').dblclick(); await p.waitForTimeout(500);
   const st = await getState(p);
   assert.equal(st.logs.length, before.logs.length + 2, 'um "não bebi" e um copo — o segundo toque rápido é ignorado');
@@ -129,10 +138,10 @@ await step('Toque duplo não duplica XP', async () => {
 
 await step('Subir de nível preserva o excedente e desfazer corrige', async () => {
   const st = await getState(p);
-  st.logs = st.logs.filter((l) => l.rule?.group !== 'impulso');
+  st.logs = st.logs.filter((l) => !['impulso', 'troca'].includes(l.rule?.group));
   st.logs.push({ id: 'seed', day: '2026-11-01', ts: 1, name: 'Base', attr: 'disciplina', xp: 190, type: 'legacy', missionId: null });
   await setState(p, st); await p.reload(); await p.waitForTimeout(300);
-  await p.locator('.qbtn:has-text("Não fumei")').click();
+  await resist(p, 'cigarro', 'respirar');
   await p.locator('.levelup').waitFor({ timeout: 4000 });
   assert.match(await p.locator('.levelup .msg').innerText(), /Disciplina alcançou o nível 3/);
   if (SHOTS) { await p.waitForTimeout(1300); await p.screenshot({ path: SHOTS + '/e2e-levelup.png' }); }
@@ -143,10 +152,10 @@ await step('Subir de nível preserva o excedente e desfazer corrige', async () =
   assert.match(await card.innerText(), /Nível 3[\s\S]*5\/100 · faltam 95/);
   // geral: soma 15 uma vez
   const s2 = await getState(p);
-  assert.equal(xpOf(s2), 10 + 190 + 15); // salada + base + escolha
+  assert.equal(xpOf(s2), 10 + 190 + 15 + 5); // salada + base + vontade + troca
   // desfazer pelo histórico
   await p.locator('.tabbar [data-v=historico]').click();
-  await p.locator('.log:has-text("não fumei") [data-act=undo-log]').first().click();
+  await p.locator('.log:has-text("Venci a vontade de fumar") [data-act=undo-log]').first().click();
   await p.locator('[data-act=undo-confirm]').click(); await p.waitForTimeout(400);
   await p.locator('.tabbar [data-v=ficha]').click();
   assert.match(await p.locator('.attr:has-text("DISCIPLINA")').innerText(), /Nível 2[\s\S]*90\/100/);
@@ -205,7 +214,9 @@ await step('Adicionar e remover atividade (luta) nos Ajustes', async () => {
   await p.locator('.tabbar [data-v=hoje]').click();
   assert.ok(await p.locator('.qbtn[data-act=impulses]').count(), 'com 3 vontades, um botão agrupado');
   await p.locator('.qbtn[data-act=impulses]').click();
-  await p.locator('.sheet [data-act=quick][data-id=tpl-resist-doce]').click();
+  await p.locator('.sheet [data-act=craving][data-id=tpl-resist-doce]').click();
+  await p.locator('.sheet [data-act=swap-pick][data-swap=fruta]').click();
+  await p.locator('[data-act=swap-done]').click();
   await p.waitForTimeout(500);
   st = await getState(p);
   assert.ok(st.logs.some((x) => x.missionId === 'tpl-resist-doce'));
@@ -214,6 +225,23 @@ await step('Adicionar e remover atividade (luta) nos Ajustes', async () => {
   await p.locator('[data-act=track][data-k=doce]').click();
   await p.locator('[data-act=sheet-scrim]').click({ position: { x: 5, y: 5 } }).catch(() => {});
   await p.waitForTimeout(300);
+});
+
+await step('Vontade: trocas sugeridas, cronômetro da troca e "cedi" sem punição', async () => {
+  await p.locator('.tabbar [data-v=hoje]').click();
+  const before = await getState(p);
+  await p.locator('.qbtn[data-id=tpl-resist-cigarro]').click();
+  const swaps = await p.locator('.sheet [data-act=swap-pick]').count();
+  assert.ok(swaps >= 4, 'ao menos 4 trocas');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-vontade.png' });
+  await p.locator('[data-act=swap-pick][data-swap=mexer]').click();
+  await p.locator('#sw-start').click(); await p.waitForTimeout(1200);
+  assert.match(await p.locator('#sw-clock').innerText(), /^04:5\d$/);
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-troca.png' });
+  await p.locator('.sheet [data-act=gave-in]').first().click(); await p.waitForTimeout(400);
+  const after = await getState(p);
+  assert.equal(after.logs.length, before.logs.length, 'ceder não registra nem tira XP');
+  assert.match(await p.locator('#toast-root').innerText(), /nada foi descontado/);
 });
 
 await step('Importar o mesmo backup duas vezes não duplica', async () => {
@@ -337,9 +365,9 @@ await step('Reduzir Movimento: celebração sem animação', async () => {
   const c = await mkctx({ reducedMotion: 'reduce' });
   const q = await c.newPage();
   const st = await getState(p);
-  st.logs = st.logs.filter((l) => l.rule?.group !== 'impulso');
+  st.logs = st.logs.filter((l) => !['impulso', 'troca'].includes(l.rule?.group));
   await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
-  await q.locator('.qbtn:has-text("Não fumei")').click();
+  await resist(q, 'cigarro');
   await q.locator('.levelup').waitFor({ timeout: 3000 });
   const dur = await q.evaluate(() => getComputedStyle(document.querySelector('.levelup .core')).animationDuration);
   assert.ok(parseFloat(dur) < 0.01, 'duração ' + dur);

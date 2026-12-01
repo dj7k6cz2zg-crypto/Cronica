@@ -58,7 +58,23 @@ Cada ação gera um registro com id próprio, e toques repetidos em menos de 1,5
 
 ## Vontades acompanhadas
 
-Cigarro, álcool, doce, fast food e rolagem no celular. Cada uma é independente e começa desligada. Cigarro e álcool são privados e podem ser ocultados nos resumos. Com até duas vontades ativas, cada uma tem seu botão na barra; com mais, elas ficam agrupadas em "Segurei".
+Cigarro, álcool, doce, fast food e rolagem no celular. Cada uma é independente e começa desligada. Cigarro e álcool são privados e podem ser ocultados nos resumos.
+
+Quando a vontade bate, você toca no botão ("Quero fumar", "Quero doce"…) e o app **age**:
+
+1. Explica que a vontade é uma onda curta. A fissura de nicotina costuma durar de 3 a 5 minutos; a de doce, de 10 a 15, e muitas vezes é sede ou cansaço.
+2. Oferece **trocas concretas**, cada uma com o porquê:
+   - **cigarro**: respirar fundo 10 vezes, beber água com gás gelada, caminhar rápido ou subir escadas por 5 min, mastigar chiclete sem açúcar ou cenoura, esperar 5 min observando a vontade;
+   - **álcool**: trocar por uma bebida sem álcool, comer algo com proteína (fome, raiva, solidão e cansaço aumentam a vontade), sair do lugar por 10 min, mandar mensagem para alguém;
+   - **doce**: comer uma fruta, beber água ou chá, caminhar, escovar os dentes, ou, como versão menos pior, dois quadradinhos de chocolate 70%;
+   - **fast food**: lanche rápido feito em casa, um copo de água e 10 min de espera, comer algo com proteína, planejar a versão caseira;
+   - **rolagem no celular**: deixar o celular em outro cômodo por 15 min, alongar, ler 5 páginas, resolver uma tarefa de 2 min.
+3. Trocas com duração têm cronômetro.
+4. No fim:
+   - **"A vontade passou"** dá Disciplina (15 XP na primeira do dia) **mais 5 XP da troca**, nos atributos dela (até 5 trocas por dia);
+   - **"Cedi desta vez"** não registra nem desconta nada, só deixa uma mensagem de apoio.
+
+Com até duas vontades ativas, cada uma tem seu botão na barra; com mais, elas ficam agrupadas em "Vontade".
 
 ## Migração da Trilha
 

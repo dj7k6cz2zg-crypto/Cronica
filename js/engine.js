@@ -132,14 +132,49 @@ export const DAY_XP = 20;
 const TRIGGER_XP = 5;
 
 // Vontades que a pessoa pode escolher acompanhar (todas desligadas por padrão).
-export const IMPULSES = {
-  cigarro: { label: 'Cigarro', name: 'Tive vontade e não fumei', short: 'Não fumei', icon: 'shield', sensitive: true, sum: 'sem fumar', attrs: { disciplina: 1 } },
-  alcool: { label: 'Álcool', name: 'Tive vontade e escolhi não beber', short: 'Não bebi', icon: 'shield', sensitive: true, sum: 'sem beber', attrs: { disciplina: 1 } },
-  doce: { label: 'Doce', name: 'Tive vontade de doce e escolhi outra coisa', short: 'Sem doce', icon: 'candy', sum: 'sem doce', attrs: { disciplina: 0.7, vitalidade: 0.3 } },
-  fastfood: { label: 'Fast food', name: 'Tive vontade de fast food e comi comida de verdade', short: 'Sem fast food', icon: 'leaf', sum: 'sem fast food', attrs: { disciplina: 0.7, vitalidade: 0.3 } },
-  redes: { label: 'Rolagem no celular', name: 'Ia rolar o feed e larguei o celular', short: 'Larguei o celular', icon: 'phone', sum: 'sem rolagem', attrs: { disciplina: 0.6, foco: 0.4 } },
-  outro: { label: 'Outro impulso', name: 'Segurei um impulso', short: 'Segurei', icon: 'shield', sum: 'outros impulsos', attrs: { disciplina: 1 } },
+// Trocas: ações curtas e concretas para atravessar a vontade. A fissura costuma
+// subir, atingir o pico e passar em poucos minutos — a troca ocupa corpo e mente
+// nesse intervalo. Cada troca tem efeito próprio (attrs) e vale 5 XP (até 5/dia).
+const S = {
+  respirar: { id: 'respirar', name: 'Respire fundo 10 vezes', minutes: 2, icon: 'mind', attrs: { foco: 0.6, vitalidade: 0.4 }, how: 'Inspire pelo nariz contando 4, segure 4, solte pela boca contando 6.', why: 'Respiração lenta acalma o corpo e reduz a intensidade da fissura.' },
+  aguaGas: { id: 'aguaGas', name: 'Beba um copo de água com gás gelada', minutes: 0, icon: 'drop', attrs: { vitalidade: 1 }, how: 'Aos goles, devagar. Com limão, se tiver.', why: 'Ocupa a boca e as mãos e dá a sensação de "pausa" que o cigarro dava.' },
+  mexer: { id: 'mexer', name: 'Caminhe rápido ou suba escadas por 5 min', minutes: 5, icon: 'run', attrs: { vitalidade: 0.6, forca: 0.4 }, how: 'Qualquer movimento que acelere a respiração: escada, quarteirão, 30 polichinelos.', why: 'Exercício curto reduz a fissura de nicotina e de doce de forma comprovada.' },
+  mastigar: { id: 'mastigar', name: 'Mastigue algo: chiclete sem açúcar ou cenoura', minutes: 0, icon: 'leaf', attrs: { disciplina: 0.7, vitalidade: 0.3 }, how: 'Chiclete sem açúcar, palito de cenoura, cravo ou canela em pau.', why: 'Substitui o gesto mão-boca, que é metade do hábito.' },
+  esperar: { id: 'esperar', name: 'Espere 5 minutos, só observando a vontade', minutes: 5, icon: 'hourglass', attrs: { disciplina: 0.6, foco: 0.4 }, how: 'Sinta onde a vontade aparece no corpo e deixe ela subir e descer, como uma onda.', why: 'Vontade é onda: não precisa obedecer, só esperar o pico passar.' },
+  semAlcool: { id: 'semAlcool', name: 'Troque por uma bebida sem álcool', minutes: 0, icon: 'drop', attrs: { vitalidade: 0.6, disciplina: 0.4 }, how: 'Água com gás e limão, kombucha, chá gelado ou cerveja zero — num copo bonito.', why: 'Mantém o ritual de "ter algo na mão" sem o álcool.' },
+  comer: { id: 'comer', name: 'Coma algo com proteína', minutes: 0, icon: 'leaf', attrs: { vitalidade: 0.6, forca: 0.4 }, how: 'Iogurte natural, ovos, castanhas ou um sanduíche simples.', why: 'Fome, raiva, solidão e cansaço aumentam a vontade de beber; comer resolve a primeira.' },
+  sairGatilho: { id: 'sairGatilho', name: 'Saia do lugar por 10 minutos', minutes: 10, icon: 'walk', attrs: { vitalidade: 0.5, disciplina: 0.5 }, how: 'Dê uma volta, mude de cômodo ou de ambiente.', why: 'Longe do gatilho (bar, geladeira, sofá) a vontade perde força.' },
+  ligar: { id: 'ligar', name: 'Mande mensagem ou ligue para alguém', minutes: 0, icon: 'phone', attrs: { disciplina: 0.6, foco: 0.4 }, how: 'Alguém de confiança. Não precisa falar da vontade.', why: 'Conexão social é um dos melhores freios para o impulso de beber.' },
+  fruta: { id: 'fruta', name: 'Coma uma fruta', minutes: 0, icon: 'leaf', attrs: { vitalidade: 1 }, how: 'Banana, maçã, uvas, manga — a mais doce que tiver.', why: 'Alivia a vontade de doce com açúcar natural e fibras, que saciam mais.' },
+  cha: { id: 'cha', name: 'Beba água ou um chá', minutes: 0, icon: 'drop', attrs: { vitalidade: 1 }, how: 'Um copo cheio. Chá de canela ou hortelã ajuda no "gosto de doce".', why: 'Sede e cansaço costumam se disfarçar de vontade de doce.' },
+  dentes: { id: 'dentes', name: 'Escove os dentes ou masque chiclete de menta', minutes: 2, icon: 'star', attrs: { disciplina: 1 }, how: 'Escovar sinaliza ao cérebro que a refeição acabou.', why: 'O gosto de menta corta a vontade de doce.' },
+  chocolate: { id: 'chocolate', name: 'Dois quadradinhos de chocolate 70%', minutes: 0, icon: 'candy', attrs: { vitalidade: 0.5, disciplina: 0.5 }, how: 'Coma devagar, sentado, sem tela.', why: 'Se a vontade não passar, a versão menos pior: pouco açúcar e porção pequena.' },
+  caseiro: { id: 'caseiro', name: 'Faça um lanche rápido em casa', minutes: 10, icon: 'leaf', attrs: { vitalidade: 0.7, disciplina: 0.3 }, how: 'Ovos mexidos, sanduíche natural, tapioca com frango — pronto em 10 min.', why: 'Mata a fome de verdade com comida de verdade e menos sal e gordura.' },
+  aguaEspera: { id: 'aguaEspera', name: 'Beba um copo de água e espere 10 minutos', minutes: 10, icon: 'drop', attrs: { vitalidade: 0.6, disciplina: 0.4 }, how: 'Depois de 10 min, veja se ainda é fome ou era só vontade.', why: 'Muitas vezes o impulso é tédio ou sede, e passa.' },
+  versaoCaseira: { id: 'versaoCaseira', name: 'Planeje a versão caseira para o fim de semana', minutes: 0, icon: 'scroll', attrs: { disciplina: 0.7, prosperidade: 0.3 }, how: 'Hambúrguer caseiro, batata no forno ou pizza de frigideira.', why: 'Adiar com um plano concreto diminui a urgência agora.' },
+  celularLonge: { id: 'celularLonge', name: 'Deixe o celular em outro cômodo por 15 min', minutes: 15, icon: 'phone', attrs: { foco: 0.8, disciplina: 0.2 }, how: 'Fora do alcance da mão, de preferência virado para baixo.', why: 'Distância física corta o gesto automático de pegar o celular.' },
+  ler: { id: 'ler', name: 'Leia 5 páginas de um livro', minutes: 10, icon: 'book', attrs: { inteligencia: 0.7, foco: 0.3 }, how: 'Papel ou leitor digital — nada de feed.', why: 'Troca o estímulo rápido por atenção sustentada.' },
+  alongar: { id: 'alongar', name: 'Levante e alongue por 2 minutos', minutes: 2, icon: 'spine', attrs: { vitalidade: 0.7, forca: 0.3 }, how: 'Pescoço, ombros e costas — o corpo agradece depois do celular.', why: 'Mudar a postura quebra o piloto automático da rolagem.' },
+  tarefinha: { id: 'tarefinha', name: 'Resolva uma tarefa de 2 minutos', minutes: 2, icon: 'scroll', attrs: { prosperidade: 0.5, disciplina: 0.5 }, how: 'Responder aquela mensagem, guardar algo, pagar uma conta.', why: 'Dá a sensação de recompensa que o feed promete, mas de verdade.' },
 };
+
+// Vontades que a pessoa pode escolher acompanhar (todas desligadas por padrão).
+export const IMPULSES = {
+  cigarro: { label: 'Cigarro', want: 'Quero fumar', title: 'Vontade de fumar', name: 'Venci a vontade de fumar', icon: 'shield', sensitive: true, sum: 'sem fumar', attrs: { disciplina: 1 },
+    tip: 'A fissura de nicotina dura em geral de 3 a 5 minutos. Escolha uma troca e atravesse a onda.', swaps: [S.respirar, S.aguaGas, S.mexer, S.mastigar, S.esperar] },
+  alcool: { label: 'Álcool', want: 'Quero beber', title: 'Vontade de beber', name: 'Venci a vontade de beber', icon: 'shield', sensitive: true, sum: 'sem beber', attrs: { disciplina: 1 },
+    tip: 'Pergunte-se: estou com fome, irritado, sozinho ou cansado? Escolha uma troca para os próximos minutos.', swaps: [S.semAlcool, S.comer, S.sairGatilho, S.ligar, S.esperar] },
+  doce: { label: 'Doce', want: 'Quero doce', title: 'Vontade de doce', name: 'Venci a vontade de doce', icon: 'candy', sum: 'sem doce', attrs: { disciplina: 0.7, vitalidade: 0.3 },
+    tip: 'A vontade de doce costuma passar em 10 a 15 minutos — e muitas vezes é sede ou cansaço.', swaps: [S.fruta, S.cha, S.mexer, S.dentes, S.chocolate] },
+  fastfood: { label: 'Fast food', want: 'Quero fast food', title: 'Vontade de fast food', name: 'Venci a vontade de fast food', icon: 'leaf', sum: 'sem fast food', attrs: { disciplina: 0.7, vitalidade: 0.3 },
+    tip: 'Fome de verdade se resolve com comida de verdade. Escolha uma troca.', swaps: [S.caseiro, S.aguaEspera, S.comer, S.versaoCaseira] },
+  redes: { label: 'Rolagem no celular', want: 'Quero rolar o feed', title: 'Vontade de rolar o feed', name: 'Larguei o celular', icon: 'phone', sum: 'sem rolagem', attrs: { disciplina: 0.6, foco: 0.4 },
+    tip: 'O feed foi feito para prender. Troque por algo que dê a mesma pausa sem o buraco de tempo.', swaps: [S.celularLonge, S.alongar, S.ler, S.tarefinha, S.respirar] },
+  outro: { label: 'Outro impulso', want: 'Bateu um impulso', title: 'Impulso', name: 'Segurei um impulso', icon: 'shield', sum: 'outros impulsos', attrs: { disciplina: 1 },
+    tip: 'Impulsos passam. Ganhe alguns minutos com uma troca.', swaps: [S.respirar, S.esperar, S.mexer, S.cha] },
+};
+for (const i of Object.values(IMPULSES)) i.short = i.want;
+export const SWAP_XP = 5;
 export const TRACKABLE = ['cigarro', 'alcool', 'doce', 'fastfood', 'redes'];
 const IMPULSE_XP = 15;
 
@@ -543,6 +578,14 @@ export function logAction(state0, opts) {
       state.logs.push(log);
     } else if (m.kind === 'habit') {
       log = { ...base, id: uid('l'), type: 'habit', xp: 0, rule: m.rule || { group: 'h:' + m.id, xp: missionXP(m), cap: 1 } };
+      // Vontade vencida com uma troca: a troca vira um registro próprio, com o efeito dela.
+      const sw = m.impulse && opts.swap && IMPULSES[m.impulse].swaps.find((x) => x.id === opts.swap);
+      if (sw) {
+        log.swap = sw.id;
+        log.link = `sw:${log.id}`;
+        state.logs.push({ id: log.link, day, ts: now + 1, name: `Troca: ${sw.name}`, w: sw.attrs, attr: primaryAttr(sw.attrs), xp: 0, type: 'swap', missionId: m.id, link: log.id, rule: { group: 'troca', xp: SWAP_XP, cap: 5 } });
+        rebalance(state, day, 'troca');
+      }
       if (m.activity && isTimed(m.activity)) { log.minutes = opts.minutes || m.minutes; log.rule = budgetRule(m.activity, activityXP(m.activity, log.minutes)) || log.rule; }
       state.logs.push(log);
       rebalance(state, day, log.rule.group);
@@ -607,6 +650,10 @@ export function undoLog(state0, id, today = dayKey()) {
   const before = snapshot(state);
   const [log] = state.logs.splice(i, 1);
   if (log.rule) rebalance(state, log.day, log.rule.group);
+  if (log.link) { // vontade vencida e sua troca saem juntas
+    const j = state.logs.findIndex((l) => l.id === log.link);
+    if (j >= 0) { const [ln] = state.logs.splice(j, 1); if (ln.rule) rebalance(state, ln.day, ln.rule.group); }
+  }
   const gm = log.type === 'progress' && findMission(state, log.missionId);
   if (gm?.goal) reconcileGoal(state, gm, log.day);
   if (log.type === 'complete' && findMission(state, log.missionId)?.goal) {
@@ -1084,7 +1131,7 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
     for (const l of acts) { by[l.name] ||= { n: 0, min: 0 }; by[l.name].n++; by[l.name].min += l.minutes || 0; }
     lines.push({ text: `Atividades fora do plano: ${Object.entries(by).map(([n, v]) => `${n} ${v.n}× (${v.min} min)`).join(', ')}.` });
   }
-  const imp = logs.filter((l) => l.impulse || l.sensitive || findMission(state, l.missionId)?.impulse);
+  const imp = logs.filter((l) => l.type !== 'swap' && (l.impulse || l.sensitive || findMission(state, l.missionId)?.impulse));
   if (imp.length) {
     const keyOf = (l) => l.impulse || l.sensitive || findMission(state, l.missionId)?.impulse || 'outro';
     const shown = hide ? imp.filter((l) => !IMPULSES[keyOf(l)]?.sensitive) : imp;
@@ -1386,7 +1433,7 @@ export function upgradeState(st) {
 
 // ---------------------------------------------------------------- backup, validação e migração
 
-const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day']);
+const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap']);
 
 function cleanLog(l, warn) {
   if (!l || typeof l !== 'object') return null;
@@ -1410,6 +1457,8 @@ function cleanLog(l, warn) {
   if (FREE_CATS[l.cat]) out.cat = l.cat;
   if (INTENSITY[l.intensity]) out.intensity = l.intensity;
   if (l.bonus) out.bonus = true;
+  if (typeof l.swap === 'string') out.swap = l.swap.replace(/[^\w]/g, '').slice(0, 20);
+  if (l.link != null) out.link = safeId(l.link);
   if (out.missionId != null) out.missionId = safeId(out.missionId);
   if (Number(l.minutes) > 0) out.minutes = Number(l.minutes);
   if (Number(l.amount) > 0) out.amount = Math.min(10000, Math.round(Number(l.amount)));

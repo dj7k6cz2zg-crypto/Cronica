@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.4.0';
+const VERSION = '2.5.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -126,10 +126,10 @@ const shortName = (m) => (m.impulse ? E.IMPULSES[m.impulse].short : m.name.lengt
 function renderDock() {
   const imp = state.missions.filter((m) => m.status === 'active' && m.impulse);
   const habits = state.missions.filter((m) => m.status === 'active' && m.kind === 'habit' && !m.impulse && !m.triggers?.length);
-  const q = (m) => `<button class="qbtn" data-act="quick" data-id="${m.id}" aria-label="${esc(m.name)}"><span class="seal">${ic(m.icon)}</span><span class="lbl">${esc(shortName(m))}</span></button>`;
+  const q = (m) => `<button class="qbtn" data-act="${m.impulse ? 'craving' : 'quick'}" data-id="${m.id}" aria-label="${esc(m.impulse ? E.IMPULSES[m.impulse].want : m.name)}"><span class="seal">${ic(m.icon)}</span><span class="lbl">${esc(shortName(m))}</span></button>`;
   const btns = habits.map(q);
   if (imp.length <= 2) btns.push(...imp.map(q));
-  else btns.push(`<button class="qbtn" data-act="impulses" aria-label="Segurei a vontade"><span class="seal">${ic('shield')}</span><span class="lbl">Segurei</span></button>`);
+  else btns.push(`<button class="qbtn" data-act="impulses" aria-label="Bateu uma vontade"><span class="seal">${ic('shield')}</span><span class="lbl">Vontade</span></button>`);
   btns.push(`<button class="qbtn" data-act="activity" aria-label="Registrar atividade física"><span class="seal">${ic('pulse')}</span><span class="lbl">Atividade</span></button>`);
   btns.push(`<button class="qbtn" data-act="free-log" aria-label="Registrar boa escolha"><span class="seal">${ic('feather')}</span><span class="lbl">Boa escolha</span></button>`);
   return `<div class="dock"><div class="dock-inner">${btns.join('')}</div></div>`;
@@ -528,9 +528,61 @@ function activitySheet() {
 }
 
 function impulsesSheet() {
-  const ms = state.missions.filter((m) => m.status === 'active' && m.quick && m.impulse);
-  openSheet(`<h1>Segurei a vontade</h1><p class="muted small">Um toque registra. A primeira escolha do dia vale 15 XP; as outras ficam como conquista.</p>
-    <div class="opt-list mt">${ms.map((m) => `<button class="opt" data-act="quick" data-id="${m.id}" data-close="1">${ic(m.icon)} <span>${esc(m.name)}</span></button>`).join('')}</div>`);
+  const ms = state.missions.filter((m) => m.status === 'active' && m.impulse);
+  openSheet(`<h1>Bateu uma vontade?</h1><p class="muted small">Escolha qual. O app te dá uma troca para atravessar os próximos minutos.</p>
+    <div class="opt-list mt">${ms.map((m) => `<button class="opt" data-act="craving" data-id="${m.id}">${ic(m.icon)} <span>${esc(E.IMPULSES[m.impulse].want)}</span></button>`).join('')}</div>`);
+}
+
+// Vontade: o app propõe trocas concretas para atravessar a onda.
+function cravingSheet(id) {
+  const m = E.findMission(state, id);
+  const im = E.IMPULSES[m.impulse];
+  openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(im.title)}</h1></div></div>
+    <p class="crave-tip mt">${esc(im.tip)}</p>
+    <div class="opt-list mt">${im.swaps.map((sw) => `<button class="opt swap" data-act="swap-pick" data-id="${m.id}" data-swap="${sw.id}">
+      <span class="ico">${ic(sw.icon)}</span><span class="grow"><b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
+      <span class="swap-meta">${sw.minutes ? `<span class="tag">${sw.minutes} min</span>` : ''}${swapChips(sw)}</span></button>`).join('')}</div>
+    <button class="btn block ghost mt" data-act="quick" data-id="${m.id}" data-close="1">${ic('check')} Já passou, não cedi</button>
+    <button class="btn block quiet mt" data-act="gave-in">Cedi desta vez</button>`);
+}
+
+function swapChips(sw) {
+  const split = Object.entries(E.distribute(E.SWAP_XP, sw.attrs)).filter(([, v]) => v > 0);
+  return `<span class="axs">${split.map(([k, v]) => `<span class="ax ax-${esc(k)}">${gl(k, 'xs')}+${v}</span>`).join('')}</span>`;
+}
+
+let swapTimer = null;
+function swapSheet(id, swapId) {
+  const m = E.findMission(state, id);
+  const im = E.IMPULSES[m.impulse];
+  const sw = im.swaps.find((x) => x.id === swapId);
+  clearInterval(swapTimer);
+  openSheet(`<div class="kicker">${esc(im.title)} · sua troca</div>
+    <h1 class="mt-s">${esc(sw.name)}</h1>
+    <p class="mt-s">${esc(sw.how)}</p>
+    <p class="small muted mt-s">${esc(sw.why)}</p>
+    ${sw.minutes ? `<div class="ring mt"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#0a110c" stroke-width="7"/><circle id="sw-arc" cx="50" cy="50" r="44" fill="none" stroke="url(#g-gold)" stroke-width="7" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg><div class="clock" id="sw-clock">${String(sw.minutes).padStart(2, '0')}:00</div></div>
+      <button class="btn block ghost" id="sw-start">${ic('play')} Começar ${sw.minutes} min</button>` : ''}
+    <p class="preview mt">Vencer a vontade: Disciplina (+15 na primeira do dia) e mais +${E.SWAP_XP} XP da troca: ${swapChips(sw)}</p>
+    <button class="btn block mt" data-act="swap-done" data-id="${m.id}" data-swap="${sw.id}">${ic('check')} A vontade passou</button>
+    <div class="btn-row mt"><button class="btn quiet" data-act="craving" data-id="${m.id}">Outra troca</button><button class="btn quiet" data-act="gave-in">Cedi desta vez</button></div>`, (sh) => {
+    const start = $('#sw-start', sh);
+    if (!start) return;
+    start.addEventListener('click', () => {
+      const end = Date.now() + sw.minutes * 60000;
+      start.hidden = true;
+      const tickSw = () => {
+        const c = $('#sw-clock'), arc = $('#sw-arc');
+        if (!c) { clearInterval(swapTimer); return; } // painel fechado
+        const rem = Math.max(0, end - Date.now());
+        c.textContent = `${String(Math.floor(rem / 60000)).padStart(2, '0')}:${String(Math.floor((rem % 60000) / 1000)).padStart(2, '0')}`;
+        arc.setAttribute('stroke-dashoffset', String(276.5 * (rem / (sw.minutes * 60000))));
+        if (!rem) { clearInterval(swapTimer); c.textContent = 'Passou?'; $('[data-act=swap-done]')?.classList.add('pulse'); }
+      };
+      tickSw();
+      swapTimer = setInterval(tickSw, 500);
+    });
+  });
 }
 
 function missionMenu(id) {
@@ -569,7 +621,8 @@ function missionMenu(id) {
   if (mk && ['rescheduled', 'moved-in'].includes(mk.type)) {
     acts += `<button class="btn block quiet mt" data-act="clear-mark" data-id="${m.id}">${ic('undo')} Desfazer reagendamento</button>`;
   }
-  if (m.status === 'active' && m.kind === 'habit' && !m.focusTimer && !m.triggers?.length) acts += `<button class="btn block" data-act="quick" data-id="${m.id}" data-close="1">${ic('plus')} Registrar agora</button>`;
+  if (m.status === 'active' && m.impulse) acts += `<button class="btn block" data-act="craving" data-id="${m.id}">${ic(m.icon)} ${esc(E.IMPULSES[m.impulse].want)}</button>`;
+  else if (m.status === 'active' && m.kind === 'habit' && !m.focusTimer && !m.triggers?.length) acts += `<button class="btn block" data-act="quick" data-id="${m.id}" data-close="1">${ic('plus')} Registrar agora</button>`;
   const mk2 = modKey(m);
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
@@ -821,7 +874,7 @@ function catalogSheet() {
   }
   html += `<div class="section-title"><h2>Atividade física</h2></div><button class="btn block ghost" data-act="modality">${ic('plus')} Adicionar luta, yoga, corrida…</button>`;
   const off = E.TRACKABLE.filter((k) => !p.track[k]);
-  if (off.length) html += `<div class="section-title"><h2>Vontades</h2></div>${off.map((k) => `<div class="mission"><span class="ico">${ic(E.IMPULSES[k].icon)}</span><div class="body"><div class="name">${E.IMPULSES[k].name}</div><div class="sub">${E.IMPULSES[k].sensitive ? 'Privado · ' : ''}${esc(weightText(E.IMPULSES[k].attrs))}</div></div>
+  if (off.length) html += `<div class="section-title"><h2>Vontades</h2></div>${off.map((k) => `<div class="mission"><span class="ico">${ic(E.IMPULSES[k].icon)}</span><div class="body"><div class="name">${E.IMPULSES[k].want}</div><div class="sub">${E.IMPULSES[k].sensitive ? 'Privado · ' : ''}${E.IMPULSES[k].swaps.length} trocas sugeridas</div></div>
     <button class="seal" data-act="track" data-k="${k}" data-on="1" data-close="1" aria-label="Acompanhar">${ic('plus')}</button></div>`).join('')}`;
   openSheet(html);
 }
@@ -986,7 +1039,7 @@ function viewHistorico() {
     if (extraLogs.length && ag.length) html += `<div class="kicker mt">Registros</div>`;
     html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
       <span class="xp ${l.xp ? '' : 'zero'}">${l.xp ? `+${l.xp}` : '0'}</span>
-      ${l.type === 'challenge' || l.type === 'day' ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
+      ${l.type === 'challenge' || l.type === 'day' || l.type === 'swap' ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
     html += '</section>';
   }
   return html;
@@ -1201,7 +1254,7 @@ function renderOnboarding() {
     }
     case 'vontades':
       q = 'Quer acompanhar alguma vontade?';
-      hint = 'Opções independentes e desligadas por padrão. Um toque registra quando você teve vontade e escolheu diferente. Não há meta de sentir vontade, e nenhum XP é retirado por recaídas.';
+      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Nenhum XP é retirado se você ceder.';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
       break;
@@ -1370,7 +1423,7 @@ const handlers = {
   quick: (t, id) => {
     if (!guard('q' + id)) return;
     if (t.dataset.close) closeSheet();
-    doLog({ missionId: id }, t.dataset.close ? $('[data-act="impulses"]') || t : t);
+    doLog({ missionId: id }, t.dataset.close ? $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]') || t : t);
   },
   trigger: (t, id) => { if (guard('t' + id + t.dataset.idx)) doLog({ missionId: id, triggerIndex: Number(t.dataset.idx) }, t); },
   'undo-trigger': (t, id) => {
@@ -1435,6 +1488,20 @@ const handlers = {
     if (guard('a' + key)) doLog(opts, $('[data-act="activity"]'));
   },
   impulses: () => impulsesSheet(),
+  craving: (t, id) => cravingSheet(id),
+  'swap-pick': (t, id) => swapSheet(id, t.dataset.swap),
+  'swap-done': (t, id) => {
+    if (!guard('sw' + id)) return;
+    const sw = t.dataset.swap;
+    clearInterval(swapTimer);
+    closeSheet();
+    doLog({ missionId: id, swap: sw }, $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]'));
+  },
+  'gave-in': () => {
+    clearInterval(swapTimer);
+    closeSheet();
+    toastText('Tudo bem. Uma escorregada não apaga seu progresso — nada foi descontado. A próxima vontade é uma nova chance.');
+  },
   'free-log': () => freeLogSheet(),
   'free-save': () => {
     const sh = openSheetEl();

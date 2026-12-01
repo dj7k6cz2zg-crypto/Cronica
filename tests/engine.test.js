@@ -29,7 +29,7 @@ test('objetivo e respostas geram checklists diferentes e concretos', () => {
   assert.ok(nb.some((n) => /bloco de foco de 25 min/.test(n)), nb.join(' | '));
   assert.ok(nb.includes('Planeje o dia seguinte'), 'sem manhã livre, planeja à noite');
   assert.ok(E.generatePlan({ ...profileB, wake: '07:00' }, MON).missions.some((m) => m.name === 'Planeje o dia'), 'com manhã livre, planeja de manhã');
-  assert.ok(nb.includes('Tive vontade e não fumei'));
+  assert.ok(nb.includes('Venci a vontade de fumar'));
   assert.notEqual(a.summary, b.summary);
   assert.match(a.summary, /Para perder gordura, seu checklist: /);
   assert.ok(a.missions.filter((m) => !m.impulse && m.kind !== 'habit').length <= 6, 'checklist enxuto');
@@ -352,4 +352,28 @@ test('rotina: tempo livre calculado e missões encaixadas nos horários livres',
   const est = s.missions.find((m) => m.template === 'estudo');
   assert.equal(E.missionTime(est, '2026-12-05', s.profile), est.offTime);
   assert.equal(E.missionTime(est, '2026-12-01', s.profile), est.time);
+});
+
+test('vontade com troca: XP de Disciplina + XP da troca nos atributos dela; desfazer tira os dois', () => {
+  let s = stateWith({ ...profileA, track: { cigarro: true, doce: true } });
+  for (const k of E.TRACKABLE) {
+    const i = E.IMPULSES[k];
+    assert.ok(i.swaps.length >= 4 && i.tip && i.want, k);
+    for (const sw of i.swaps) assert.ok(sw.name && sw.how && sw.why && Object.keys(sw.attrs).length, `${k}/${sw.id}`);
+  }
+  assert.ok(E.IMPULSES.doce.swaps.some((x) => /fruta/i.test(x.name)), 'doce → fruta');
+  assert.ok(E.IMPULSES.cigarro.swaps.some((x) => /água com gás/i.test(x.name)), 'cigarro → água com gás');
+  let r = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: MON, now: at(MON, 15), swap: 'mexer' });
+  const g = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
+  assert.deepEqual(g, { disciplina: 15, vitalidade: 3, forca: 2 }, JSON.stringify(g));
+  s = r.state;
+  assert.equal(s.logs.filter((l) => l.type === 'swap').length, 1);
+  // segunda vontade no dia: troca ainda vale (até 5), disciplina não
+  r = E.logAction(s, { missionId: 'tpl-resist-doce', day: MON, now: at(MON, 16), swap: 'fruta' });
+  assert.equal(r.gains.total.after - r.gains.total.before, E.SWAP_XP);
+  const u = E.undoLog(r.state, r.log.id);
+  assert.equal(u.state.logs.filter((l) => l.type === 'swap').length, 1, 'desfazer leva a troca junto');
+  assert.equal(xpOf(u.state), 15 + 5);
+  const sum = E.weekSummary(r.state, weekStart(MON), MON, { hideSensitive: false });
+  assert.ok(sum.lines.some((l) => /segurou a vontade 2 vezes/.test(l.text)), JSON.stringify(sum.lines));
 });
