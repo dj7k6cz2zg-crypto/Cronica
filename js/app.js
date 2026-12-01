@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.6';
+const VERSION = '2.9.7';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -1427,7 +1427,7 @@ function renderOnboarding() {
       return `<div class="onb enter"><div class="content splash">
         <div class="big-crest" aria-hidden="true"></div>
         <h1>Crônica</h1>
-        <p class="hint mt">Pequenas ações de saúde e performance, registradas como uma jornada. Algumas perguntas curtas — uma por tela — e o seu primeiro plano fica pronto.</p>
+        <figure class="epigraph mt"><blockquote>“Toda lenda começa do nível 1”</blockquote><figcaption>— Matheus Sousa</figcaption></figure>
         <label class="field left"><span>Como quer ser chamado? (opcional)</span><input class="input" id="onb-name" maxlength="30" value="${esc(p.name || '')}" placeholder="Seu nome"></label>
       </div>
       <div class="nav col">

@@ -1,6 +1,6 @@
 // Service worker do Crônica: guarda o app para uso offline depois do primeiro carregamento.
 // Ao publicar uma nova versão, altere VERSION para renovar o cache.
-const VERSION = 'cronica-2.9.6';
+const VERSION = 'cronica-2.9.7';
 const FILES = [
   './',
   'index.html',

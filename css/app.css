@@ -628,3 +628,6 @@ button.medal { display: block; background: none; border: 0; padding: 0; color: i
 .link-row { width: 100%; background: none; border: 0; color: inherit; font: inherit; padding: 6px 0; }
 .opt:disabled { opacity: .45; }
 @media (prefers-reduced-motion: reduce) { .toast.bad, .q-dots i.on, .q-dots i.now { animation: none; } }
+.epigraph { margin: 16px auto 22px; max-width: 320px; text-align: center; }
+.epigraph blockquote { margin: 0; font-style: italic; font-size: 21px; line-height: 1.35; color: var(--parch); }
+.epigraph figcaption { margin-top: 8px; font-family: var(--display); font-size: 13px; letter-spacing: .06em; color: var(--gold); }
