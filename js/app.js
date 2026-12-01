@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.4';
+const VERSION = '2.9.5';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -99,11 +99,19 @@ function render() {
   updateTimerUI();
 }
 
+// Aparência conquistada: moldura do nível e emblema (só vale o que já foi desbloqueado).
+const frameOf = () => (E.markEarned(state, 'frame', state.settings?.frame) ? state.settings.frame : 'bronze');
+const emblemOf = () => E.EMBLEMS.find((x) => x.id === (E.markEarned(state, 'emblem', state.settings?.emblem) ? state.settings.emblem : 'cronica'));
+function crestHTML() {
+  const em = emblemOf();
+  return `<div class="crest fr-${frameOf()} ${em.id !== 'cronica' ? 'em' : ''}" aria-hidden="true">${em.id !== 'cronica' ? ic(em.icon) : ''}</div>`;
+}
+
 function topbar() {
   const li = E.levelInfo(E.totals(state).total);
   const titles = { hoje: fmtDayLong(today()), missoes: 'Missões', ficha: 'Ficha', historico: 'Crônica dos dias' };
   return `<header class="topbar">
-    <div class="crest" aria-hidden="true"></div>
+    ${crestHTML()}
     <div class="grow"><div class="title">Crônica</div><div class="date">${esc(titles[view])}</div></div>
     <button class="lvl-chip" data-act="tab" data-v="ficha" aria-label="Nível geral ${li.level}">Nv ${li.level}</button>
     <button class="icon-btn" data-act="settings" aria-label="Ajustes">${ic('gear')}</button>
@@ -198,6 +206,7 @@ function viewHoje() {
   const na = E.nextAction(state, new Date());
   const done = items.filter((it) => it.status === 'concluida' || it.status === 'menor').length;
   const full = items.length >= 2 && done === items.length;
+  const dayXP = E.tierOf(state).dayXP;
   let html = '';
   if (!isStandalone() && !state.settings.hideInstall) {
     html += `<div class="banner">${ic('download', 'sm')}<span class="grow small">Para usar como app: ${installHow()}.</span><button class="icon-btn sm" data-act="hide-install" aria-label="Fechar">${ic('x', 'sm')}</button></div>`;
@@ -206,11 +215,11 @@ function viewHoje() {
   const goal = E.goalsOf(state.profile).length ? E.goalsOf(state.profile).map((k) => E.GOALS[k].label).join(' · ') : null;
   if (!goal) html += `<section class="card ornate"><div class="kicker">Novo</div><p class="mt-s">Escolha seu objetivo e o Crônica monta um checklist diário de missões para ele.</p><button class="btn block mt" data-act="choose-goal">${ic('star')} Escolher objetivo</button></section>`;
   html += `<section class="card ornate daycard ${full ? 'full' : ''}">
-    <div class="row"><div class="grow"><div class="kicker">${goal ? esc(goal) : 'Checklist de hoje'}</div>
-    <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— dia completo!' : 'feitas'}</div></div>
-    <div class="dc-bonus ${full ? 'on' : ''}">${ic('star')}<span>+${E.DAY_XP} XP</span></div></div>
+    <div class="row"><div class="grow"><div class="kicker">Quest diária${goal ? ` · ${esc(goal)}` : ''}</div>
+    <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— zerada!' : 'feitas'}</div></div>
+    <div class="dc-bonus ${full ? 'on' : ''}">${ic('star')}<span>+${dayXP} XP</span></div></div>
     <div class="bar thick mt-s"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></div>
-    <p class="tiny muted mt-s">${full ? 'Bônus de dia completo garantido.' : items.length >= 2 ? `Complete todos os itens para ganhar +${E.DAY_XP} XP de bônus.` : `Com 2 ou mais itens no dia, completar todos vale +${E.DAY_XP} XP de bônus.`}</p>
+    <p class="tiny muted mt-s">${full ? 'Quest diária zerada: bônus garantido.' : items.length >= 2 ? `Zere a quest diária (todos os itens) para ganhar +${dayXP} XP de bônus.` : `Com 2 ou mais itens no dia, zerar a quest diária vale +${dayXP} XP.`} <span class="gold">Patente ${E.tierOf(state).name}</span>.</p>
   </section>`;
   if (items.length) {
     // Agenda do dia: pendentes em ordem de horário (sem horário = ao longo do dia, no fim), feitas por último.
@@ -224,6 +233,7 @@ function viewHoje() {
   } else {
     html += `<section class="card"><p class="muted">Nenhuma missão marcada para hoje. Use “Atividade” ou “Boa escolha” para registrar o que fizer.</p></section>`;
   }
+  html += questCard();
   const rv = E.pendingReviews(state, d)[0]; // uma revisão por vez
   if (rv) html += reviewCard(rv);
   if (state.challenges?.[weekStart(d)]) html += challengeCard(d);
@@ -261,12 +271,61 @@ function challengeCard(d, withEdit = false) {
   if (!c) return '';
   const p = E.challengeProgress(state, c, ws);
   const lbl = (x) => (x.mid ? esc(shortName(E.findMission(state, x.mid) || { name: '?' })) : x.label);
-  return `<div class="section-title"><h2>Desafio da semana</h2></div><section class="card ornate">
+  return `<div class="section-title"><h2>Quest da semana</h2></div><section class="card ornate">
     <div class="row">${ic(E.CHALLENGE_TYPES[c.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[c.type].name} ${p.done ? '<span class="st concluida">Cumprido</span>' : ''}</h3>
     <p class="small">${esc(E.challengeText(state, c))}</p></div></div>
     <div class="bar mt"><i style="width:${(p.value / p.goal) * 100}%"></i></div>
     <div class="row small mt-s"><span class="grow muted">${p.parts.map((x) => `${lbl(x)}: ${Math.min(x.v, x.n)}/${x.n}`).join(' · ')}</span><span class="gold">+${E.CHALLENGE_XP} XP</span></div>
     ${withEdit ? `<button class="btn small ghost mt" data-act="ch-edit">Alterar</button>` : ''}</section>`;
+}
+
+// ------------------------------------------------------------------ quest de sequência
+
+function questCard() {
+  if (!state.profile?.onboarded) return '';
+  const q = state.quest, d = today();
+  if (!q || q.status !== 'active') {
+    return `<section class="card quest-card idle"><div class="row"><span class="seal">${ic('flame')}</span><div class="grow"><h3>Quest</h3>
+      <p class="small muted">Zere a quest diária por 5, 10, 15, 30 ou 60 dias seguidos e ganhe um selo.${q?.status === 'done' ? ` Última: <span class="gold">${q.days} dias concluída</span>.` : ''}</p></div></div>
+      <button class="btn small block mt" data-act="quest-new">${ic('flame')} Firmar quest</button></section>`;
+  }
+  const n = E.questProgress(state, q, d);
+  const todayDone = E.isDayComplete(state, d, d);
+  const track = q.days <= 15
+    ? `<div class="q-dots" style="--n:${q.days}">${Array.from({ length: q.days }, (_, i) => `<i class="${i < n ? 'on' : i === n ? 'now' : ''}"></i>`).join('')}</div>`
+    : `<div class="bar thick mt-s"><i style="width:${(n / q.days) * 100}%"></i></div>`;
+  return `<section class="card ornate quest-card ${todayDone ? 'lit' : ''}">
+    <button class="row q-head" data-act="quest-menu"><span class="seal">${ic('flame')}</span><div class="grow left"><div class="kicker">Quest · ${q.days} dias${q.attempt > 1 ? ` · tentativa ${q.attempt}` : ''}</div>
+    <div class="dc-count"><b>${n}</b> de ${q.days} dias</div></div><span class="gold small">+${E.questXP(q.days)} XP<br>+ selo</span></button>
+    ${track}
+    <p class="tiny ${todayDone ? 'gold' : 'muted'} mt-s">${todayDone ? 'Hoje já conta. Amanhã, mais um dia.' : `Zere a quest diária de hoje. Falhou um dia: a quest zera e custa −${E.questBreakXP(q.days)} XP.`}</p></section>`;
+}
+
+const sealUnlocks = (n) => [...E.FRAMES.map((x) => ({ ...x, k: 'moldura' })), ...E.EMBLEMS.map((x) => ({ ...x, k: 'emblema' }))].filter((x) => x.req?.seal === n).map((x) => `${x.k} ${x.name}`);
+
+function questNewSheet() {
+  if (state.quest?.status === 'active') { questMenu(); return; }
+  openSheet(`<h1>Firmar quest</h1><p class="muted small">Zere a quest diária — todos os itens do dia — por dias seguidos. Falhou um dia, a quest zera e recomeça do zero, e custa XP. Completou, ganha um selo e o XP.</p>
+    <div class="opt-list" id="q-len">${E.QUEST_LENGTHS.map((n) => `<button class="opt ${n === 5 ? 'on' : ''}" data-pick="${n}"><b>${n} dias</b><span class="small muted grow right">+${E.questXP(n)} XP · selo${sealUnlocks(n).length ? ` · ${sealUnlocks(n).join(', ')}` : ''}</span></button>`).join('')}</div>
+    <p class="preview" id="q-prev"></p>
+    <button class="btn block mt" data-act="quest-start">${ic('flame')} Firmar quest</button>`, (sh) => {
+    const upd = () => { const n = Number(picked($('#q-len', sh))); $('#q-prev', sh).innerHTML = `Começa hoje. Cada dia sem zerar a quest diária: <b class="neg">−${E.questBreakXP(n)} XP</b> e volta ao dia 1. Desistir também custa.`; };
+    pickOne($('#q-len', sh), upd); upd();
+  });
+}
+
+function questMenu() {
+  const q = state.quest;
+  if (!q || q.status !== 'active') { questNewSheet(); return; }
+  const n = E.questProgress(state, q, today());
+  openSheet(`<h1>Quest de ${q.days} dias</h1>
+    <div class="lv-big mt-s"><b>${n}</b> de ${q.days} dias</div>
+    <div class="bar thick mt-s"><i style="width:${(n / q.days) * 100}%"></i></div>
+    <div class="stat-line mt"><span>Tentativa</span><b>${q.attempt}</b></div>
+    <div class="stat-line"><span>Melhor sequência</span><b>${Math.max(q.best || 0, n)} dias</b></div>
+    <div class="stat-line"><span>Recompensa</span><b class="gold">+${E.questXP(q.days)} XP e selo</b></div>
+    <div class="stat-line"><span>Falha</span><b class="neg">−${E.questBreakXP(q.days)} XP e zera</b></div>
+    <button class="btn block quiet mt" data-act="quest-quit">Desistir da quest</button>`);
 }
 
 // ------------------------------------------------------------------ cronômetro de foco
@@ -338,20 +397,45 @@ function showApkUpdate(url, latest) {
 }
 
 // Fecha os dias que passaram: missões não feitas custam XP (ver E.applyPenalties).
-function settleDay() {
+async function settleDay() {
   if (!state.profile?.onboarded || S.isDemo()) return;
   const before = E.totals(state);
   const r = E.applyPenalties(state, today());
-  if (r.state.penaltiesSince === state.penaltiesSince && !r.added.length) return;
-  commit(r.state);
-  if (!r.added.length) return;
-  const lost = r.added.reduce((a, l) => a + l.xp, 0);
-  const after = E.totals(state);
-  const drops = Object.keys(after.byAttr).filter((k) => E.levelInfo(after.byAttr[k]).level < E.levelInfo(before.byAttr[k] || 0).level).map((k) => `${E.attrName(k, state)} caiu para o nível ${E.levelInfo(after.byAttr[k]).level}`);
-  const days = [...new Set(r.added.map((l) => l.day))].length;
-  setTimeout(() => showToast(`<div class="head">${ic('scroll')}<div class="grow"><div class="gain neg">${lost} XP</div>
-    <div class="small">${plural(r.added.length, 'missão ficou', 'missões ficaram')} sem fazer ${days > 1 ? `em ${days} dias` : 'ontem'}.${drops.length ? ` ${drops.join('; ')}.` : ''}</div>
-    <div class="small muted">Faltar custa — mas cada item feito hoje volta a somar.</div></div></div>`, 9000), 700);
+  const qs = E.settleQuest(r.state, today());
+  if (r.state.penaltiesSince !== state.penaltiesSince || r.added.length || JSON.stringify(qs.state.quest) !== JSON.stringify(state.quest)) commit(qs.state);
+  const broke = qs.events.filter((e) => e.type === 'broke');
+  if (r.added.length || broke.length) {
+    const lost = r.added.reduce((a, l) => a + l.xp, 0) + broke.reduce((a, e) => a + e.xp, 0);
+    const after = E.totals(state);
+    const drops = Object.keys(after.byAttr).filter((k) => E.levelInfo(after.byAttr[k]).level < E.levelInfo(before.byAttr[k] || 0).level).map((k) => `${E.attrName(k, state)} caiu para o nível ${E.levelInfo(after.byAttr[k]).level}`);
+    const days = [...new Set(r.added.map((l) => l.day))].length;
+    const lines = [];
+    if (r.added.length) lines.push(`${plural(r.added.length, 'missão ficou', 'missões ficaram')} sem fazer ${days > 1 ? `em ${days} dias` : 'ontem'}.`);
+    if (broke.length) { const b = broke[broke.length - 1]; lines.push(`<b>Quest de ${b.days} dias quebrada</b>${b.count ? ` no dia ${b.count + 1}` : ''}: a contagem zerou.`); }
+    setTimeout(() => {
+      const t = showToast(`<div class="head">${ic(broke.length ? 'flame' : 'scroll')}<div class="grow"><div class="gain neg">${lost} XP</div>
+      <div class="small">${lines.join(' ')}${drops.length ? ` ${drops.join('; ')}.` : ''}</div>
+      <div class="small muted">Faltar custa — mas cada item feito hoje volta a somar.${broke.length ? ' A quest recomeça hoje.' : ''}</div></div></div>`, 9000);
+      t.classList.add('bad');
+    }, 700);
+  }
+  await progress();
+}
+
+// Patente nova e marcos novos: aplica e celebra.
+async function progress() {
+  if (!state.profile?.onboarded || S.isDemo()) return;
+  const t = E.applyTier(state);
+  const m = E.claimMilestones(t.state);
+  if (!t.tier && !m.fresh.length) return;
+  commit(m.state);
+  if (t.tier) {
+    const ch = t.changes.slice(0, 3).join(' · ');
+    await A.levelUp(`Nova patente: ${t.tier.name}`, { level: '★', text: `A quest diária ficou mais exigente e vale +${t.tier.dayXP} XP; falhas pesam mais.${ch ? ` ${ch}${t.changes.length > 3 ? '…' : ''}` : ''}` });
+  }
+  if (m.fresh.length && state.profile?.onboarded) {
+    await A.levelUp(m.fresh.length > 1 ? 'Novos marcos' : 'Novo marco', { level: '★', text: `${m.fresh.map((x) => `${x.kind === 'frame' ? 'Moldura' : 'Emblema'} ${x.name}`).join(' · ')} — escolha em Ficha › Aparência.` });
+  }
 }
 
 function checkTimer() {
@@ -450,11 +534,14 @@ async function gainToast(r, opts = {}) {
   const lb = E.levelInfo(r.gains.total.before).level, la = E.levelInfo(r.gains.total.after).level;
   if (la > lb && seq === toastSeq) await A.levelUp(`Você alcançou o nível ${la}`, { level: la, text: E.titleFor(la) });
   if (r.reward?.granted && seq === toastSeq) {
-    setTimeout(() => showToast(`<div class="head">${ic('star', 'lg')}<div class="grow"><div class="gain">Desafio da semana cumprido!</div><div class="small muted">+${r.reward.granted.xp} XP · ${esc(splitText(r.reward.granted.xp, r.reward.granted.w))}</div></div></div>`, 5000), 400);
+    setTimeout(() => showToast(`<div class="head">${ic('star', 'lg')}<div class="grow"><div class="gain">Quest da semana cumprida!</div><div class="small muted">+${r.reward.granted.xp} XP · ${esc(splitText(r.reward.granted.xp, r.reward.granted.w))}</div></div></div>`, 5000), 400);
   }
-  if (r.reward?.revoked && seq === toastSeq) setTimeout(() => toastText('A recompensa do desafio foi retirada porque a meta deixou de estar cumprida.'), 400);
-  if (r.dayDone?.granted && seq === toastSeq) await A.levelUp('Dia completo!', { level: '✓', text: `Checklist cumprido · +${E.DAY_XP} XP · ${splitText(E.DAY_XP, r.dayDone.granted.w)}` });
-  if (r.dayDone?.revoked && seq === toastSeq) setTimeout(() => toastText(`Checklist incompleto de novo: o bônus de +${E.DAY_XP} XP saiu.`), 300);
+  if (r.reward?.revoked && seq === toastSeq) setTimeout(() => toastText('A recompensa da quest da semana saiu porque a meta deixou de estar cumprida.'), 400);
+  if (r.dayDone?.granted && seq === toastSeq) await A.levelUp('Quest diária zerada!', { level: '✓', text: `+${r.dayDone.granted.xp} XP · ${splitText(r.dayDone.granted.xp, r.dayDone.granted.w)}${state.quest?.status === 'active' ? ` · Quest: ${E.questProgress(state, state.quest, today())}/${state.quest.days} dias` : ''}` });
+  if (r.dayDone?.revoked && seq === toastSeq) setTimeout(() => toastText('Quest diária incompleta de novo: o bônus saiu.'), 300);
+  if (r.quest?.done) await A.levelUp(`Quest de ${r.quest.done.days} dias concluída!`, { level: r.quest.done.days, text: `Selo de ${r.quest.done.days} dias conquistado · +${r.quest.log.xp} XP` });
+  if (r.quest?.undone) setTimeout(() => toastText('A quest voltou a ficar em andamento: o selo saiu.'), 300);
+  if (!opts.undo) await progress();
 }
 
 function undo(id) {
@@ -544,8 +631,10 @@ const pickedAll = (c) => $$('.chip.on', c).map((b) => b.dataset.pick);
 
 const chipsHTML = (id, values, sel, label, cls = '') => `<div class="chips" id="${id}">${values.map((v) => `<button class="chip ${cls} ${(Array.isArray(sel) ? sel.includes(v) : sel === v) ? 'on' : ''}" data-pick="${v}">${label(v)}</button>`).join('')}</div>`;
 
-function intensityHTML(sel = 'moderada') {
-  return `<div class="opt-list" id="w-int">${Object.entries(E.INTENSITY).map(([k, v]) => `<button class="opt ${k === sel ? 'on' : ''}" data-pick="${k}"><b>${v.label}</b><span class="small muted grow right">${v.hint}</span></button>`).join('')}</div>`;
+function intensityHTML(sel = 'moderada', min = null) {
+  const ks = Object.keys(E.INTENSITY), lo = min ? ks.indexOf(min) : 0;
+  if (ks.indexOf(sel) < lo) sel = min;
+  return `<div class="opt-list" id="w-int">${Object.entries(E.INTENSITY).map(([k, v], i) => `<button class="opt ${k === sel ? 'on' : ''}" data-pick="${k}" ${i < lo ? 'disabled' : ''}><b>${v.label}</b><span class="small muted grow right">${i < lo ? 'abaixo da sua patente' : v.hint}</span></button>`).join('')}</div>`;
 }
 
 // Concluir treino: treino do dia, duração e intensidade definem o XP.
@@ -557,7 +646,7 @@ function workoutSheet(id) {
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>${wk?.name ? `<div class="gold">${esc(wk.name)}</div>` : ''}</div></div>
     ${items.length ? `<div class="checklist mt">${items.map((t) => `<button class="check-row">${ic('check', 'sm')}<span>${esc(t)}</span></button>`).join('')}</div>` : ''}
     <div class="field"><span>Duração</span>${chipsHTML('w-min', [...new Set([...DURATIONS, mins])].sort((a, b) => a - b), mins, (v) => `${v} min`)}</div>
-    <div class="field"><span>Intensidade</span>${intensityHTML()}</div>
+    <div class="field"><span>Intensidade${m.minIntensity ? ` · mínimo ${E.INTENSITY[m.minIntensity].label.toLowerCase()} (patente ${E.tierOf(state).name})` : ''}</span>${intensityHTML('moderada', m.minIntensity)}</div>
     <p class="preview" id="w-prev"></p>
     <button class="btn block mt" data-act="workout-done" data-id="${m.id}">${ic('check')} Concluir treino</button>`, (sh) => {
     const upd = () => {
@@ -843,7 +932,7 @@ function viewMissoes() {
     if (state.challenges?.[weekStart(today())]) html += challengeCard(today(), true);
     else {
       const sug = E.suggestChallenge(state, today());
-      if (sug) html += `<div class="section-title"><h2>Desafio da semana</h2></div><section class="card ornate"><div class="row">${ic(E.CHALLENGE_TYPES[sug.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[sug.type].name}</h3><p class="small">${esc(E.challengeText(state, sug))}</p><p class="small gold">+${E.CHALLENGE_XP} XP divididos pelos atributos das duas ações</p></div></div>
+      if (sug) html += `<div class="section-title"><h2>Quest da semana</h2></div><section class="card ornate"><div class="row">${ic(E.CHALLENGE_TYPES[sug.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[sug.type].name}</h3><p class="small">${esc(E.challengeText(state, sug))}</p><p class="small gold">+${E.CHALLENGE_XP} XP divididos pelos atributos das duas ações</p></div></div>
         <div class="btn-row mt"><button class="btn small" data-act="ch-accept" data-c='${esc(JSON.stringify(sug))}'>Aceitar</button><button class="btn small ghost" data-act="ch-edit">Escolher outro</button></div></section>`;
     }
   }
@@ -989,30 +1078,79 @@ function challengeSheet() {
   const ws = weekStart(today());
   const cur = state.challenges?.[ws] || E.suggestChallenge(state, today()) || {};
   const ms = state.missions.filter((m) => m.status === 'active' && m.kind !== 'once' && !m.impulse);
-  if (ms.length < 2) { toastText('São necessárias ao menos duas missões ativas para um desafio.'); return; }
+  if (ms.length < 2) { toastText('São necessárias ao menos duas missões ativas para uma quest da semana.'); return; }
   const opt = (sel) => ms.map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
-  openSheet(`<h1>Desafio da semana</h1><p class="muted small">Combine duas ações suas. Conta o que você já registra — sem registro duplo.</p>
+  openSheet(`<h1>Quest da semana</h1><p class="muted small">Combine duas ações suas. Conta o que você já registra — sem registro duplo.</p>
     <div class="field"><span>Tipo</span><div class="opt-list" id="ch-type">${Object.entries(E.CHALLENGE_TYPES).map(([k, t]) => `<button class="opt ${cur.type === k ? 'on' : ''}" data-pick="${k}">${ic(t.icon)}<span><b>${t.name}</b><br><span class="small muted">${t.hint}</span></span></button>`).join('')}</div></div>
     <label class="field"><span>Ação A</span><select class="input" id="ch-a">${opt(cur.a || ms[0].id)}</select></label>
     <label class="field"><span>Ação B</span><select class="input" id="ch-b">${opt(cur.b || ms[1].id)}</select></label>
     <div class="field"><span>Meta</span>${chipsHTML('ch-n', [1, 2, 3, 4, 5], cur.n || 3, (n) => `${n}×`)}</div>
     <p class="preview">Recompensa: +${E.CHALLENGE_XP} XP, divididos pelos atributos das duas ações.</p>
-    <button class="btn block mt" data-act="ch-save">${ic('check')} Assumir desafio</button>
-    ${state.challenges?.[ws] ? '<button class="btn block quiet mt" data-act="ch-remove">Remover desafio</button>' : ''}`, (sh) => { pickOne($('#ch-type', sh)); pickOne($('#ch-n', sh)); });
+    <button class="btn block mt" data-act="ch-save">${ic('check')} Firmar quest da semana</button>
+    ${state.challenges?.[ws] ? '<button class="btn block quiet mt" data-act="ch-remove">Remover quest da semana</button>' : ''}`, (sh) => { pickOne($('#ch-type', sh)); pickOne($('#ch-n', sh)); });
 }
 
 // ------------------------------------------------------------------ Ficha
 
-function medalSVG(pct) {
+const FRAME_LOOK = {
+  bronze: { rim: '#6e4520', notch: '#a8743a', inner: '#c9a24a', bg: '#0d1510' },
+  aco: { rim: '#5d666b', notch: '#b9c4ca', inner: '#d6dde1', bg: '#0e1314' },
+  esmeralda: { rim: '#1f5a3a', notch: '#4fbf83', inner: '#7fe0a8', bg: '#08140d' },
+  ouro: { rim: '#a8743a', notch: '#ecd18c', inner: '#f6e2a6', bg: '#140f07' },
+  runico: { rim: '#2c4a6e', notch: '#7fb2e6', inner: '#a9cff5', bg: '#0a0f16', runes: true },
+  chama: { rim: '#7a2a12', notch: '#f08a3c', inner: '#ffc070', bg: '#150906' },
+  estelar: { rim: '#3b2a6e', notch: '#b9a6f5', inner: '#e6dcff', bg: '#0c0a18', stars: true },
+  lendario: { rim: '#c9a24a', notch: '#fff1c2', inner: '#fff1c2', bg: '#120d05', runes: true, stars: true },
+};
+function medalSVG(pct, frame = 'bronze') {
+  const L = FRAME_LOOK[frame] || FRAME_LOOK.bronze;
   const c = 2 * Math.PI * 56;
-  const notches = Array.from({ length: 24 }, (_, i) => `<path transform="rotate(${i * 15} 66 66)" d="M66 2.5 V8" stroke="#a8743a" stroke-width="${i % 6 === 0 ? 3 : 1.4}"/>`).join('');
+  const glyphs = ['M-3 -4 L0 4 L3 -4', 'M-3 4 L0 -4 L3 4 M-1.5 0 H1.5', 'M0 -4 V4 M0 -1 L3 -4', 'M-3 -3 L3 3 M3 -3 L-3 3'];
+  const notches = Array.from({ length: 24 }, (_, i) => (L.runes && i % 2
+    ? `<path transform="rotate(${i * 15} 66 66) translate(66 5.5)" d="${glyphs[i % 4]}" stroke="${L.notch}" stroke-width="1.1" fill="none"/>`
+    : `<path transform="rotate(${i * 15} 66 66)" d="M66 2.5 V8" stroke="${L.notch}" stroke-width="${i % 6 === 0 ? 3 : 1.4}"/>`)).join('');
+  const stars = L.stars ? Array.from({ length: 8 }, (_, i) => `<path transform="rotate(${i * 45 + 22.5} 66 66)" d="M66 17 l1.4 3 3 1.4 -3 1.4 -1.4 3 -1.4 -3 -3 -1.4 3 -1.4z" fill="${L.inner}" opacity=".85"/>`).join('') : '';
   return `<svg viewBox="0 0 132 132" aria-hidden="true">
-    <circle cx="66" cy="66" r="62" fill="#0d1510" stroke="#6e4520" stroke-width="2"/>${notches}
+    <circle cx="66" cy="66" r="62" fill="${L.bg}" stroke="${L.rim}" stroke-width="2.5"/>${notches}
     <circle cx="66" cy="66" r="56" fill="none" stroke="#1a2a20" stroke-width="7"/>
     <circle class="medal-arc" cx="66" cy="66" r="56" fill="none" stroke="url(#g-gold)" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - pct)).toFixed(1)}" style="--c:${c.toFixed(1)}" transform="rotate(-90 66 66)"/>
-    <circle cx="66" cy="66" r="47" fill="url(#g-bronze)" opacity=".25" stroke="#c9a24a" stroke-width="1"/>
-    <path d="M66 22 l4 7 -4 7 -4 -7z M66 96 l4 7 -4 7 -4 -7z M22 66 l7 -4 7 4 -7 4z M96 66 l7 -4 7 4 -7 4z" fill="#c9a24a"/>
+    <circle cx="66" cy="66" r="47" fill="${L.rim}" fill-opacity=".22" stroke="${L.inner}" stroke-width="1"/>${stars}
+    <path d="M66 22 l4 7 -4 7 -4 -7z M66 96 l4 7 -4 7 -4 -7z M22 66 l7 -4 7 4 -7 4z M96 66 l7 -4 7 4 -7 4z" fill="${L.inner}"/>
   </svg>`;
+}
+
+function looksSheet() {
+  const fr = frameOf(), em = emblemOf().id;
+  const item = (kind, x, on, art) => {
+    const ok = E.markEarned(state, kind, x.id);
+    return `<button class="look ${on ? 'on' : ''}" data-act="look" data-k="${kind}" data-v="${x.id}" ${ok ? '' : 'disabled'} aria-pressed="${on}">
+      <span class="look-art">${art}</span><b>${x.name}</b><span class="tiny ${ok ? 'gold' : 'muted'}">${ok ? (on ? 'Em uso' : 'Conquistado') : `🔒 ${E.reqText(x.req)}`}</span></button>`;
+  };
+  openSheet(`<h1>Aparência</h1><p class="muted small">Molduras e emblemas são conquistados subindo de nível e completando quests. Uma vez conquistados, ficam seus.</p>
+    <div class="field"><span>Moldura do nível</span><div class="look-grid">${E.FRAMES.map((f) => item('frame', f, f.id === fr, `<span class="mini-medal fr-${f.id}">${medalSVG(0.7, f.id)}</span>`)).join('')}</div></div>
+    <div class="field"><span>Emblema</span><div class="look-grid">${E.EMBLEMS.map((x) => item('emblem', x, x.id === em, `<span class="mini-emb">${ic(x.icon, 'lg')}</span>`)).join('')}</div></div>`);
+}
+
+// Patente, quest, selos e marcos.
+function fichaProgress(level) {
+  const ti = state.tier || 0, T = E.tierOf(state), N = E.TIERS[ti + 1];
+  let h = `<div class="section-title"><h2>Patente</h2></div><section class="card ornate">
+    <div class="tier-track">${E.TIERS.map((x, i) => `<span class="${i <= ti ? 'on' : ''} ${i === ti ? 'cur' : ''}"><b>${x.name}</b><i>Nv ${x.min}</i></span>`).join('')}</div>
+    <p class="small mt">Quest diária zerada vale <b class="gold">+${T.dayXP} XP</b>. Missão não feita custa <b class="neg">${Math.round(T.miss * 100)}%</b> do XP dela.${T.minInt ? ` Treinos: intensidade mínima ${E.INTENSITY[T.minInt].label.toLowerCase()}.` : ''}</p>
+    ${N ? `<p class="small muted mt-s">Nível ${N.min}: patente ${N.name} — missões do plano ficam mais longas e exigentes, e o bônus sobe para +${N.dayXP} XP.${level < N.min ? ` Faltam ${N.min - level} níveis.` : ''}</p>` : '<p class="small gold mt-s">Patente máxima.</p>'}</section>`;
+  const q = state.quest;
+  const seals = [...(state.seals || [])].sort((a, b) => b.days - a.days || (a.day < b.day ? 1 : -1));
+  h += `<div class="section-title"><h2>Quests e selos</h2></div><section class="card">`;
+  if (q?.status === 'active') { const n = E.questProgress(state, q, today()); h += `<button class="stat-line link-row" data-act="quest-menu"><span>${ic('flame', 'sm')} Quest de ${q.days} dias</span><b class="gold">${n}/${q.days}</b></button>`; }
+  else h += `<button class="btn small block" data-act="quest-new">${ic('flame')} Firmar quest</button>`;
+  h += `<div class="seals mt">${E.QUEST_LENGTHS.map((n) => { const c = seals.filter((x) => x.days === n).length; return `<span class="seal-badge ${c ? 'on' : ''}"><b>${n}</b><i>dias</i>${c > 1 ? `<em>×${c}</em>` : ''}</span>`; }).join('')}</div>
+    <p class="tiny muted mt-s">${seals.length ? `${plural(seals.length, 'selo conquistado', 'selos conquistados')}.` : 'Complete uma quest para ganhar o primeiro selo.'}</p></section>`;
+  const ms = E.milestones(state);
+  h += `<div class="section-title"><h2>Marcos · ${ms.filter((x) => x.done).length}/${ms.length}</h2></div><button class="card marcos" data-act="looks" aria-label="Marcos e aparência">${ms.map((x) => `<span class="marco ${x.done ? 'on' : ''}">
+    <span class="look-art">${x.kind === 'emblem' ? `<span class="mini-emb">${ic(x.icon)}</span>` : `<span class="mini-medal fr-${x.id}">${medalSVG(0.7, x.id)}</span>`}</span>
+    <b>${x.name}</b><span class="tiny ${x.done ? 'gold' : 'muted'}">${x.done ? 'Conquistado' : `🔒 ${E.reqText(x.req)}`}</span></span>`).join('')}
+    <span class="btn small ghost marcos-cta">${ic('shield', 'sm')} Mudar aparência</span></button>`;
+  return h;
 }
 
 function viewFicha() {
@@ -1029,12 +1167,13 @@ function viewFicha() {
   };
   const ins = E.insights(state, today());
   let html = `<section class="card ornate hero">
-    <div class="medal">${medalSVG(li.pct)}<div class="num">${li.level}</div></div>
-    <div class="name">${esc(p.name || 'Aventureiro')}</div><div class="rank">${E.titleFor(li.level)}</div>
+    <button class="medal fr-${frameOf()}" data-act="looks" aria-label="Mudar aparência">${medalSVG(li.pct, frameOf())}<div class="num">${li.level}</div>${emblemOf().id !== 'cronica' ? `<span class="emb">${ic(emblemOf().icon, 'sm')}</span>` : ''}</button>
+    <div class="name">${esc(p.name || 'Aventureiro')}</div><div class="rank">${E.titleFor(li.level)} · patente ${E.tierOf(state).name}</div>
     <div class="bar thick grow-in"><i style="width:${li.pct * 100}%"></i></div>
     <div class="row small mt-s"><span class="grow left">${t.total} XP no total</span><span class="gold">${li.into}/100 · faltam ${li.remaining}</span></div>
   </section>
   <div class="section-title"><h2>Atributos</h2></div><div class="attrs">${E.CORE_ATTRS.map(card).join('')}</div>`;
+  html += fichaProgress(li.level);
   if (legacy.length) html += `<div class="section-title"><h2>Herdados da Trilha</h2></div><div class="attrs">${legacy.map(card).join('')}</div>`;
 
   const evo = Object.entries(ins.evo).filter(([, v]) => v.now || v.before).sort((a, b) => b[1].now - a[1].now);
@@ -1049,15 +1188,15 @@ function viewFicha() {
 
   const rv = E.pendingReviews(state, today()).find((r) => r.kind === 'increase');
   const sug = E.suggestChallenge(state, today());
-  html += `<div class="section-title"><h2>Próximo desafio</h2></div><section class="card ornate">`;
+  html += `<div class="section-title"><h2>Próximo passo</h2></div><section class="card ornate">`;
   if (rv) html += `<p><b>${esc(rv.m.name)}</b>: ${rv.stats.done}/${rv.stats.planned} e tranquilo. Proposta: ${rv.to}× por semana.</p><button class="btn small mt" data-act="tab" data-v="hoje">Ver proposta</button>`;
   else if (ins.struggling[0]) html += `<p><b>Retomada:</b> “${esc(ins.struggling[0].m.name)}” está em ${ins.struggling[0].done}/${ins.struggling[0].planned}. Que tal outro dia ou um horário mais fácil por uma semana?</p><button class="btn small mt" data-act="mission-menu" data-id="${ins.struggling[0].m.id}">Ajustar</button>`;
   else if (state.challenges?.[weekStart(today())]) {
     const c = state.challenges[weekStart(today())];
     const pr = E.challengeProgress(state, c, weekStart(today()));
-    html += `<p><b>${E.CHALLENGE_TYPES[c.type].name}</b> em andamento: ${pr.value}/${pr.goal}${pr.done ? ' — cumprido!' : ''}.</p><button class="btn small mt" data-act="tab" data-v="missoes">Ver desafio</button>`;
-  } else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar desafio</button>`;
-  else html += '<p class="muted">Adicione ao menos duas missões para receber um desafio.</p>';
+    html += `<p><b>${E.CHALLENGE_TYPES[c.type].name}</b> em andamento: ${pr.value}/${pr.goal}${pr.done ? ' — cumprido!' : ''}.</p><button class="btn small mt" data-act="tab" data-v="missoes">Ver quest da semana</button>`;
+  } else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar quest da semana</button>`;
+  else html += '<p class="muted">Adicione ao menos duas missões para receber uma quest da semana.</p>';
   html += `</section><p class="tiny muted center mt">Nível = XP acumulado (100 por nível). Dificuldade = histórico recente e esforço relatado. Cada atividade distribui seu XP pelos atributos que desenvolve.</p>`;
   return html;
 }
@@ -1111,7 +1250,7 @@ function viewHistorico() {
     if (!ag.length && !logs.length) { html += `<div class="day-h"><span>${label}</span><span class="tiny muted">sem missão</span></div>`; continue; }
     const nDone = ag.filter((it) => it.status === 'concluida' || it.status === 'menor').length;
     const fullDay = logs.some((l) => l.type === 'day');
-    html += `<div class="day-h"><span>${label}</span>${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Dia completo' : `${nDone}/${ag.length}`}</span>` : ''}</div><section class="card compact">`;
+    html += `<div class="day-h"><span>${label}</span>${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Zerada' : `${nDone}/${ag.length}`}</span>` : ''}</div><section class="card compact">`;
     if (ag.length) html += `<div class="hist-check">${ag.map((it) => {
       const ok = it.status === 'concluida' || it.status === 'menor';
       const gp = it.m.goal ? E.goalProgress(state, it.m, day) : null;
@@ -1420,7 +1559,7 @@ function renderOnboarding() {
         <section class="card ornate lvcard mt">
           <div class="kicker">Para subir de nível</div>
           <div class="lv-big"><b>~${proj.perDay} XP</b> por dia</div>
-          <p class="small muted">cumprindo o checklist, já com +${E.DAY_XP} XP do dia completo</p>
+          <p class="small muted">zerando a quest diária, já com +${E.tierOf(state).dayXP} XP do bônus</p>
           <p class="small neg mt-s">Faltou um item? Perde metade do XP dele. Recaída em uma vontade: −10 (cigarro/álcool) ou −6.</p>
           <div class="lv-rows">
             <div class="lv-row lv-all">${ic('star', 'sm')}<span class="grow">Nível geral ${proj.overall.level}</span><b>${proj.overall.days === 1 ? 'amanhã' : `em ~${proj.overall.days} dias`}</b></div>
@@ -1561,6 +1700,26 @@ const handlers = {
   'hide-install': () => commit({ ...state, settings: { ...state.settings, hideInstall: true } }),
 
   complete: completeAction,
+  'quest-new': () => questNewSheet(),
+  'quest-menu': () => questMenu(),
+  'quest-start': () => {
+    const n = Number(picked($('#q-len', openSheetEl())));
+    closeSheet();
+    commit(E.startQuest(state, n, today()));
+    A.levelUp(`Quest de ${n} dias firmada`, { level: n, text: 'Zere a quest diária todos os dias. Um dia falho zera a contagem.' });
+  },
+  'quest-quit': () => {
+    const q = state.quest;
+    confirmSheet('Desistir da quest?', today() > q.since ? `Desistir conta como falha: −${E.questBreakXP(q.days)} XP. A contagem se perde.` : 'Firmada hoje: dá para desistir sem custo.', 'Desistir', 'quest-quit-ok');
+  },
+  'quest-quit-ok': () => { closeSheet(); commit(E.abandonQuest(state, today())); toastText('Quest encerrada. Firme outra quando quiser.'); },
+  looks: () => looksSheet(),
+  look: (t) => {
+    const k = t.dataset.k, v = t.dataset.v;
+    if (!E.markEarned(state, k, v)) return;
+    commit({ ...state, settings: { ...state.settings, [k]: v } });
+    $$(`.look[data-k="${k}"]`, openSheetEl()).forEach((b) => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); const lab = b.querySelector('.tiny'); if (lab && !b.disabled) lab.textContent = on ? 'Em uso' : 'Conquistado'; });
+  },
   'workout-done': (t, id) => {
     const sh = openSheetEl();
     const minutes = Number(picked($('#w-min', sh)));
@@ -1699,7 +1858,7 @@ const handlers = {
   },
   'rv-trigger-ok': (t, id) => { const v = $('#rv-trig', openSheetEl()).value.trim(); closeSheet(); commit(E.applyReview(state, id, t.dataset.ws, 'trigger', { trigger: v })); },
 
-  'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c), today())); toastText('Desafio assumido! Ele conta o que você já registra.'); },
+  'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c), today())); toastText('Quest da semana firmada! Ela conta o que você já registra.'); },
   'ch-edit': () => challengeSheet(),
   'ch-save': () => {
     const sh = openSheetEl();
@@ -1707,9 +1866,9 @@ const handlers = {
     if (a === b) { toastText('Escolha duas ações diferentes.'); return; }
     const c = { type: picked($('#ch-type', sh)) || 'dupla', a, b, n: Number(picked($('#ch-n', sh)) || 3) };
     closeSheet(); commit(E.setChallenge(state, weekStart(today()), c, today()));
-    toastText('Desafio assumido! Ele conta o que você já registra.');
+    toastText('Quest da semana firmada! Ela conta o que você já registra.');
   },
-  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); toastText('Desafio removido.'); },
+  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); toastText('Quest da semana removida.'); },
 
   mfilter: (t) => { ui.missionFilter = t.dataset.v; render(); },
   'new-mission': () => missionEditor(null),

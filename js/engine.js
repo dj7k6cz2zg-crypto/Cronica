@@ -137,6 +137,18 @@ export const GOALS = {
 };
 export const DAY_XP = 20;
 
+// Patentes: ao subir de nível geral, a quest diária fica mais difícil, a
+// recompensa por zerá-la aumenta e a falta custa mais. Nunca volta atrás.
+export const TIERS = [
+  { min: 1, name: 'Aprendiz', dayXP: 20, miss: 0.5, grow: 0, minInt: null },
+  { min: 5, name: 'Escudeiro', dayXP: 25, miss: 0.55, grow: 1, minInt: null },
+  { min: 10, name: 'Cavaleiro', dayXP: 30, miss: 0.6, grow: 2, minInt: 'moderada' },
+  { min: 20, name: 'Campeão', dayXP: 40, miss: 0.7, grow: 3, minInt: 'moderada' },
+  { min: 30, name: 'Lenda', dayXP: 50, miss: 0.8, grow: 4, minInt: 'intensa' },
+];
+export function tierForLevel(level) { let t = 0; TIERS.forEach((x, i) => { if (level >= x.min) t = i; }); return t; }
+export const tierOf = (state) => TIERS[Math.min(TIERS.length - 1, state?.tier || 0)];
+
 // Frentes de trabalho que a pessoa escolhe melhorar (objetivo "crescer no trabalho").
 export const WORK_FOCUS = {
   importante: { label: 'Coisas importantes', hint: 'A tarefa que mais move resultado, antes do urgente.', item: 'prioridade' },
@@ -206,8 +218,9 @@ export const SWAP_XP = 5;
 export const PENALTY = { miss: 0.5, partial: 0.25, lookback: 7 };
 export const RELAPSE_XP = { cigarro: 10, alcool: 10, doce: 6, fastfood: 6, redes: 6, outro: 6 };
 export const LAPSE_NAME = { cigarro: 'Fumei', alcool: 'Bebi', doce: 'Comi doce', fastfood: 'Comi fast food', redes: 'Rolei o feed à toa', outro: 'Cedi ao impulso' };
-export function missPenalty(m, partial = false) {
-  return partial ? Math.max(1, Math.round(missionXP(m) * PENALTY.partial)) : Math.max(2, Math.round(missionXP(m) * PENALTY.miss));
+export function missPenalty(m, partial = false, tier = TIERS[0]) {
+  const rate = (tier?.miss ?? PENALTY.miss) / PENALTY.miss; // patentes altas pesam mais
+  return partial ? Math.max(1, Math.round(missionXP(m) * PENALTY.partial * rate)) : Math.max(2, Math.round(missionXP(m) * PENALTY.miss * rate));
 }
 const relapsedOn = (state, key, day) => state.logs.some((l) => l.type === 'relapse' && l.day === day && l.impulse === key);
 export const TRACKABLE = ['cigarro', 'alcool', 'doce', 'fastfood', 'redes'];
@@ -384,6 +397,8 @@ export function makeMission(o) {
   };
   if (o.edited) m.edited = true;
   if (o.variantOf) m.variantOf = safeId(o.variantOf);
+  if (o.base && typeof o.base === 'object') m.base = { minutes: Number(o.base.minutes) || 0, ...(Number(o.base.target) > 0 ? { target: Number(o.base.target) } : {}) };
+  if (INTENSITY[o.minIntensity]) m.minIntensity = o.minIntensity;
   if (o.legacy) m.legacy = o.legacy;
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
   m.xp = missionXP({ ...m, xp: m.xp ?? o.xp });
@@ -639,7 +654,10 @@ export function logAction(state0, opts) {
       if (state.logs.some((l) => l.id === id)) return { state: state0, ok: false, dup: 'id' };
       const timed = m.activity && isTimed(m.activity);
       const minutes = timed ? (opts.minutes || m.minutes) : undefined;
-      const xp = timed ? activityXP(m.activity, minutes, opts.intensity) : missionXP(m);
+      const order = ['leve', 'moderada', 'intensa'];
+      const intensity = m.minIntensity && order.indexOf(opts.intensity || 'moderada') < order.indexOf(m.minIntensity) ? m.minIntensity : opts.intensity;
+      if (timed && intensity !== opts.intensity) opts = { ...opts, intensity };
+      const xp = timed ? activityXP(m.activity, minutes, intensity) : missionXP(m);
       const wk = workoutFor(state, m, day);
       log = { ...base, id, type: 'complete', name: wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
       if (timed) { log.minutes = minutes; if (opts.intensity) log.intensity = opts.intensity; const r = budgetRule(m.activity, xp); if (r) log.rule = r; }
@@ -651,9 +669,10 @@ export function logAction(state0, opts) {
 
   const dayDone = reconcileDay(state, day, now);
   const reward = reconcileChallenges(state, day);
+  const quest = day === dayKey(new Date(now)) ? reconcileQuest(state, day) : null;
   const after = snapshot(state);
   const finalLog = state.logs.find((l) => l.id === log.id);
-  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone };
+  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone, quest };
 }
 
 // Mantém a conclusão de uma meta com contador coerente com o total registrado.
@@ -672,15 +691,21 @@ function reconcileGoal(state, m, day, now = Date.now()) {
 export function dayChecklist(state, day, today = dayKey()) {
   return agenda(state, day, today).filter((it) => (it.m.kind !== 'once' || it.m.date === day) && it.status !== 'reagendada');
 }
+// Quest diária zerada: todos os itens do dia feitos (dia sem itens não conta).
+export function isDayComplete(state, day, today = dayKey()) {
+  const items = dayChecklist(state, day, today);
+  return items.length > 0 && items.every((it) => it.status === 'concluida' || it.status === 'menor');
+}
 function reconcileDay(state, day, now = Date.now()) {
   const id = `dia:${day}`;
   const items = dayChecklist(state, day, day);
   const has = state.logs.some((l) => l.id === id);
   const complete = items.length >= 2 && items.every((it) => it.status === 'concluida' || it.status === 'menor');
+  const DAY_XP = tierOf(state).dayXP;
   if (complete && !has) {
     const w = {};
     for (const { m } of items) for (const [k, v] of Object.entries(weightsOf(m))) w[k] = (w[k] || 0) + v / items.length;
-    const log = { id, day, ts: now + 2, name: 'Dia completo', w, attr: primaryAttr(w), xp: DAY_XP, type: 'day', missionId: null };
+    const log = { id, day, ts: now + 2, name: 'Quest diária zerada', w, attr: primaryAttr(w), xp: DAY_XP, type: 'day', missionId: null };
     state.logs.push(log);
     return { granted: log };
   }
@@ -707,8 +732,183 @@ export function undoLog(state0, id, today = dayKey()) {
   }
   if (log.type !== 'day') reconcileDay(state, log.day);
   const reward = reconcileChallenges(state, log.type === 'challenge' ? today : log.day);
+  const quest = log.day === today ? reconcileQuest(state, today) : null;
   const after = snapshot(state);
-  return { state, ok: true, log, gains: gainsBetween(before, after), reward };
+  return { state, ok: true, log, gains: gainsBetween(before, after), reward, quest };
+}
+
+// ---------------------------------------------------------------- quests de sequência
+
+export const QUEST_LENGTHS = [5, 10, 15, 30, 60];
+export const questXP = (days) => days * 5;
+export const questBreakXP = (days) => Math.min(30, 5 + days);
+const QUEST_W = { disciplina: 0.5, vitalidade: 0.25, foco: 0.25 };
+
+// Dias seguidos com a quest diária zerada, desde o início da tentativa atual.
+export function questProgress(state, q, today = dayKey()) {
+  let n = 0;
+  for (let d = q.start; d <= today; d = addDays(d, 1)) if (isDayComplete(state, d, today)) n++;
+  return n;
+}
+
+export function startQuest(state0, days, today = dayKey()) {
+  if (!QUEST_LENGTHS.includes(days)) return state0;
+  const state = clone(state0);
+  state.quest = { id: uid('q'), days, start: today, checked: today, attempt: 1, best: 0, status: 'active', since: today };
+  return state;
+}
+/** Desistir conta como falha (custa o mesmo XP), exceto no próprio dia em que foi firmada. */
+export function abandonQuest(state0, today = dayKey()) {
+  const state = clone(state0);
+  const q = state.quest;
+  if (q?.status !== 'active') return state;
+  if (today > q.since) {
+    const id = `quebra:${q.id}:${q.attempt}`;
+    if (!state.logs.some((l) => l.id === id)) state.logs.push({ id, day: today, ts: Date.now(), name: `Quest de ${q.days} dias abandonada`, w: QUEST_W, attr: 'disciplina', xp: -questBreakXP(q.days), type: 'penalty', missionId: null });
+  }
+  state.quest = { ...q, status: 'abandoned', best: Math.max(q.best || 0, questProgress(state, q, today)) };
+  return state;
+}
+
+// Conclusão no próprio dia (e desfeita se o dia deixar de estar zerado).
+function reconcileQuest(state, today) {
+  const q = state.quest;
+  if (!q) return null;
+  const id = `quest:${q.id}`;
+  if (q.status === 'active' && questProgress(state, q, today) >= q.days) {
+    q.status = 'done'; q.doneDay = today;
+    const seal = { id: `selo:${q.id}`, days: q.days, day: today };
+    state.seals = [...(state.seals || []).filter((x) => x.id !== seal.id), seal];
+    const log = { id, day: today, ts: Date.now() + 3, name: `Quest de ${q.days} dias concluída`, w: QUEST_W, attr: 'disciplina', xp: questXP(q.days), type: 'quest', missionId: null };
+    state.logs.push(log);
+    return { done: q, seal, log };
+  }
+  if (q.status === 'done' && q.doneDay === today && questProgress(state, q, today) < q.days) {
+    q.status = 'active'; delete q.doneDay;
+    state.seals = (state.seals || []).filter((x) => x.id !== `selo:${q.id}`);
+    state.logs = state.logs.filter((l) => l.id !== id);
+    return { undone: q };
+  }
+  return null;
+}
+
+/**
+ * Fecha os dias passados da quest ativa: dia sem zerar a quest diária quebra a
+ * quest — ela zera (recomeça no dia seguinte) e custa XP. Idempotente.
+ */
+export function settleQuest(state0, today = dayKey()) {
+  const state = clone(state0);
+  const q = state.quest;
+  const events = [];
+  if (!q || q.status !== 'active') return { state, events };
+  for (let d = q.checked < q.start ? q.start : q.checked; d < today; d = addDays(d, 1)) {
+    if (d < q.start) continue;
+    const items = dayChecklist(state, d, today);
+    if (!items.length || isDayComplete(state, d, today)) continue;
+    const count = questProgress(state, { ...q }, addDays(d, -1));
+    q.best = Math.max(q.best || 0, count);
+    const log = { id: `quebra:${q.id}:${q.attempt}`, day: d, ts: new Date(d + 'T23:59:30').getTime(), name: `Quest de ${q.days} dias quebrada`, w: QUEST_W, attr: 'disciplina', xp: -questBreakXP(q.days), type: 'penalty', missionId: null };
+    if (!state.logs.some((l) => l.id === log.id)) state.logs.push(log);
+    events.push({ type: 'broke', day: d, count, days: q.days, xp: log.xp });
+    q.attempt += 1;
+    q.start = addDays(d, 1);
+  }
+  q.checked = today;
+  return { state, events };
+}
+
+// ---------------------------------------------------------------- marcos: molduras e emblemas
+
+export const FRAMES = [
+  { id: 'bronze', name: 'Bronze', req: null },
+  { id: 'aco', name: 'Aço polido', req: { level: 5 } },
+  { id: 'esmeralda', name: 'Esmeralda', req: { seal: 5 } },
+  { id: 'ouro', name: 'Ouro antigo', req: { level: 10 } },
+  { id: 'runico', name: 'Rúnico', req: { seal: 15 } },
+  { id: 'chama', name: 'Chama eterna', req: { level: 20 } },
+  { id: 'estelar', name: 'Estelar', req: { seal: 30 } },
+  { id: 'lendario', name: 'Lendário', req: { seal: 60 } },
+];
+export const EMBLEMS = [
+  { id: 'cronica', name: 'Crônica', icon: 'book', req: null },
+  { id: 'escudo', name: 'Escudo', icon: 'shield', req: { level: 3 } },
+  { id: 'lamina', name: 'Lâmina', icon: 'blade', req: { seal: 5 } },
+  { id: 'lotus', name: 'Lótus', icon: 'lotus', req: { attr: 5 } },
+  { id: 'chama', name: 'Chama', icon: 'flame', req: { seal: 10 } },
+  { id: 'fenix', name: 'Fênix', icon: 'phoenix', req: { level: 15 } },
+  { id: 'estrela', name: 'Estrela', icon: 'star', req: { seal: 30 } },
+  { id: 'coroa', name: 'Coroa', icon: 'crown', req: { level: 30 } },
+];
+export function reqText(req) {
+  if (!req) return 'Desde o início';
+  if (req.level) return `Nível ${req.level}`;
+  if (req.seal) return `Selo de ${req.seal} dias`;
+  if (req.attr) return `Um atributo no nível ${req.attr}`;
+  return '';
+}
+export function isUnlocked(state, req) {
+  if (!req) return true;
+  const t = totals(state);
+  if (req.level) return levelInfo(t.total).level >= req.level;
+  if (req.seal) return (state.seals || []).some((x) => x.days >= req.seal);
+  if (req.attr) return Object.values(t.byAttr).some((v) => levelInfo(v).level >= req.attr);
+  return false;
+}
+// Marcos = molduras + emblemas, com o que já foi conquistado.
+// Uma vez conquistado, o marco fica (mesmo se o nível cair por penalidade).
+export function milestones(state) {
+  const got = new Set(state.marcos || []);
+  return [...FRAMES.map((x) => ({ ...x, kind: 'frame' })), ...EMBLEMS.map((x) => ({ ...x, kind: 'emblem' }))]
+    .filter((x) => x.req).map((x) => ({ ...x, key: `${x.kind}:${x.id}`, done: got.has(`${x.kind}:${x.id}`) || isUnlocked(state, x.req) }));
+}
+export const markEarned = (state, kind, id) => { const x = (kind === 'frame' ? FRAMES : EMBLEMS).find((y) => y.id === id); return !!x && (!x.req || (state.marcos || []).includes(`${kind}:${id}`) || isUnlocked(state, x.req)); };
+/** Registra os marcos recém-conquistados; devolve os novos para celebrar. */
+export function claimMilestones(state0) {
+  const fresh = milestones(state0).filter((x) => x.done && !(state0.marcos || []).includes(x.key));
+  if (!fresh.length) return { state: state0, fresh };
+  const state = clone(state0);
+  state.marcos = [...(state.marcos || []), ...fresh.map((x) => x.key)];
+  return { state, fresh };
+}
+
+// ---------------------------------------------------------------- patente: endurecer a quest diária
+
+const round5 = (n) => Math.round(n / 5) * 5;
+/**
+ * Ao alcançar uma patente nova, as missões do plano (as que você não editou)
+ * ficam mais difíceis de forma gradual. Retorna o que mudou, para avisar.
+ */
+export function applyTier(state0) {
+  const state = clone(state0);
+  const level = levelInfo(totals(state).total).level;
+  const want = tierForLevel(level);
+  const cur = state.tier || 0;
+  if (want <= cur) return { state, changes: [], tier: null };
+  state.tier = want;
+  const T = TIERS[want];
+  const g = T.grow;
+  const changes = [];
+  for (const m of state.missions) {
+    if (m.status !== 'active' || m.edited || !m.id.startsWith('tpl-')) continue;
+    m.base ||= { minutes: m.minutes, target: m.goal?.target };
+    const before = m.name;
+    const b = m.base;
+    if (m.activity && ACTIVITIES[m.activity]?.group === 'exercicio' && m.area === 'treino' && m.template !== 'caminhada') {
+      m.minutes = round5(b.minutes * (1 + 0.1 * g));
+      m.name = m.name.replace(/Treine \d+ min/, `Treine ${m.minutes} min`);
+      if (T.minInt) m.minIntensity = T.minInt;
+    } else if (m.template === 'caminhada') { m.minutes = Math.min(60, b.minutes + 5 * g); m.name = `Caminhe ${m.minutes} min`; }
+    else if (['estudo', 'leitura', 'idioma', 'capacitacao'].includes(m.template)) { m.minutes = Math.min(60, b.minutes + 5 * g); m.name = m.name.replace(/\d+ min/, `${m.minutes} min`); }
+    else if (m.template === 'foco') { m.minutes = Math.min(50, b.minutes + 5 * g); m.name = `Faça um bloco de foco de ${m.minutes} min`; }
+    else if (m.template === 'simples' && m.goal) { m.goal = { ...m.goal, target: Math.min(7, b.target + g) }; m.name = `Zere ${m.goal.target} tarefas rápidas`; }
+    else if (m.template === 'proteina' && m.goal && g >= 2) { m.goal = { ...m.goal, target: 4 }; m.name = 'Proteína em 4 refeições'; }
+    else if (m.template === 'agua' && m.goal) { m.goal = { ...m.goal, target: Math.min(3500, b.target + 250 * g) }; m.name = `Beba ${fmtAmount(m.goal.target, 'ml')} de água`; }
+    const nm = makeMission(m);
+    Object.assign(m, { xp: nm.xp, rule: nm.rule });
+    if (m.name !== before) changes.push(`${before} → ${m.name}`);
+    else if (T.minInt && m.minIntensity && m.activity && ACTIVITIES[m.activity]?.group === 'exercicio' && !changes.some((c) => c.startsWith(m.name))) changes.push(`${m.name}: intensidade mínima ${INTENSITY[T.minInt].label.toLowerCase()}`);
+  }
+  return { state, changes, tier: T };
 }
 
 export function updateLogMeta(state0, id, meta) {
@@ -1562,7 +1762,7 @@ export function applyPenalties(state0, today = dayKey()) {
       const partial = st === 'parcial' && !!m.goal;
       if (st !== 'perdida' && !partial) continue;
       const w = weightsOf(m);
-      const log = { id, day: d, ts: new Date(d + 'T23:59:00').getTime(), name: `Faltou: ${m.name}`, w, attr: primaryAttr(w), xp: -missPenalty(m, partial), type: 'penalty', missionId: m.id, ...(partial ? { partial: true } : {}) };
+      const log = { id, day: d, ts: new Date(d + 'T23:59:00').getTime(), name: `Faltou: ${m.name}`, w, attr: primaryAttr(w), xp: -missPenalty(m, partial, tierOf(state)), type: 'penalty', missionId: m.id, ...(partial ? { partial: true } : {}) };
       state.logs.push(log);
       added.push(log);
     }
@@ -1643,7 +1843,7 @@ export function upgradeState(st) {
 
 // ---------------------------------------------------------------- backup, validação e migração
 
-const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap', 'penalty', 'relapse']);
+const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap', 'penalty', 'relapse', 'quest']);
 
 function cleanLog(l, warn) {
   if (!l || typeof l !== 'object') return null;
@@ -1759,6 +1959,13 @@ export function parseBackup(input, today = dayKey()) {
     st.migration = data.migration && typeof data.migration === 'object' ? { from: 'trilha-v1', at: Number(data.migration.at) || Date.now(), logs: Number(data.migration.logs) || 0, missions: Number(data.migration.missions) || 0, ...(data.migration.auto ? { auto: true } : {}) } : null;
     st.createdAt = data.createdAt || st.createdAt;
     if (isDayKey(data.penaltiesSince)) st.penaltiesSince = data.penaltiesSince;
+    if (Number.isInteger(data.tier) && data.tier >= 0 && data.tier < TIERS.length) st.tier = data.tier;
+    if (Array.isArray(data.seals)) st.seals = data.seals.filter((x) => x && QUEST_LENGTHS.includes(Number(x.days)) && isDayKey(x.day)).map((x) => ({ id: safeId(x.id), days: Number(x.days), day: x.day }));
+    const q = data.quest;
+    if (q && typeof q === 'object' && QUEST_LENGTHS.includes(Number(q.days)) && isDayKey(q.start)) st.quest = { id: safeId(q.id || 'q'), days: Number(q.days), start: q.start, checked: isDayKey(q.checked) ? q.checked : q.start, attempt: Math.max(1, Number(q.attempt) || 1), best: Number(q.best) || 0, status: ['active', 'done', 'abandoned'].includes(q.status) ? q.status : 'active', since: isDayKey(q.since) ? q.since : q.start, ...(isDayKey(q.doneDay) ? { doneDay: q.doneDay } : {}) };
+    if (Array.isArray(data.marcos)) st.marcos = data.marcos.filter((k) => typeof k === 'string' && /^(frame|emblem):[a-z]+$/.test(k));
+    if (FRAMES.some((f) => f.id === ds.frame)) st.settings.frame = ds.frame;
+    if (EMBLEMS.some((f) => f.id === ds.emblem)) st.settings.emblem = ds.emblem;
     st.upgraded = 3;
     return { ok: true, state: dedupeIds(st), kind: 'cronica', warnings };
   }
@@ -1798,9 +2005,14 @@ export function mergeState(cur0, inc, opts = {}) {
   if (inc.profile && (!cur.profile || opts.replaceProfile || (!cur.profile.onboarded && inc.profile.onboarded))) cur.profile = inc.profile;
   if (inc.migration && !cur.migration) cur.migration = inc.migration;
   if (inc.penaltiesSince && (!cur.penaltiesSince || inc.penaltiesSince < cur.penaltiesSince)) cur.penaltiesSince = inc.penaltiesSince;
+  if ((inc.tier || 0) > (cur.tier || 0)) cur.tier = inc.tier;
+  cur.marcos = [...new Set([...(cur.marcos || []), ...(inc.marcos || [])])];
+  const sealIds = new Set((cur.seals || []).map((x) => x.id));
+  cur.seals = [...(cur.seals || []), ...(inc.seals || []).filter((x) => !sealIds.has(x.id))];
+  if (inc.quest && !cur.quest) cur.quest = inc.quest;
   // Ajustes: restaurar em aparelho novo traz tudo; num aparelho em uso, só soma privacidade.
   if (inc.settings) {
-    if (!cur0.profile?.onboarded) cur.settings = { ...cur.settings, hideSensitive: !!inc.settings.hideSensitive, motion: inc.settings.motion === 'reduce' ? 'reduce' : cur.settings.motion };
+    if (!cur0.profile?.onboarded) cur.settings = { ...cur.settings, hideSensitive: !!inc.settings.hideSensitive, motion: inc.settings.motion === 'reduce' ? 'reduce' : cur.settings.motion, ...(inc.settings.frame ? { frame: inc.settings.frame } : {}), ...(inc.settings.emblem ? { emblem: inc.settings.emblem } : {}) };
     else if (inc.settings.hideSensitive) cur.settings = { ...cur.settings, hideSensitive: true };
   }
   rebalanceAll(cur);

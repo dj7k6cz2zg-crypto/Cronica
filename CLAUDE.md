@@ -8,3 +8,5 @@
 - Falhar custa XP (`applyPenalties`, recaídas): metade do XP da missão não feita, ¼ em meta começada, −10/−6 em recaída. Punitivo na medida, sempre com caminho de volta.
 - APK desatualizado é bloqueado pelo app (tela de atualização obrigatória comparando com a última Release).
 - Android: o APK (`android/`) só abre o site publicado; mudanças no app chegam sem novo APK. Mudou algo em `android/`, o GitHub Actions gera e publica o APK em Releases (link fixo `releases/latest/download/cronica.apk`). Nunca troque `android/app/cronica.keystore`: com outra chave, a atualização exigiria desinstalar e apagaria os dados.
+- Nomes: desafios são **Quests**; o checklist do dia é a **Quest diária**. Quest de sequência (5/10/15/30/60 dias): um dia sem zerar a quest diária zera a contagem e custa XP (desistir também, exceto no dia em que foi firmada); completar dá selo + XP.
+- Patentes (`TIERS`, `applyTier`): a cada patente as missões do plano não editadas ficam mais exigentes, o bônus da quest diária sobe e as falhas pesam mais. Marcos (molduras/emblemas) desbloqueiam por nível e selos e, conquistados, ficam (`state.marcos`).

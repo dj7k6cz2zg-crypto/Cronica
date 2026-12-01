@@ -335,19 +335,19 @@ await step('Marcar tudo completa o dia (+bônus) e o histórico vira checklist',
     await box.click(); await p.waitForTimeout(350);
     if (await p.locator('[data-act=workout-done]').count()) await p.locator('[data-act=workout-done]').click();
     await p.waitForTimeout(700);
-    if (await p.locator('.levelup').count()) { if (/Dia completo/.test(await p.locator('.levelup .msg').innerText())) break; await p.locator('.levelup').click(); }
+    if (await p.locator('.levelup').count()) { if (/Quest diária zerada/.test(await p.locator('.levelup .msg').innerText())) break; await p.locator('.levelup').click(); }
     void id;
   }
-  await p.locator('.levelup .msg:has-text("Dia completo")').waitFor({ timeout: 6000 });
+  await p.locator('.levelup .msg:has-text("Quest diária zerada")').waitFor({ timeout: 6000 });
   if (SHOTS) { await p.waitForTimeout(1200); await p.screenshot({ path: SHOTS + '/e2e-diacompleto.png' }); }
   await p.locator('.levelup').click(); await p.waitForTimeout(400);
   const st = await getState(p);
   const day = st.logs.find((l) => l.type === 'day');
   assert.ok(day); assert.equal(day.xp, 20);
-  assert.match(await p.locator('.daycard').innerText(), /dia completo/);
+  assert.match(await p.locator('.daycard').innerText(), /zerada/);
   if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-checklist.png', fullPage: true });
   await p.locator('.tabbar [data-v=historico]').click();
-  assert.ok(await p.locator('.day-h .st:has-text("Dia completo")').count());
+  assert.ok(await p.locator('.day-h .st:has-text("Zerada")').count());
   assert.ok(await p.locator('.hc.ok').count() >= 3);
   // desmarcar um item tira o bônus
   await p.locator('.tabbar [data-v=hoje]').click();
@@ -355,6 +355,32 @@ await step('Marcar tudo completa o dia (+bônus) e o histórico vira checklist',
   await p.locator('[data-act=undo-confirm]').click(); await p.waitForTimeout(500);
   assert.ok(!(await getState(p)).logs.some((l) => l.type === 'day'));
   assert.equal(await p.locator('[data-act=toggle-free], [data-act=busy]').count(), 0, 'dia livre e dia corrido não existem mais');
+});
+
+await step('Quest: firmar 10 dias, falhar um dia zera e custa XP; aparência só com marco conquistado', async () => {
+  await p.locator('.tabbar [data-v=hoje]').click();
+  await p.locator('[data-act=quest-new]').click();
+  await p.locator('#q-len [data-pick="10"]').click();
+  await p.locator('[data-act=quest-start]').click();
+  await p.locator('.levelup').click(); await p.waitForTimeout(300);
+  let st = await getState(p);
+  assert.equal(st.quest.days, 10); assert.equal(st.quest.status, 'active');
+  assert.match(await p.locator('.quest-card').innerText(), /de 10 dias/);
+  // simula: a quest começou ontem e ontem ficou sem zerar
+  const d2 = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
+  st.quest = { ...st.quest, start: d2, since: d2, checked: d2 };
+  await p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await p.reload();
+  await p.locator('.toast.bad').waitFor({ timeout: 6000 });
+  st = await getState(p);
+  assert.equal(st.quest.attempt, 2);
+  assert.ok(st.logs.some((l) => l.id.startsWith('quebra:') && l.xp === -15));
+  while (await p.locator('.levelup').count()) { await p.locator('.levelup').click(); await p.waitForTimeout(300); }
+  await p.locator('.tabbar [data-v=ficha]').click();
+  assert.ok(await p.locator('.tier-track .cur').count() === 1);
+  await p.locator('.hero [data-act=looks]').click();
+  assert.ok(await p.locator('.look[data-v=lendario]:disabled').count() === 1, 'moldura bloqueada não pode ser escolhida');
+  await p.locator('.sheet-x').click();
+  await p.waitForTimeout(300);
 });
 
 await step('Cronômetro sobrevive a fechar/reabrir e completa uma vez', async () => {
@@ -409,7 +435,8 @@ await step('Layout em tela pequena (320px) sem rolagem lateral', async () => {
   const st = await getState(p);
   await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
   for (const v of ['hoje', 'missoes', 'ficha', 'historico']) {
-    await q.locator(`.tabbar [data-v=${v}]`).click(); await q.waitForTimeout(150);
+    while (await q.locator('.levelup').count()) { await q.locator('.levelup').click(); await q.waitForTimeout(300); }
+    await q.locator(`.tabbar [data-v=${v}]`).click();
     const w = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     assert.ok(w[0] <= w[1], `${v}: ${w[0]} > ${w[1]}`);
     if (SHOTS) await q.screenshot({ path: `${SHOTS}/e2e-320-${v}.png`, fullPage: true });

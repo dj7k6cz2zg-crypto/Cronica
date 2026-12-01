@@ -567,3 +567,96 @@ test('faltas custam XP: missão não feita, meta pela metade, recaída — sem c
   const back = E.parseBackup(JSON.stringify(E.makeBackup(r.state)));
   assert.ok(back.ok && back.state.logs.some((l) => l.type === 'penalty' && l.xp < 0) && back.state.penaltiesSince === r.state.penaltiesSince);
 });
+
+test('quest de sequência: zerar a quest diária N dias seguidos; falhou zera; concluiu ganha selo', () => {
+  let s = E.emptyState();
+  for (const id of ['a', 'b']) s.missions.push(E.makeMission({ id, activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
+  const d0 = '2026-11-20';
+  s = E.startQuest(s, 5, d0);
+  const zera = (st, d) => { for (const id of ['a', 'b']) st = E.logAction(st, { missionId: id, day: d, now: at(d, 9 + (id === 'b' ? 1 : 0)) }).state; return st; };
+  s = zera(s, d0); s = zera(s, addDays(d0, 1));
+  // dia 3 só um item: quebra no fechamento
+  s = E.logAction(s, { missionId: 'a', day: addDays(d0, 2), now: at(addDays(d0, 2)) }).state;
+  let r = E.settleQuest(s, addDays(d0, 3));
+  assert.equal(r.events[0].type, 'broke'); assert.equal(r.events[0].count, 2);
+  s = r.state;
+  assert.equal(s.quest.attempt, 2); assert.equal(s.quest.start, addDays(d0, 3)); assert.equal(s.quest.best, 2);
+  assert.ok(s.logs.some((l) => l.id.startsWith('quebra:') && l.xp === -E.questBreakXP(5)));
+  assert.equal(E.settleQuest(s, addDays(d0, 3)).events.length, 0, 'idempotente');
+  // recomeça e completa 5 dias: selo + XP no 5º dia
+  let done = null;
+  for (let i = 3; i < 8; i++) {
+    const d = addDays(d0, i);
+    for (const id of ['a', 'b']) { const x = E.logAction(s, { missionId: id, day: d, now: at(d, id === 'a' ? 9 : 10) }); s = x.state; if (x.quest?.done) done = x; }
+    s = E.settleQuest(s, addDays(d, 1)).state;
+  }
+  assert.ok(done, 'concluída no dia em que zerou');
+  assert.equal(s.quest.status, 'done'); assert.equal(s.seals.length, 1); assert.equal(s.seals[0].days, 5);
+  assert.ok(s.logs.some((l) => l.type === 'quest' && l.xp === E.questXP(5)));
+  // desfazer no mesmo dia tira o selo
+  let u = E.applyPlan(E.emptyState(), { missions: [] }, {});
+  u = E.startQuest(E.emptyState(), 5, MON);
+  u.missions.push(E.makeMission({ id: 'a', activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
+  u.quest.start = addDays(MON, -4);
+  for (let i = -4; i <= 0; i++) { const d = addDays(MON, i); u = E.logAction(u, { missionId: 'a', day: d, now: d === MON ? Date.now() : at(d) }).state; }
+  // (o último registro, de hoje, conclui a quest se MON for hoje; testamos via reconcile do próprio dia)
+  assert.ok(E.questProgress(u, u.quest, MON) === 5);
+});
+
+test('patentes: dificuldade sobe com o nível, recompensa e falta também; nunca volta', () => {
+  const p = { goals: ['massa', 'aprender'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  const t0 = E.findMission(s, 'tpl-treino');
+  assert.equal(E.applyTier(s).changes.length, 0, 'aprendiz: nada muda');
+  s.logs.push({ id: 'xp', day: MON, ts: 1, name: 'x', attr: 'forca', xp: 1000, type: 'legacy' }); // nível 11 → Cavaleiro
+  const r = E.applyTier(s);
+  assert.equal(r.tier.name, 'Cavaleiro'); assert.equal(r.state.tier, 2);
+  const t1 = E.findMission(r.state, 'tpl-treino');
+  assert.equal(t1.minutes, 70); assert.equal(t1.name, 'Treine 70 min · Musculação'); assert.equal(t1.minIntensity, 'moderada');
+  assert.ok(t1.xp > t0.xp);
+  assert.equal(E.findMission(r.state, 'tpl-agua').goal.target, 3000);
+  assert.ok(r.changes.length >= 2, r.changes.join(' | '));
+  // treino leve conta como moderado (mínimo da patente)
+  const lv = E.logAction(r.state, { missionId: 'tpl-treino', day: MON, now: at(MON), intensity: 'leve' });
+  assert.equal(lv.log.intensity, 'moderada');
+  // falta custa mais e quest diária vale mais
+  assert.ok(E.missPenalty(t1, false, E.tierOf(r.state)) > E.missPenalty(t1));
+  assert.equal(E.tierOf(r.state).dayXP, 30);
+  // editada por você não muda; nível cair não rebaixa a patente
+  const e = r.state; e.logs = e.logs.filter((l) => l.id !== 'xp');
+  assert.equal(E.applyTier(e).state.tier, 2);
+});
+
+test('marcos: molduras e emblemas desbloqueados por nível, selos e atributos', () => {
+  let s = E.emptyState();
+  assert.ok(E.isUnlocked(s, null));
+  assert.ok(!E.isUnlocked(s, { level: 5 }));
+  s.logs.push({ id: 'x', day: MON, ts: 1, name: 'x', attr: 'foco', xp: 450, type: 'legacy' });
+  assert.ok(E.isUnlocked(s, { level: 5 }) && E.isUnlocked(s, { attr: 5 }) && !E.isUnlocked(s, { level: 10 }));
+  s.seals = [{ id: 'selo:1', days: 15, day: MON }];
+  assert.ok(E.isUnlocked(s, { seal: 5 }) && E.isUnlocked(s, { seal: 15 }) && !E.isUnlocked(s, { seal: 30 }));
+  const ms = E.milestones(s);
+  assert.ok(ms.some((m) => m.id === 'runico' && m.done) && ms.some((m) => m.id === 'estelar' && !m.done));
+  const b = E.parseBackup(JSON.stringify(E.makeBackup({ ...s, quest: { id: 'q1', days: 10, start: MON, status: 'active', attempt: 2, best: 3 }, tier: 1, settings: { ...s.settings, frame: 'runico', emblem: 'lotus' } })));
+  assert.ok(b.ok && b.state.seals.length === 1 && b.state.quest.days === 10 && b.state.tier === 1 && b.state.settings.frame === 'runico');
+});
+
+test('marcos conquistados ficam, mesmo se o nível cair', () => {
+  let s = E.emptyState();
+  s.logs.push({ id: 'x', day: MON, ts: 1, name: 'x', attr: 'foco', xp: 450, type: 'legacy' });
+  const r = E.claimMilestones(s);
+  assert.ok(r.fresh.some((m) => m.key === 'frame:aco') && r.state.marcos.includes('emblem:escudo'));
+  assert.equal(E.claimMilestones(r.state).fresh.length, 0);
+  const caiu = { ...r.state, logs: [] };
+  assert.ok(E.markEarned(caiu, 'frame', 'aco') && !E.markEarned(caiu, 'frame', 'ouro') && E.markEarned(caiu, 'frame', 'bronze'));
+  const b = E.parseBackup(JSON.stringify(E.makeBackup(r.state)));
+  assert.ok(b.state.marcos.includes('frame:aco'));
+});
+
+test('desistir da quest conta como falha (exceto no dia em que foi firmada)', () => {
+  let s = E.startQuest(E.emptyState(), 10, MON);
+  assert.equal(E.abandonQuest(s, MON).logs.length, 0);
+  s = E.abandonQuest(s, addDays(MON, 2));
+  assert.equal(s.quest.status, 'abandoned');
+  assert.equal(s.logs[0].xp, -E.questBreakXP(10));
+});

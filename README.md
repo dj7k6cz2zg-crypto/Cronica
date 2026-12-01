@@ -53,6 +53,14 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Backup** em JSON (exportar, importar ou colar), com validação campo a campo e sem duplicar.
 - **Demonstração** em `?demo=1`, com dados de exemplo guardados separados dos seus.
 
+## Quests, patentes e marcos
+
+- **Quest diária**: o checklist do dia. Zerada (todos os itens) dá bônus de XP conforme a patente.
+- **Quest**: firme 5, 10, 15, 30 ou 60 dias seguidos zerando a quest diária. Falhou um dia: a contagem zera e custa XP (até −30). Desistir também custa, exceto no dia em que foi firmada. Completou: selo + 5 XP por dia da quest.
+- **Quest da semana**: combinação de duas ações na semana (antes "desafio").
+- **Patentes**: Aprendiz (Nv 1), Escudeiro (5), Cavaleiro (10), Campeão (20), Lenda (30). A cada uma, as missões do plano que você não editou ficam mais longas/exigentes (treino, estudo, foco, água, tarefas), o treino passa a exigir intensidade mínima, o bônus diário sobe (20→50 XP) e faltar pesa mais (50%→80% do XP da missão).
+- **Marcos**: molduras do nível e emblemas desbloqueados por nível, atributos e selos. Escolha em Ficha › Aparência; uma vez conquistados, ficam.
+
 ## Faltas custam XP
 
 O app é um pouco punitivo, para pesar, mas sem tirar a vontade de voltar:
