@@ -131,12 +131,14 @@ export function levelUp(title, sub) {
         <g class="core">
           <circle cx="115" cy="115" r="38" fill="url(#g-gold)" stroke="#f6e2a6" stroke-width="2"/>
           <circle cx="115" cy="115" r="31" fill="none" stroke="#6e4520" stroke-width="1.5"/>
-          <text x="115" y="126" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="700" font-size="32" fill="#2a1a08">${sub?.level ?? ''}</text>
+          <text x="115" y="126" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="700" font-size="32" fill="#2a1a08">${Number(sub?.level) || ''}</text>
         </g>
       </svg>
-      <div class="msg">${title}</div>
-      <div class="sub">${sub?.text ?? 'Toque para continuar'}</div>
+      <div class="msg"></div>
+      <div class="sub"></div>
     </div>`;
+    el.querySelector('.msg').textContent = title;
+    el.querySelector('.sub').textContent = sub?.text ?? 'Toque para continuar';
     let done = false;
     const close = () => {
       if (done) return;

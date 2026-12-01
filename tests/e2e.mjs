@@ -44,7 +44,6 @@ async function onboard(p, a) {
   if (a.train) {
     await click(`[data-act=onb-mod][data-k=${a.train}]`);
     for (const d of a.trainDays) await click(`.mod.on [data-k="training.mods.${a.train}.days"][data-v="${d}"]`);
-    await click('[data-k="training.level"][data-v=experiente]');
   }
   await click('[data-act=onb-next]');
   for (const d of a.days) await click(`.field:has-text("Dias") .chip:has-text("${d}")`);
@@ -337,7 +336,7 @@ await step('Restaurar backup em aparelho novo', async () => {
   const c = await mkctx(); const q = await c.newPage();
   await q.goto(URL0);
   await q.locator('[data-act=onb-import]').click().catch(() => {});
-  await q.locator('#import-file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'cronica-backup', version: 2, data: st })) });
+  await q.locator('#import-file-onb').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'cronica-backup', version: 2, data: st })) });
   await q.locator('[data-act=import-confirm]').click(); await q.waitForTimeout(300);
   await q.locator('.tabbar [data-v=ficha]').click();
   assert.match(await q.locator('.hero').innerText(), new RegExp(`${xpOf(st)} XP no total`));

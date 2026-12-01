@@ -30,7 +30,7 @@ export function diffDays(a, b) {
 }
 
 export function isDayKey(s) {
-  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(parseDay(s));
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && dayKey(parseDay(s)) === s;
 }
 
 export function uid(prefix = 'id') {

@@ -20,14 +20,14 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
   - *Bloco de foco*: tarefa + 5/10/15 min, vale 10 XP de Foco. O tempo é recalculado ao voltar ao app.
   - *Treino, descanso planejado e recuperação*: uma missão por modalidade, com o treino de cada dia. Concluir pede duração e intensidade, e o app não prescreve carga. Os dias sem treino são descanso e não quebram sequência.
   - *Sono*: premia começar a desacelerar no horário escolhido.
-  - “Hoje está corrido”: versão menor, reagendar ou liberar. “Dia livre” preserva as sequências.
-- **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. A aba também tem um catálogo de sugestões, cada uma com ação, critério e motivo.
+  - “Dia corrido”: versão menor, reagendar ou liberar. Com o modo ligado, a próxima ação só sugere o que cabe no tempo que você disse ter num dia corrido. “Dia livre” preserva as sequências.
+- **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. Missões pausadas ou arquivadas não geram XP até serem retomadas. Ao rever as respostas do questionário, missões que você editou ou pausou são mantidas como estão. A aba também tem um catálogo de sugestões, cada uma com ação, critério e motivo.
 - **Ficha**: nível geral, atributos (Força, Vitalidade, Disciplina e Foco, além dos herdados da Trilha), barras e XP restante, o que contribuiu para cada atributo, em que você evoluiu, hábitos que estão funcionando e o desafio que faz sentido agora.
 - **Desafio adaptativo**: nível (XP) é separado de dificuldade. A revisão semanal pergunta como foi, propõe subir só com regularidade e esforço “tranquilo” (por exemplo, salada de 2→3) e oferece outro dia ou outro gatilho quando não deu certo. Água e treino nunca aumentam sozinhos.
 - **Desafio semanal**: Dupla constante, Variedade ou Retomada, com duas ações que você escolhe. Conta o que já foi registrado, sem exigir registro duplo.
 - **Histórico**: linha do tempo por dia com cada missão marcada como concluída, pendente, livre, reagendada, versão menor ou não feita. Inclui resumo semanal com números reais e XP por atributo. Detalhes de cigarro e álcool podem ser ocultados.
 - **Animações**: o selo reage ao toque, o XP sobe da ação e a barra do atributo enche. Ao subir de nível, uma runa de bronze se abre em ouro (“Disciplina alcançou o nível 3”), e o XP excedente vai para o nível seguinte. O ajuste “Reduzir Movimento” do iPhone é respeitado.
-- **Backup** JSON (exportar/importar/colar), com validação e sem duplicar: cada registro tem um id, então importar o mesmo arquivo de novo não soma XP.
+- **Backup** JSON (exportar/importar/colar), com validação campo a campo (um arquivo adulterado não injeta código) e sem duplicar: cada registro tem um id, então importar o mesmo arquivo de novo não soma XP.
 - **Demonstração** em `?demo=1`, com dados de exemplo guardados em uma chave separada (`cronica-demo`).
 
 ## Regras de XP

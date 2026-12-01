@@ -45,10 +45,6 @@ export function save(state) {
   }
 }
 
-export function hasLegacyHere() {
-  return !!safeGet(LEGACY_KEY);
-}
-
 export async function requestPersistence() {
   try {
     if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();

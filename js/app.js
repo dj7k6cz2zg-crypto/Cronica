@@ -7,10 +7,10 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
 const gl = (attr, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#g-${E.ATTR_INFO[attr]?.glyph || 'outro'}"/></svg>`;
 const today = () => dayKey(new Date());
 const plural = (n, s, p) => `${n} ${n === 1 ? s : (p || s + 's')}`;
@@ -213,9 +213,9 @@ function viewHoje() {
 
   if (state.challenges?.[weekStart(d)]) html += challengeCard(d);
 
-  html += `<div class="btn-row foot">
+  if (!free) html += `<div class="btn-row foot">
     <button class="btn ghost" data-act="busy">${ic('hourglass')} Dia corrido</button>
-    <button class="btn quiet" data-act="toggle-free">${ic('rest')} ${free ? 'Desfazer dia livre' : 'Dia livre'}</button>
+    <button class="btn quiet" data-act="toggle-free">${ic('rest')} Dia livre</button>
   </div>`;
   return html;
 }
@@ -321,6 +321,7 @@ function checkTimer() {
   next.timer = null;
   commit(next);
   if (r.ok) gainToast(r, { title: 'Bloco concluído' });
+  else toastText('O bloco terminou, mas a missão de foco não está mais ativa — nada foi registrado.');
 }
 
 // ------------------------------------------------------------------ registro e retorno visual
@@ -340,7 +341,7 @@ function doLog(opts, el) {
   const r = E.logAction(state, { ...opts, day: opts.day || today(), now: Date.now() });
   if (!r.ok) {
     A.shake(sealOf(el));
-    toastText(r.dup === 'rapid' ? 'Toque repetido ignorado — já registrado.' : r.dup === 'id' ? 'Isso já foi registrado hoje.' : 'Não foi possível registrar.');
+    toastText({ rapid: 'Toque repetido ignorado — já registrado.', id: 'Isso já foi registrado.', inactive: 'Missão pausada ou arquivada: retome para registrar.' }[r.dup] || 'Não foi possível registrar.');
     return null;
   }
   const seal = sealOf(el);
@@ -432,7 +433,9 @@ let sheetOnClose = null;
 function openSheet(html, onMount, onClose) {
   const root = $('#sheet-root');
   const replacing = !!root.firstElementChild && !root.firstElementChild.classList.contains('closing');
-  root.innerHTML = `<div class="scrim ${replacing ? 'swap' : ''}" data-act="sheet-scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div></div>`;
+  root.innerHTML = `<div class="scrim ${replacing ? 'swap' : ''}" data-act="sheet-scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="sheet-x" data-act="sheet-close" aria-label="Fechar">${ic('x', 'sm')}</button>${html}</div></div>`;
+  // iOS só entrega toques em elementos "clicáveis": escuta direto no fundo.
+  root.firstElementChild.addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(); });
   sheetOnClose = onClose || null;
   if (onMount) onMount($('.sheet', root));
 }
@@ -499,7 +502,7 @@ function activitySheet() {
       const ex = E.ACTIVITIES[k].group === 'exercicio';
       $('#a-int-f', sh).hidden = !ex;
       const xp = E.activityXP(k, Number(picked($('#a-min', sh))), ex ? picked($('#w-int', sh)) : 'moderada');
-      const planned = state.missions.some((m) => m.activity === k && E.dayStatus(state, m, today(), today()) === 'pendente');
+      const planned = state.missions.some((m) => m.activity === k && ['pendente', 'livre'].includes(E.dayStatus(state, m, today(), today())));
       $('#a-prev', sh).innerHTML = `Vale <b>${xp} XP</b> · ${esc(splitText(xp, E.ACTIVITIES[k].attrs))}${planned ? '<br><span class="tiny">Conta como a sessão planejada de hoje.</span>' : ''}`;
     };
     pickOne($('#a-key', sh), () => {
@@ -525,11 +528,14 @@ function missionMenu(id) {
   const st = E.dayStatus(state, m, d, d);
   const diff = E.difficulty(state, m, d);
   const mk = state.dayMarks[d]?.[m.id];
-  const done = st === 'concluida' || st === 'menor';
+  const done = m.kind === 'once' ? E.onceDone(state, m) : st === 'concluida' || st === 'menor';
   const why = [m.reason, m.activity && E.ACTIVITIES[m.activity].why].filter(Boolean).join(' ');
   const wk = isExercise(m) ? E.workoutFor(state, m, d) : null;
   let acts = '';
-  if (m.kind === 'scheduled' || m.kind === 'once') {
+  if (m.status !== 'active') {
+    acts = `<p class="small muted">${m.status === 'paused' ? 'Pausada' : 'Arquivada'}: não aparece no dia e não gera XP. O histórico continua.</p>
+      <button class="btn block mt" data-act="mstatus" data-id="${m.id}" data-s="active">${ic('play')} Retomar</button>`;
+  } else if (m.kind === 'scheduled' || m.kind === 'once') {
     if (!done) {
       acts += `<button class="btn block" data-act="complete" data-id="${m.id}" data-close="1">${ic('check')} ${isExercise(m) ? 'Concluir treino' : `Concluir · +${m.xp} XP`}</button>`;
       if (m.small) acts += `<button class="btn block ghost mt" data-act="complete" data-variant="small" data-id="${m.id}" data-close="1">Versão menor: ${esc(m.small.name)}</button>`;
@@ -538,18 +544,18 @@ function missionMenu(id) {
       if (l) acts += `<button class="btn block ghost" data-act="undo-log" data-id="${esc(l.id)}">${ic('undo')} Desfazer conclusão</button>`;
     }
   }
-  if (m.kind === 'scheduled' && (st === 'pendente' || st === 'parcial')) {
+  if (m.status === 'active' && m.kind === 'scheduled' && (st === 'pendente' || st === 'parcial')) {
     const opts = E.rescheduleOptions(state, m, d);
     if (opts.length) acts += `<div class="field"><span>Reagendar para</span><div class="chips">${opts.map((o) => `<button class="chip" data-act="resched" data-id="${m.id}" data-to="${o}">${WD_SHORT[weekday(o)]} ${fmtDayShort(o)}</button>`).join('')}</div></div>`;
   }
-  if ((m.kind === 'scheduled' || m.triggers?.length) && (st === 'pendente' || st === 'parcial')) {
+  if (m.status === 'active' && (m.kind === 'scheduled' || m.triggers?.length) && (st === 'pendente' || st === 'parcial')) {
     acts += `<button class="btn block quiet mt" data-act="mission-free" data-id="${m.id}">${ic('rest')} ${isExercise(m) ? 'Descanso planejado hoje' : 'Liberar hoje'}</button>`;
   }
   if (mk && ['rescheduled', 'free', 'moved-in'].includes(mk.type)) {
     acts += `<button class="btn block quiet mt" data-act="clear-mark" data-id="${m.id}">${ic('undo')} Desfazer ${mk.type === 'free' ? 'liberação' : 'reagendamento'}</button>`;
   }
-  if (m.focusTimer) acts += `<button class="btn block" data-act="focus" data-id="${m.id}">${ic('play')} Iniciar bloco</button>`;
-  if (m.kind === 'habit' && !m.focusTimer && !m.triggers?.length) acts += `<button class="btn block" data-act="quick" data-id="${m.id}" data-close="1">${ic('plus')} Registrar agora</button>`;
+  if (m.status === 'active' && m.focusTimer) acts += `<button class="btn block" data-act="focus" data-id="${m.id}">${ic('play')} Iniciar bloco</button>`;
+  if (m.status === 'active' && m.kind === 'habit' && !m.focusTimer && !m.triggers?.length) acts += `<button class="btn block" data-act="quick" data-id="${m.id}" data-close="1">${ic('plus')} Registrar agora</button>`;
   const mk2 = modKey(m);
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
@@ -557,7 +563,7 @@ function missionMenu(id) {
     <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (moderado)` : `+${m.xp} XP`} · ${esc(weightText(E.weightsOf(m)))}</p>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
     ${why ? `<p class="small muted mt-s">${esc(why)}</p>` : ''}
-    <div class="row wrap small mt">${diff.target ? `<span class="tag">Meta ${diff.target}</span>` : ''}<span class="tag">Dificuldade: ${diff.label}</span>${m.kind !== 'habit' || m.triggers ? `<span class="tag">${ic('flame', 'sm')} ${E.streak(state, m, d)}</span>` : ''}</div>
+    <div class="row wrap small mt">${diff.target ? `<span class="tag">Meta ${diff.target}</span>` : ''}<span class="tag">Dificuldade: ${diff.label}</span>${m.kind === 'scheduled' || m.triggers ? `<span class="tag">${ic('flame', 'sm')} ${E.streak(state, m, d)}</span>` : ''}</div>
     <div class="mt">${acts}</div>
     <button class="btn block quiet mt" data-act="${mk2 ? 'modality' : 'edit-mission'}" data-id="${m.id}" ${mk2 ? `data-k="${mk2}"` : ''}>${ic('scroll')} ${mk2 ? 'Frequência, dias e treinos' : 'Editar, pausar ou arquivar'}</button>`);
 }
@@ -574,16 +580,17 @@ function busySheet() {
   const busy = E.isBusy(state, d);
   const rows = items.map(({ m }) => {
     const opts = m.kind === 'scheduled' ? E.rescheduleOptions(state, m, d).slice(0, 3) : [];
-    return `<div class="card compact mt"><div class="row">${ic(m.icon)}<b class="grow">${esc(m.name)}</b></div>
+    const cost = E.busyCost(m);
+    return `<div class="card compact mt"><div class="row">${ic(m.icon)}<b class="grow">${esc(m.name)}</b><span class="tiny muted">${cost > 1 ? `~${cost} min` : '1 toque'}</span></div>
       <div class="chips mt-s">
         ${m.small ? `<button class="chip on" data-act="complete" data-variant="small" data-id="${m.id}" data-close="1">${ic('check', 'sm')} ${esc(m.small.name)}</button>` : ''}
         ${opts.map((o) => `<button class="chip" data-act="resched" data-id="${m.id}" data-to="${o}">→ ${WD_SHORT[weekday(o)]} ${fmtDayShort(o)}</button>`).join('')}
-        <button class="chip" data-act="mission-free" data-id="${m.id}">${ic('rest', 'sm')} Liberar</button>
+        ${m.kind === 'once' ? '' : `<button class="chip" data-act="mission-free" data-id="${m.id}">${ic('rest', 'sm')} Liberar</button>`}
       </div></div>`;
   }).join('');
   const tb = state.profile?.timeBusy;
   openSheet(`<h1>Dia corrido</h1>
-    <p class="muted small">${tb ? `Você disse que, num dia corrido, tem uns ${tb} min. ` : ''}Faça a versão menor, reagende ou libere — nada disso quebra sequências.</p>
+    <p class="muted small">${tb ? `Você disse que, num dia corrido, tem uns ${tb} min: com a opção abaixo ligada, a próxima ação só sugere o que cabe nesse tempo. ` : ''}Faça a versão menor, reagende ou libere — nada disso quebra sequências.</p>
     <div class="toggle"><span>Mostrar versões menores hoje</span><button class="switch ${busy ? 'on' : ''}" data-act="toggle-busy" role="switch" aria-checked="${busy}" aria-label="Mostrar versões menores hoje"></button></div>
     ${rows || '<p class="mt">Nenhuma missão pendente agora.</p>'}`);
 }
@@ -592,7 +599,7 @@ function focusSheet(id) {
   const m = E.findMission(state, id);
   if (state.timer) { toastText('Já existe um bloco em andamento.'); return; }
   const def = E.isBusy(state, today()) ? 5 : m.minutes || 10;
-  openSheet(`<h1>Bloco de foco</h1><p class="muted small">Escolha uma tarefa e um bloco curto. Concluir vale ${m.xp} XP de Foco.</p>
+  openSheet(`<h1>Bloco de foco</h1><p class="muted small">Escolha uma tarefa e um bloco curto. Cada bloco concluído vale ${m.xp} XP de Foco (até 4 por dia).</p>
     <label class="field"><span>Tarefa</span><input class="input" id="f-task" maxlength="80" placeholder="Ex.: responder a proposta" value="${esc(state.settings.lastTask || '')}"></label>
     <div class="field"><span>Duração</span>${chipsHTML('f-min', [5, 10, 15], def, (v) => `${v} min`)}</div>
     <button class="btn block mt" data-act="focus-start" data-id="${m.id}">${ic('play')} Começar</button>`, (sh) => pickOne($('#f-min', sh)));
@@ -736,7 +743,7 @@ function missionEditor(id) {
     <label class="field"><span>Nome</span><input class="input" id="ed-name" maxlength="60" value="${esc(d.name)}" placeholder="Ex.: Alongar depois do treino"></label>
     ${locked ? '' : `<label class="field"><span>Tipo de atividade</span><select class="input" id="ed-act">${activityOptions(d.activity)}</select></label>
     ${m && !m.activity ? `<p class="tiny muted">Missão antiga: vale ${m.xp} XP de ${esc(E.attrName(m.attr, state))} até você escolher um tipo.</p>` : ''}
-    <div class="field" id="ed-min-f"><span>Duração</span>${chipsHTML('ed-min', DURATIONS, d.minutes || 30, (v) => `${v} min`)}</div>
+    <div class="field" id="ed-min-f"><span>Duração</span>${chipsHTML('ed-min', [...new Set([5, ...DURATIONS, d.minutes || 30])].sort((a, b) => a - b), d.minutes || 30, (v) => `${v} min`)}</div>
     <p class="preview" id="ed-prev"></p>
     <div class="field"><span>Quando</span>${chipsHTML('ed-kind', ['scheduled', 'habit', 'once'], d.kind, (k) => ({ scheduled: 'Dias marcados', habit: 'Quando acontecer', once: 'Uma vez só' }[k]))}</div>
     <div class="field" data-kinds="scheduled habit"><span>Dias</span>${chipsHTML('ed-days', WEEK, d.days, (x) => WD_SHORT[x], 'day')}</div>
@@ -772,7 +779,7 @@ function saveMission(id, sh) {
   const next = clone(state);
   const crit = $('#ed-crit', sh).value.trim();
   if (old && (old.impulse || old.focusTimer)) {
-    Object.assign(E.findMission(next, id), { name, criterion: crit });
+    Object.assign(E.findMission(next, id), { name, criterion: crit, edited: true });
     closeSheet(); commit(next); toastText('Missão atualizada.'); return;
   }
   const activity = $('#ed-act', sh).value || null;
@@ -786,9 +793,12 @@ function saveMission(id, sh) {
     name, kind, activity, criterion: crit, days: days.length ? days : [0, 1, 2, 3, 4, 5, 6],
     minutes: activity && E.isTimed(activity) ? Number(picked($('#ed-min', sh))) : 0,
     period: picked($('#ed-per', sh)) || 'qualquer', time: $('#ed-time', sh).value || null, date: $('#ed-date', sh).value || null,
-    small: kind === 'scheduled' && smallName ? { name: smallName } : null,
+    small: kind === 'scheduled' && smallName ? { name: smallName, ...(old?.small?.minutes && old.small.name === smallName ? { minutes: old.small.minutes } : {}) } : null,
     triggers: kind === 'habit' && triggers.length ? triggers : null,
+    edited: true,
   };
+  // "Desacelerar às 22:30": o nome acompanha o horário.
+  if (old?.template === 'sono' && fields.time && /^Desacelerar às \d\d:\d\d$/.test(name)) fields.name = `Desacelerar às ${fields.time}`;
   const base = old ? { ...old, ...fields, ...(activity ? { attr: undefined, xp: undefined, icon: E.ACTIVITIES[activity].icon } : {}) }
     : { ...fields, id: uid('m'), createdDay: today(), quick: kind === 'habit', adaptive: kind === 'scheduled' ? 'up' : 'none', reason: 'Criada por você.', score: 40, icon: E.ACTIVITIES[activity].icon };
   const nm = E.makeMission(base);
@@ -906,7 +916,11 @@ function viewFicha() {
   html += `<div class="section-title"><h2>Próximo desafio</h2></div><section class="card ornate">`;
   if (rv) html += `<p><b>${esc(rv.m.name)}</b>: ${rv.stats.done}/${rv.stats.planned} e tranquilo. Proposta: ${rv.to}× por semana.</p><button class="btn small mt" data-act="tab" data-v="hoje">Ver proposta</button>`;
   else if (ins.struggling[0]) html += `<p><b>Retomada:</b> “${esc(ins.struggling[0].m.name)}” está em ${ins.struggling[0].done}/${ins.struggling[0].planned}. Outro dia, um gatilho mais fácil ou a versão menor por uma semana?</p><button class="btn small mt" data-act="mission-menu" data-id="${ins.struggling[0].m.id}">Ajustar</button>`;
-  else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar desafio</button>`;
+  else if (state.challenges?.[weekStart(today())]) {
+    const c = state.challenges[weekStart(today())];
+    const pr = E.challengeProgress(state, c, weekStart(today()));
+    html += `<p><b>${E.CHALLENGE_TYPES[c.type].name}</b> em andamento: ${pr.value}/${pr.goal}${pr.done ? ' — cumprido!' : ''}.</p><button class="btn small mt" data-act="tab" data-v="missoes">Ver desafio</button>`;
+  } else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar desafio</button>`;
   else html += '<p class="muted">Adicione ao menos duas missões para receber um desafio.</p>';
   html += `</section><p class="tiny muted center mt">Nível = XP acumulado (100 por nível). Dificuldade = histórico recente e esforço relatado. Cada atividade distribui seu XP pelos atributos que desenvolve.</p>`;
   return html;
@@ -1073,7 +1087,7 @@ function pasteImportSheet() {
 const STEPS = ['intro', 'prioridades', 'facil', 'dificil', 'treino', 'dias', 'fimdesemana', 'tempo', 'vontades', 'ajustes', 'plano'];
 
 function startOnboarding(profile) {
-  const base = { name: '', priorities: [], easy: [], hard: [], workDays: [], periods: [], weekendDifferent: null, weekendPeriods: [], timeNormal: null, timeBusy: null, training: { mods: {}, level: null, period: null }, track: {}, variants: {}, removed: [] };
+  const base = { name: '', priorities: [], easy: [], hard: [], workDays: [], periods: [], weekendDifferent: null, weekendPeriods: [], timeNormal: null, timeBusy: null, training: { mods: {}, period: null }, track: {}, variants: {}, removed: [] };
   const p = profile ? E.normProfile(clone(profile)) : {};
   onb = { step: 0, p: { ...base, ...p }, editing: !!profile?.onboarded };
   onb.p.training = { ...base.training, ...(onb.p.training || {}), mods: { ...(onb.p.training?.mods || {}) } };
@@ -1118,7 +1132,7 @@ function renderOnboarding() {
       <div class="nav col">
         <button class="btn block" data-act="onb-next">${onb.editing ? 'Rever respostas' : 'Começar'}</button>
         ${onb.editing ? '<button class="btn block quiet" data-act="onb-cancel">Cancelar</button>' : `<div class="row center-x"><button class="link" data-act="open-demo">Ver demonstração</button><button class="link" data-act="onb-import">Restaurar backup</button></div>`}
-      </div><input type="file" id="import-file" accept="application/json,.json,text/plain" hidden></div>`;
+      </div><input type="file" id="import-file-onb" accept="application/json,.json,text/plain" hidden></div>`;
     case 'prioridades':
       q = 'Quais são suas três prioridades agora?';
       hint = 'Toque na ordem de importância. A primeira pesa mais.';
@@ -1146,10 +1160,9 @@ function renderOnboarding() {
           ${on ? `<div class="mod-cfg ${ui.justMod === k ? 'opening' : ''}">
             <div class="lbl">Vezes por semana</div>${chipSet(`training.mods.${k}.perWeek`, [1, 2, 3, 4, 5, 6, 7], c.days?.length || c.perWeek, (v) => `${v}×`, false)}
             <div class="lbl">Dias (opcional)</div>${chipSet(`training.mods.${k}.days`, WEEK, c.days || [], WD_SHORT)}
-            <div class="lbl">Duração típica</div>${chipSet(`training.mods.${k}.minutes`, [30, 45, 60, 75, 90], c.minutes, (v) => `${v} min`, false)}
+            <div class="lbl">Duração típica</div>${chipSet(`training.mods.${k}.minutes`, [...new Set([30, 45, 60, 75, 90, E.ACTIVITIES[k].minutes])].sort((a, b) => a - b), c.minutes, (v) => `${v} min`, false)}
           </div>` : ''}</div>`;
       }).join('')}</div>`;
-      if (Object.keys(mods).length) body += `<div class="field"><span>Sua experiência com treino</span>${chipSet('training.level', ['iniciante', 'intermediario', 'experiente'], p.training.level, { iniciante: 'Iniciante', intermediario: 'Intermediário', experiente: 'Experiente' }, false)}</div>`;
       next = Object.keys(mods).length ? 'Continuar' : 'Não pratico agora';
       break;
     }
@@ -1276,7 +1289,7 @@ function finishOnboarding() {
 
 function demoState() {
   const p = { name: 'Demonstração', priorities: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], workDays: [1, 2, 3, 4, 5], periods: ['manha', 'tarde'], weekendDifferent: false, timeNormal: 20, timeBusy: 5,
-    training: { mods: { musculacao: { days: [1, 3, 5], minutes: 60, plan: { 1: { name: 'Treino A — Peito e tríceps', items: 'Supino reto 4×8\nSupino inclinado 3×10\nTríceps corda 3×12' }, 3: { name: 'Treino B — Costas e bíceps', items: 'Puxada 4×10\nRemada 3×10\nRosca direta 3×12' }, 5: { name: 'Treino C — Pernas', items: 'Agachamento 4×8\nLeg press 3×12\nPanturrilha 4×15' } } }, luta: { days: [2, 4], minutes: 60 } }, level: 'experiente' },
+    training: { mods: { musculacao: { days: [1, 3, 5], minutes: 60, plan: { 1: { name: 'Treino A — Peito e tríceps', items: 'Supino reto 4×8\nSupino inclinado 3×10\nTríceps corda 3×12' }, 3: { name: 'Treino B — Costas e bíceps', items: 'Puxada 4×10\nRemada 3×10\nRosca direta 3×12' }, 5: { name: 'Treino C — Pernas', items: 'Agachamento 4×8\nLeg press 3×12\nPanturrilha 4×15' } } }, luta: { days: [2, 4], minutes: 60 } }, },
     track: { cigarro: true, doce: true }, windDown: '22:30', onboarded: true };
   const t = today();
   let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(t, -24)), p);
@@ -1310,7 +1323,6 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-act]');
   if (!t) return;
   const act = t.dataset.act;
-  if (act === 'sheet-scrim' && e.target !== t) return;
   const h = handlers[act];
   if (h) { e.preventDefault(); h(t, t.dataset.id); }
 });
@@ -1325,9 +1337,12 @@ function completeAction(t, id) {
 }
 
 const handlers = {
-  'sheet-scrim': () => closeSheet(),
   'sheet-close': () => closeSheet(),
-  tab: (t) => { view = t.dataset.v; closeSheet(); render(); window.scrollTo(0, 0); },
+  tab: (t) => {
+    closeSheet();
+    if (view === t.dataset.v) { window.scrollTo({ top: 0, behavior: A.reduced() ? 'auto' : 'smooth' }); return; } // mesma aba: volta ao topo
+    view = t.dataset.v; render(); window.scrollTo(0, 0);
+  },
   settings: () => settingsSheet(),
   more: () => { ui.showMore = !ui.showMore; render(); },
   'hide-install': () => commit({ ...state, settings: { ...state.settings, hideInstall: true } }),
@@ -1442,16 +1457,17 @@ const handlers = {
   },
   'rv-trigger-ok': (t, id) => { const v = $('#rv-trig', openSheetEl()).value.trim(); closeSheet(); commit(E.applyReview(state, id, t.dataset.ws, 'trigger', { trigger: v })); },
 
-  'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c))); toastText('Desafio assumido! Ele conta o que você já registra.'); },
+  'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c), today())); toastText('Desafio assumido! Ele conta o que você já registra.'); },
   'ch-edit': () => challengeSheet(),
   'ch-save': () => {
     const sh = openSheetEl();
     const a = $('#ch-a', sh).value, b = $('#ch-b', sh).value;
     if (a === b) { toastText('Escolha duas ações diferentes.'); return; }
     const c = { type: picked($('#ch-type', sh)) || 'dupla', a, b, n: Number(picked($('#ch-n', sh)) || 3) };
-    closeSheet(); commit(E.setChallenge(state, weekStart(today()), c));
+    closeSheet(); commit(E.setChallenge(state, weekStart(today()), c, today()));
+    toastText('Desafio assumido! Ele conta o que você já registra.');
   },
-  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); },
+  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); toastText('Desafio removido.'); },
 
   mfilter: (t) => { ui.missionFilter = t.dataset.v; render(); },
   'new-mission': () => missionEditor(null),
@@ -1492,12 +1508,12 @@ const handlers = {
     const v = state.settings.motion === 'reduce' ? 'auto' : 'reduce';
     A.setReduce(v === 'reduce');
     commit({ ...state, settings: { ...state.settings, motion: v } });
-    t.classList.toggle('on', v === 'reduce');
+    t.classList.toggle('on', v === 'reduce'); t.setAttribute('aria-checked', String(v === 'reduce'));
   },
   export: () => exportBackup(),
   import: () => $('#import-file')?.click(),
   'onb-import': () => {
-    const f = $('#import-file');
+    const f = $('#import-file-onb');
     f.onchange = async (e) => { const file = e.target.files[0]; if (file) handleImport(await file.text()); };
     f.click();
   },

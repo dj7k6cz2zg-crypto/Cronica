@@ -37,6 +37,7 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; background: var(--ink); }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
@@ -44,6 +45,7 @@ body {
   font-size: 18px;
   line-height: 1.4;
   color: var(--parch);
+  min-height: 100vh;
   min-height: 100dvh;
   background:
     radial-gradient(120% 60% at 50% -10%, rgba(43, 72, 53, .55), transparent 60%),
@@ -78,7 +80,7 @@ p { margin: 0; }
 .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- moldura geral ---------- */
-#app { min-height: 100dvh; }
+#app { min-height: 100vh; min-height: 100dvh; }
 .shell { padding: calc(var(--sat) + 8px) calc(16px + var(--sar)) calc(var(--tabbar) + var(--dock) + var(--sab) + 24px) calc(16px + var(--sal)); max-width: 640px; margin: 0 auto; }
 .topbar { display: flex; align-items: center; gap: 12px; padding: 6px 0 14px; }
 .crest { width: 38px; height: 38px; border-radius: 50%; background: url('../icons/icon-192.png') center/cover; box-shadow: 0 0 0 1px var(--bronze-dk), 0 0 0 3px rgba(201,162,74,.25); flex: none; }
@@ -266,7 +268,7 @@ p { margin: 0; }
 /* ---------- folhas (bottom sheets) ---------- */
 .scrim { position: fixed; inset: 0; z-index: 50; background: rgba(4,8,5,.65); display: flex; align-items: flex-end; justify-content: center; animation: fade .2s; }
 .sheet {
-  width: 100%; max-width: 640px; max-height: calc(100dvh - var(--sat) - 24px); overflow: auto; -webkit-overflow-scrolling: touch;
+  width: 100%; max-width: 640px; max-height: calc(100vh - var(--sat) - 24px); max-height: calc(100dvh - var(--sat) - 24px); position: relative; overflow: auto; -webkit-overflow-scrolling: touch;
   background: linear-gradient(180deg, #1b3125, #111a14 60%); border: 1px solid var(--line); border-bottom: 0;
   border-radius: 20px 20px 0 0; padding: 10px calc(18px + var(--sar)) calc(22px + var(--sab)) calc(18px + var(--sal));
   box-shadow: 0 -12px 40px rgba(0,0,0,.6); animation: rise .25s cubic-bezier(.2,.8,.2,1);
@@ -290,7 +292,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 .switch.on::after { transform: translateX(24px); background: var(--gold-hi); }
 
 /* ---------- conversa inicial ---------- */
-.onb { min-height: 100dvh; display: flex; flex-direction: column; padding: calc(var(--sat) + 14px) calc(20px + var(--sar)) calc(var(--sab) + 18px) calc(20px + var(--sal)); max-width: 640px; margin: 0 auto; }
+.onb { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; padding: calc(var(--sat) + 14px) calc(20px + var(--sar)) calc(var(--sab) + 18px) calc(20px + var(--sal)); max-width: 640px; margin: 0 auto; }
 .onb .progress { display: flex; gap: 5px; margin-bottom: 22px; }
 .onb .progress i { flex: 1; height: 4px; border-radius: 2px; background: rgba(201,162,74,.18); }
 .onb .progress i.on { background: linear-gradient(90deg, var(--bronze), var(--gold-hi)); }
@@ -446,3 +448,8 @@ textarea.input { min-height: 96px; resize: vertical; }
   background: radial-gradient(circle, #fff6d6, var(--gold-hi) 45%, rgba(201,162,74,0) 70%);
   animation: spark .7s cubic-bezier(.2,.8,.3,1) forwards; }
 @keyframes spark { 0% { transform: translate(0,0) scale(1.4); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
+
+.scrim { cursor: pointer; }
+.sheet { cursor: auto; }
+.sheet-x { position: absolute; top: 10px; right: calc(12px + var(--sar)); width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-soft); background: rgba(11,19,14,.6); color: var(--parch-2); display: grid; place-items: center; z-index: 2; }
+.sheet h1 { padding-right: 44px; }

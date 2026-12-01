@@ -276,3 +276,70 @@ test('intensidade muda o XP do treino e o treino do dia aparece no registro', ()
   assert.equal(E.findMission(s3, 'tpl-treino').status, 'archived');
   assert.equal(s3.logs.length, 1);
 });
+
+test('revisão: missões pausadas/arquivadas não geram XP', () => {
+  let s = stateWith(profileA);
+  E.findMission(s, 'tpl-salada').status = 'paused';
+  const r = E.logAction(s, { missionId: 'tpl-salada', day: MON, now: at(MON) });
+  assert.equal(r.ok, false); assert.equal(r.dup, 'inactive');
+});
+
+test('revisão: retomada não conta o primeiro registro da vida da missão', () => {
+  let s = E.emptyState();
+  s.missions.push(E.makeMission({ id: 'a', activity: 'alimentacao', kind: 'scheduled', days: [1], createdDay: MON }));
+  s.missions.push(E.makeMission({ id: 'b', activity: 'hidratacao', kind: 'scheduled', days: [1], createdDay: MON }));
+  s = E.setChallenge(s, weekStart(MON), { type: 'retomada', a: 'a', b: 'b', n: 1 }, MON);
+  const r = E.logAction(s, { missionId: 'a', day: MON, now: at(MON) });
+  assert.equal(r.reward, null);
+});
+
+test('revisão: ajuste semanal de atividade física atualiza o perfil', () => {
+  let s = E.emptyState();
+  s.profile = { workDays: [1, 2, 3, 4, 5], onboarded: true };
+  s = E.setModality(s, 'luta', { perWeek: 3, days: [1, 3, 5], minutes: 60 }, '2026-01-01');
+  s = E.applyReview(s, 'tpl-mod-luta', '2026-11-23', 'reduce', { day: 5 });
+  assert.deepEqual(s.profile.training.mods.luta.days, [1, 3]);
+  assert.equal(s.profile.training.mods.luta.perWeek, 2);
+});
+
+test('revisão: água fora do dia planejado conta como extra; dia livre não derruba a taxa', () => {
+  let s = stateWith(profileA);
+  const ws = addDays(weekStart(MON), -7);
+  const sat = addDays(ws, 5);
+  s = E.logAction(s, { missionId: 'tpl-agua', day: sat, now: at(sat) }).state;
+  assert.equal(E.weekStats(s, E.findMission(s, 'tpl-agua'), ws, MON).extra, 1);
+  const tue = addDays(ws, 1);
+  s = E.logAction(s, { missionId: 'tpl-agua', day: tue, now: at(tue) }).state;
+  s = E.setFreeDay(s, tue, true);
+  const st = E.weekStats(s, E.findMission(s, 'tpl-agua'), ws, MON);
+  assert.equal(st.free, 1);
+  assert.equal(st.planned - st.done, (5 - 1) * E.findMission(s, 'tpl-agua').triggers.length, 'dia livre conta só o que foi feito');
+});
+
+test('revisão: importação valida campos e não injeta HTML', () => {
+  const evil = { app: 'cronica-backup', data: { app: 'cronica', schema: 2, missions: [{ id: 'x"><img src=x onerror=alert(1)>', name: 'X', icon: '"><script>', time: '"><b>', triggers: 'oops', kind: 'scheduled', days: [1] }],
+    logs: [{ day: '2026-11-30', xp: 10, attr: 'foco', intensity: 'insana', activity: 'voar', name: 'a' }, { day: '2026-11-30', xp: 10, attr: 'foco', name: 'b' }, { id: 'z', day: '2026-02-31', xp: 5 }],
+    challenges: { '2026-11-30': { type: 'hack', a: 'x', b: 'y' } }, settings: { hideSensitive: true }, profile: { onboarded: true, priorities: ['hidratacao', 'bogus'] } } };
+  const p = E.parseBackup(JSON.stringify(evil));
+  assert.ok(p.ok);
+  const m = p.state.missions[0];
+  assert.ok(!/[<>"]/.test(m.id)); assert.equal(m.icon, 'star'); assert.equal(m.time, null); assert.equal(m.triggers, null);
+  assert.equal(p.state.logs.length, 2, 'logs sem id não colapsam; data impossível descartada');
+  assert.ok(!p.state.logs.some((l) => l.intensity || l.activity));
+  assert.deepEqual(p.state.challenges, {});
+  assert.deepEqual(p.state.profile.priorities, ['hidratacao']);
+  const merged = E.mergeState(E.emptyState(), p.state);
+  assert.equal(merged.state.settings.hideSensitive, true, 'aparelho novo recebe os ajustes');
+  assert.equal(E.mergeState(merged.state, E.parseBackup(JSON.stringify(evil)).state).added, 0);
+});
+
+test('revisão: rever respostas preserva missões editadas e pausadas', () => {
+  let s = stateWith(profileA);
+  const sal = E.findMission(s, 'tpl-salada');
+  Object.assign(sal, { days: [1, 3, 5], name: 'Salada caprichada', edited: true });
+  E.findMission(s, 'tpl-sono').status = 'paused';
+  s = E.applyPlan(s, E.generatePlan(profileA, MON), profileA);
+  assert.equal(E.findMission(s, 'tpl-salada').name, 'Salada caprichada');
+  assert.deepEqual(E.findMission(s, 'tpl-salada').days, [1, 3, 5]);
+  assert.equal(E.findMission(s, 'tpl-sono').status, 'paused');
+});
