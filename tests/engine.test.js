@@ -214,11 +214,11 @@ test('intensidade, teto diário e atividade registrada que conclui a sessão pla
   let s = E.emptyState();
   s.missions.push(E.makeMission({ id: 'yoga', activity: 'yoga', kind: 'scheduled', days: [weekday(MON)], minutes: 45, createdDay: '2026-01-01' }));
   let r = E.logAction(s, { activity: { key: 'yoga', minutes: 60 }, day: MON, now: at(MON, 7) });
-  assert.equal(r.log.missionId, 'yoga', 'sem registro duplo'); assert.equal(r.log.xp, 18); s = r.state;
+  assert.equal(r.log.missionId, 'yoga', 'sem registro duplo'); assert.equal(r.log.xp, 14, 'XP até o tempo planejado (45 min)'); assert.equal(r.log.minutes, 60, 'tempo real registrado'); s = r.state;
   r = E.logAction(s, { activity: { key: 'corrida', minutes: 120, intensity: 'intensa' }, day: MON, now: at(MON, 9) }); s = r.state;
   assert.equal(r.log.xp, 40, 'teto por sessão');
   r = E.logAction(s, { activity: { key: 'luta', minutes: 90 }, day: MON, now: at(MON, 19) }); s = r.state;
-  assert.equal(r.log.xp, 2, 'teto diário de exercício (60)');
+  assert.equal(r.log.xp, 6, 'teto diário de exercício (60)');
   assert.equal(E.undoLog(s, s.logs.find((l) => l.activity === 'corrida').id).state.logs.find((l) => l.activity === 'luta').xp, 36);
   let t = E.emptyState(); t.profile = { workDays: [1, 2, 3, 4, 5], onboarded: true };
   t = E.setModality(t, 'musculacao', { perWeek: 2, days: [1, 4], minutes: 60, plan: { 1: { name: 'Treino A', items: 'Supino 4x8' } } }, '2026-01-01');
@@ -538,8 +538,8 @@ test('faltas custam XP: missão não feita, meta pela metade, recaída — sem c
   const treino = E.findMission(s, 'tpl-treino');
   s = E.logAction(s, { missionId: 'tpl-agua', day: fri, now: at(fri, 9) }).state;
   const lapse = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: fri, now: at(fri, 20), relapse: true });
-  assert.equal(lapse.log.xp, -10); assert.equal(lapse.log.name, 'Fumei');
-  assert.deepEqual(Object.fromEntries(lapse.gains.attrs.map((x) => [x.attr, x.after - x.before])), { disciplina: -10 });
+  assert.equal(lapse.log.xp, 0, 'recaída: registro honesto, 0 XP'); assert.equal(lapse.log.name, 'Fumei');
+  assert.equal(lapse.gains.total.after, lapse.gains.total.before, 'não desconta XP');
   s = lapse.state;
   assert.equal(E.dayStatus(s, E.findMission(s, 'tpl-limpo-cigarro'), fri, fri), 'recaida');
   assert.equal(E.logAction(s, { missionId: 'tpl-limpo-cigarro', day: fri, now: at(fri, 22) }).dup, 'relapse', 'não dá para marcar o dia sem depois de recair');
@@ -549,7 +549,7 @@ test('faltas custam XP: missão não feita, meta pela metade, recaída — sem c
   const byId = Object.fromEntries(r.added.filter((l) => l.day === fri).map((l) => [l.missionId, l]));
   assert.equal(byId['tpl-treino'].xp, -E.missPenalty(treino), 'treino não feito: metade do XP');
   assert.equal(byId['tpl-agua'].xp, -Math.max(1, Math.round(10 * 0.25)), 'água começada: 1/4');
-  assert.ok(!byId['tpl-limpo-cigarro'], 'recaída já cobrou o dia');
+  assert.ok(!byId['tpl-limpo-cigarro'], 'dia fechado como recaída não vira falta');
   const g = Object.fromEntries(Object.entries(E.distribute(byId['tpl-treino'].xp, E.weightsOf(treino))));
   assert.ok(g.forca < 0, 'tira dos mesmos atributos');
   // idempotente
@@ -603,28 +603,28 @@ test('quest de sequência: zerar a quest diária N dias seguidos; falhou zera; c
   assert.ok(E.questProgress(u, u.quest, MON) === 5);
 });
 
-test('patentes: dificuldade sobe com o nível, recompensa e falta também; nunca volta', () => {
+test('patentes: bônus e peso das faltas sobem; missões e intensidade registrada não mudam sozinhas', () => {
   const p = { goals: ['massa', 'aprender'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
   let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
   const t0 = E.findMission(s, 'tpl-treino');
-  assert.equal(E.applyTier(s).changes.length, 0, 'aprendiz: nada muda');
   s.logs.push({ id: 'xp', day: MON, ts: 1, name: 'x', attr: 'forca', xp: 1000, type: 'legacy' }); // nível 11 → Cavaleiro
-  const r = E.applyTier(s);
+  const r = E.applyTier(s, MON);
   assert.equal(r.tier.name, 'Cavaleiro'); assert.equal(r.state.tier, 2);
   const t1 = E.findMission(r.state, 'tpl-treino');
-  assert.equal(t1.minutes, 70); assert.equal(t1.name, 'Treine 70 min · Musculação'); assert.equal(t1.minIntensity, 'moderada');
-  assert.ok(t1.xp > t0.xp);
-  assert.equal(E.findMission(r.state, 'tpl-agua').goal.target, 3000);
-  assert.ok(r.changes.length >= 2, r.changes.join(' | '));
-  // treino leve conta como moderado (mínimo da patente)
+  assert.equal(t1.minutes, 60); assert.equal(t1.name, t0.name); assert.ok(!t1.minIntensity);
+  // treino leve continua leve em qualquer patente
   const lv = E.logAction(r.state, { missionId: 'tpl-treino', day: MON, now: at(MON), intensity: 'leve' });
-  assert.equal(lv.log.intensity, 'moderada');
-  // falta custa mais e quest diária vale mais
+  assert.equal(lv.log.intensity, 'leve');
   assert.ok(E.missPenalty(t1, false, E.tierOf(r.state)) > E.missPenalty(t1));
   assert.equal(E.tierOf(r.state).dayXP, 30);
-  // editada por você não muda; nível cair não rebaixa a patente
   const e = r.state; e.logs = e.logs.filter((l) => l.id !== 'xp');
-  assert.equal(E.applyTier(e).state.tier, 2);
+  assert.equal(E.applyTier(e).state.tier, 2, 'nível cair não rebaixa a patente');
+  // dados da 2.9 com missões endurecidas voltam ao plano ao atualizar
+  const old = { ...r.state, upgraded: 3, missions: r.state.missions.map((m) => (m.id === 'tpl-treino' ? { ...m, minutes: 70, name: 'Treine 70 min · Musculação', base: { minutes: 60 }, minIntensity: 'moderada' } : m.id === 'tpl-agua' ? { ...m, goal: { ...m.goal, target: 3000 }, name: 'Beba 3 L de água', base: { minutes: 0, target: 2500 } } : m)) };
+  const up = E.upgradeState(old);
+  assert.equal(E.findMission(up, 'tpl-treino').minutes, 60); assert.equal(E.findMission(up, 'tpl-treino').name, 'Treine 60 min · Musculação');
+  assert.ok(!E.findMission(up, 'tpl-treino').minIntensity);
+  assert.equal(E.findMission(up, 'tpl-agua').goal.target, 2500);
 });
 
 test('marcos: molduras e emblemas desbloqueados por nível, selos e atributos', () => {
@@ -661,18 +661,15 @@ test('desistir da quest conta como falha (exceto no dia em que foi firmada)', ()
   assert.equal(s.logs[0].xp, -E.questBreakXP(10));
 });
 
-test('auditoria: patente sobrevive a refazer o plano; pausar depois não apaga falta; punição não se desfaz', () => {
+test('auditoria: patente por dia; refazer o plano; pausar depois não apaga falta; punição não se desfaz', () => {
   const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
   let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
   s.logs.push({ id: 'xp', day: MON, ts: 1, name: 'x', attr: 'forca', xp: 1000, type: 'legacy' });
   s = E.applyTier(s, MON).state;
-  assert.equal(E.findMission(s, 'tpl-treino').minutes, 70);
-  // refazer o plano (outro tempo de treino) mantém a patente, sobre a base nova
+  // refazer o plano segue o que você informou
   const p2 = { ...p, training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 45 } } } };
   s = E.applyPlan(s, E.generatePlan(p2, MON), p2);
-  assert.equal(E.findMission(s, 'tpl-treino').minutes, 55);
-  assert.equal(E.findMission(s, 'tpl-treino').minIntensity, 'moderada');
-  assert.equal(E.findMission(s, 'tpl-agua').goal.target, 3000);
+  assert.equal(E.findMission(s, 'tpl-treino').minutes, 45);
   // patente por dia: falta antes da promoção usa a patente antiga
   assert.equal(E.tierAt(s, addDays(MON, -1)).name, 'Aprendiz'); assert.equal(E.tierAt(s, MON).name, 'Cavaleiro');
 
@@ -705,4 +702,185 @@ test('quest: dias sem abrir o app quebram uma vez só e a quest recomeça hoje',
   assert.equal(r.state.logs.filter((l) => l.id.startsWith('quebra:')).length, 1);
   assert.equal(r.state.quest.start, '2026-11-27');
   assert.equal(E.settleQuest(r.state, '2026-11-27').events.length, 0);
+});
+
+// ---------------------------------------------------------------- expansão 3.0
+
+test('catálogo: 8 trilhas, 32+ cartas com ações distintas, motivo e fonte', () => {
+  const trails = Object.keys(E.TRAILS);
+  assert.equal(trails.length, 8);
+  assert.ok(E.CARDS.length >= 32);
+  for (const t of trails) assert.ok(E.CARDS.filter((c) => c.trail === t).length >= 4, t);
+  assert.equal(new Set(E.CARDS.map((c) => c.name)).size, E.CARDS.length, 'nomes distintos');
+  assert.equal(new Set(E.CARDS.filter((c) => !c.ref).map((c) => c.criterion)).size, E.CARDS.filter((c) => !c.ref).length, 'critérios distintos');
+  for (const c of E.CARDS) {
+    assert.ok(c.why && E.SOURCES[c.src]?.url.startsWith('https://'), c.id);
+    if (!c.ref) assert.ok(E.ACTIVITIES[c.activity], c.id);
+  }
+  for (const [t, os] of Object.entries(E.OBSTACLES)) for (const o of os) for (const id of o.cards || []) assert.ok(E.CARD[id]?.trail === t, `${t}:${id}`);
+});
+
+test('mesmo objetivo, obstáculos diferentes → missões diferentes', () => {
+  const base = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], wake: '06:30', sleep: '23:00', workStart: '09:00', workEnd: '18:00' };
+  const plan = (k) => E.generatePlan({ ...base, obstacles: { alimentacao: [k] } }, MON).missions;
+  const tpls = (ms) => new Set(ms.map((m) => m.template));
+  assert.ok(tpls(plan('compras')).has('a-compras'));
+  assert.ok(tpls(plan('estraga')).has('a-aproveitar'));
+  const fora = plan('fora');
+  assert.ok(tpls(fora).has('a-restaurante'));
+  assert.match(fora.find((m) => m.template === 'a-restaurante').because, /Almoço fora/);
+  // já come vegetais: salada em manutenção, fora das prioridades do dia
+  const ja = plan('ja');
+  const sal = ja.find((m) => m.template === 'salada');
+  assert.ok(sal.maintenance && sal.stage === 3);
+  // treina com regularidade e esquece a água no trabalho: água em destaque
+  const p2 = { ...base, goals: ['massa'], training: { mods: { musculacao: { perWeek: 4, days: [1, 2, 4, 5], minutes: 60 } } }, obstacles: { treino: ['ja'], hidratacao: ['esquece'] } };
+  const s = E.applyPlan(E.emptyState(), E.generatePlan(p2, MON), p2);
+  const ms = s.missions.filter((m) => m.kind === 'scheduled').sort((a, b) => b.score - a.score);
+  assert.equal(E.trailOf(ms[0]), 'hidratacao', ms.map((m) => `${m.template}:${m.score}`).join(' '));
+  // mobilidade limitada: alternativa compatível
+  const mob = E.generatePlan({ ...base, obstacles: { movimento: ['mobilidade'] } }, MON).missions.find((m) => m.template === 'm-levantar');
+  assert.match(mob.criterion, /confortável/);
+});
+
+test('recusar uma carta: não volta no plano; trocar oferece outra da trilha', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { alimentacao: ['fora'] } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  const m = E.findMission(s, 'tpl-a-restaurante');
+  assert.ok(E.swapCards(s, m).every((c) => c.trail === 'alimentacao' && c.id !== 'a-restaurante'));
+  s = E.declineMission(s, m.id);
+  assert.equal(E.findMission(s, m.id).status, 'archived');
+  const again = E.generatePlan(s.profile, MON).missions;
+  assert.ok(!again.some((x) => x.template === 'a-restaurante'));
+  s = E.addCard(s, 'a-lanche', MON);
+  assert.equal(E.findMission(s, 'tpl-a-lanche').status, 'active');
+});
+
+test('manutenção: continua acessível, fora do checklist e sem falta; abre espaço no foco do dia', () => {
+  let s = E.emptyState();
+  s.profile = { onboarded: true };
+  for (const id of ['a', 'b', 'c', 'd']) s.missions.push(E.makeMission({ id, activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01', score: id === 'a' ? 99 : 50 }));
+  const now = new Date(at(MON, 10));
+  assert.equal(E.todayFocus(s, now).main.m.id, 'a');
+  s = E.applyMastery(s, 'a', 'accept', MON); s = E.applyMastery(s, 'a', 'accept', MON); s = E.applyMastery(s, 'a', 'accept', MON);
+  assert.ok(E.findMission(s, 'a').maintenance);
+  const f = E.todayFocus(s, now);
+  assert.notEqual(f.main.m.id, 'a');
+  assert.ok(f.upkeep.some((x) => x.m.id === 'a'), 'continua acessível');
+  assert.ok(!E.dayChecklist(s, MON, MON).some((it) => it.m.id === 'a'));
+  s.penaltiesSince = addDays(MON, -3);
+  assert.ok(!E.applyPenalties(s, MON).added.some((l) => l.missionId === 'a'));
+  const r = E.logAction(s, { missionId: 'a', day: MON, now: at(MON, 11) });
+  assert.ok(r.ok && r.log.xp > 0, 'concluir ainda rende XP');
+  assert.ok(!E.applyMastery(s, 'a', 'resume', MON).missions.find((m) => m.id === 'a').maintenance);
+});
+
+test('domínio: Descobrir → Repetir → Adaptar → Manter com oportunidades, conclusões e esforço', () => {
+  let s = E.emptyState();
+  s.profile = { onboarded: true, workDays: [1, 2, 3, 4, 5], obstacles: {} };
+  s.missions.push(E.makeMission({ id: 'tpl-a-vegetal', card: 'a-vegetal', trail: 'alimentacao', template: 'a-vegetal', activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: addDays(MON, -4) }));
+  const m0 = E.findMission(s, 'tpl-a-vegetal');
+  assert.equal(E.mastery(s, m0, MON).ready, false);
+  for (let i = 1; i <= 3; i++) s = E.logAction(s, { missionId: m0.id, day: addDays(MON, -i), now: at(addDays(MON, -i), 12) }).state;
+  let x = E.mastery(s, E.findMission(s, m0.id), MON);
+  assert.ok(x.ready && x.name === 'Descobrir');
+  // poucas conclusões entre muitas oportunidades ainda não evoluem
+  const fraca = { ...s, missions: s.missions.map((m) => ({ ...m, createdDay: addDays(MON, -30) })) };
+  assert.ok(!E.mastery(fraca, fraca.missions[0], MON).ready);
+  // adiar e manter respeitam o tempo
+  assert.equal(E.mastery(E.applyMastery(s, m0.id, 'later', MON), E.findMission(E.applyMastery(s, m0.id, 'later', MON), m0.id), MON).ready, false);
+  s = E.applyMastery(s, m0.id, 'accept', MON);
+  assert.equal(E.findMission(s, m0.id).stage, 1);
+  // esforço "pesado" segura a evolução
+  for (let i = 1; i <= 9; i++) s = E.logAction(s, { missionId: m0.id, day: addDays(MON, i), now: at(addDays(MON, i), 12) }).state;
+  const d = addDays(MON, 10);
+  assert.ok(E.mastery(s, E.findMission(s, m0.id), d).ready);
+  s = E.setReviewEffort(s, m0.id, weekStart(d), 'puxado');
+  assert.ok(!E.mastery(s, E.findMission(s, m0.id), d).ready);
+  s = E.setReviewEffort(s, m0.id, weekStart(d), 'tranquilo');
+  s = E.applyMastery(s, m0.id, 'accept', d, { favorite: 'Abobrinha grelhada' });
+  // rotas: outro contexto e dias apertados, da mesma trilha
+  const routes = E.routeOptions(s, E.findMission(s, m0.id));
+  assert.deepEqual(routes.map((r) => r.card.id).sort(), ['a-lanche', 'a-restaurante']);
+  s = E.chooseRoute(s, m0.id, 'a-restaurante', d);
+  assert.match(E.findMission(s, 'tpl-a-restaurante').because, /Rota/);
+  // grimório: a etapa conquistada mostra as ações e o que aprendeu
+  const g = E.grimoire(s).find((e) => e.id === `dom:${m0.id}:2`);
+  assert.ok(g.logs.length >= 3 && g.learned.some((t) => /Abobrinha/.test(t)));
+});
+
+test('estratégias: ajudou/não ajudou, favorita a um toque e observação só com dados suficientes', () => {
+  const p = { goals: ['parar'], track: { cigarro: true } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  assert.equal(E.strategyInsight(s, 'cigarro').kind, 'few');
+  s = E.rateStrategy(s, 'cigarro', 'respirar', 'helped');
+  assert.equal(E.favoriteSwap(s, 'cigarro'), null, 'uma avaliação ainda não é padrão');
+  s = E.rateStrategy(s, 'cigarro', 'aguaGas', 'fav');
+  assert.equal(E.favoriteSwap(s, 'cigarro').id, 'aguaGas');
+  for (let i = 0; i < 3; i++) s = E.rateStrategy(s, 'cigarro', 'respirar', 'helped');
+  s = E.rateStrategy(s, 'cigarro', 'respirar', 'not');
+  const ins = E.strategyInsight(s, 'cigarro');
+  assert.equal(ins.kind, 'pattern'); assert.match(ins.lines[0], /4 de 5/);
+  assert.ok(E.grimoire(s).some((e) => e.id === 'estr:cigarro'));
+  const b = E.parseBackup(JSON.stringify(E.makeBackup(s)));
+  assert.ok(b.state.strategies.cigarro.aguaGas.fav);
+});
+
+test('fechar o dia: sem vontade conclui; fumei vale 0 XP e mantém conquistas anteriores', () => {
+  const p = { goals: ['parar'], track: { cigarro: true } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -5)), p);
+  const win = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: MON, now: at(MON, 9), swap: 'respirar' });
+  s = win.state;
+  const xpBefore = E.totals(s).total;
+  assert.ok(xpBefore > 0);
+  const r = E.closeDay(s, 'tpl-limpo-cigarro', 'cedi', { day: MON, now: at(MON, 22) });
+  assert.ok(r.ok); assert.equal(r.log.xp, 0);
+  assert.equal(E.totals(r.state).total, xpBefore, 'nada descontado, vitória da manhã preservada');
+  assert.ok(r.state.logs.some((l) => l.id === win.log.id));
+  assert.equal(E.dayStatus(r.state, E.findMission(r.state, 'tpl-limpo-cigarro'), MON, MON), 'recaida');
+  assert.equal(E.closeDay(r.state, 'tpl-limpo-cigarro', 'cedi', { day: MON, now: at(MON, 23) }).ok, false, 'uma vez por dia');
+  // sem vontade: conclui com XP
+  const ok = E.closeDay(s, 'tpl-limpo-cigarro', 'sem-vontade', { day: MON, now: at(MON, 22) });
+  assert.ok(ok.ok && ok.log.xp > 0 && ok.log.outcome === 'sem-vontade');
+  // limites: vontades vencidas repetidas não multiplicam XP
+  let t = s;
+  for (let i = 0; i < 4; i++) t = E.logAction(t, { missionId: 'tpl-resist-cigarro', day: MON, now: at(MON, 12 + i), swap: 'mexer' }).state;
+  const habitXP = t.logs.filter((l) => l.day === MON && l.missionId === 'tpl-resist-cigarro' && l.type === 'habit').reduce((a, l) => a + l.xp, 0);
+  assert.equal(habitXP, 15, 'só a primeira vontade vencida do dia vale XP');
+});
+
+test('capítulo semanal: um registro atualiza missão, Ficha e capítulo sem triplicar XP; toque duplo e desfazer', () => {
+  let s = E.emptyState();
+  for (const id of ['a', 'b']) s.missions.push(E.makeMission({ id, activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
+  const ws = weekStart(MON);
+  s = E.setChallenge(s, ws, { type: 'dupla', a: 'a', b: 'b', n: 1 }, MON);
+  const r1 = E.logAction(s, { missionId: 'a', day: MON, now: at(MON, 9) });
+  assert.equal(E.logAction(r1.state, { missionId: 'a', day: MON, now: at(MON, 9) + 300 }).ok, false, 'toque duplo');
+  const r2 = E.logAction(r1.state, { missionId: 'b', day: MON, now: at(MON, 12) });
+  const gained = r2.gains.total.after - r2.gains.total.before;
+  assert.equal(gained, r2.log.xp + E.CHALLENGE_XP + (r2.dayDone?.granted?.xp || 0), 'missão + capítulo (+ quest diária), uma vez cada');
+  assert.equal(r2.state.logs.filter((l) => l.type === 'challenge').length, 1);
+  const u = E.undoLog(r2.state, r2.log.id, MON);
+  assert.equal(u.state.logs.filter((l) => l.type === 'challenge').length, 0, 'desfazer tira o capítulo');
+  const back = E.parseBackup(JSON.stringify(E.makeBackup(r2.state)));
+  assert.equal(E.totals(back.state).total, E.totals(r2.state).total, 'reabrir mantém o XP');
+});
+
+test('atualizar dados antigos preserva perfil, histórico, atributos, missões pessoais e conquistas', () => {
+  const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], name: 'Ana', training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -20)), p);
+  s.missions.push(E.makeMission({ id: 'minha', name: 'Tocar violão', xp: 10, attr: 'foco', kind: 'scheduled', days: [2], createdDay: addDays(MON, -20) }));
+  s = E.logAction(s, { missionId: 'minha', day: addDays(MON, -6), now: at(addDays(MON, -6)) }).state;
+  s.logs.push({ id: 'velha-recaida', day: addDays(MON, -5), ts: at(addDays(MON, -5)), name: 'Fumei', attr: 'disciplina', w: { disciplina: 1 }, xp: -10, type: 'relapse', impulse: 'cigarro' });
+  s.seals = [{ id: 'selo:x', days: 5, day: addDays(MON, -2) }]; s.marcos = ['frame:aco']; s.tier = 1;
+  const old = { ...s, upgraded: 3 };
+  const before = E.totals(old);
+  const up = E.upgradeState(JSON.parse(JSON.stringify(old)));
+  assert.equal(up.profile.name, 'Ana');
+  assert.equal(up.logs.length, old.logs.length);
+  assert.deepEqual(E.totals(up), before, 'mesmos atributos e XP (recaída antiga fica como estava)');
+  assert.ok(E.findMission(up, 'minha'));
+  assert.deepEqual(up.seals, old.seals); assert.deepEqual(up.marcos, old.marcos); assert.equal(up.tier, 1);
+  const bk = E.parseBackup(JSON.stringify(E.makeBackup(up)));
+  assert.ok(bk.ok); assert.deepEqual(E.totals(bk.state), before);
 });

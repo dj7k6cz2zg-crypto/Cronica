@@ -32,7 +32,7 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
   - **aprender da área**: *Aprenda algo da sua área 20 min*, no tempo livre.
   As quatro primeiras vêm marcadas. Tudo isso alimenta Prosperidade, junto com Foco, Disciplina ou Inteligência.
 - **Trocar** no plano troca o item por outro da mesma área que ainda não esteja no plano. O botão só aparece quando existe alternativa livre.
-- **Parar com um hábito ruim**: com esse objetivo, a pergunta das vontades vira "Qual hábito você quer parar?" e passa a ser obrigatória. Cada hábito escolhido entra no checklist como "Um dia sem fumar", "Um dia sem doce" etc., para marcar no fim do dia, antes de desacelerar. A chaminha mostra a sequência de dias limpos. O objetivo também traz água, caminhada e rotina de sono. Na hora da vontade, valem o botão "Quero fumar" e as trocas. Se cedeu, registre a recaída: custa XP, e o dia não pode mais ser marcado.
+- **Parar com um hábito ruim**: com esse objetivo, a pergunta das vontades vira "Qual hábito você quer parar?" e passa a ser obrigatória. Cada hábito escolhido entra no checklist como "Um dia sem fumar", "Um dia sem doce" etc., para marcar no fim do dia, antes de desacelerar. A chaminha mostra a sequência de dias limpos. O objetivo também traz água, caminhada e rotina de sono. Na hora da vontade, valem o botão "Quero fumar" e as trocas. Se cedeu, feche o dia com honestidade: vale 0 XP, não desconta nada e o dia fica fechado como recaída.
 - **Plano de ação**: no fim da conversa inicial, o plano aparece em blocos curtos. Primeiro, **para subir de nível**: quanto XP por dia você ganha cumprindo o checklist (já com o bônus do dia completo) e em quantos dias o nível geral e cada atributo sobem. Depois vêm **seu dia de trabalho** como linha do tempo (horário, missão e XP por atributo), o que muda em outros dias e na folga, e **ajustar itens**, para trocar ou tirar.
 - **Vários objetivos ao mesmo tempo**: por exemplo, ganhar massa e crescer no trabalho. Os itens de cada objetivo se intercalam por importância, sem repetir (a água entra uma vez, com a maior meta), e o motivo de cada item cita o objetivo que o trouxe. São 6 itens por dia, +1 por objetivo extra.
 - **Checklist diário**: o objetivo vira missões concretas do dia. Para "perder gordura", por exemplo: *Treine 45 min* (na modalidade que você informou; sem nenhuma, o app propõe funcional 3×/semana), *Coma salada*, *Beba 2 L de água*, *Coma pelo menos 1 fruta*, *Caminhe 30 min* e *Desacelere às 22:30*. São 6 itens por dia (+1 por objetivo extra e por frente de trabalho além de 4), e cada um pode ser trocado ou removido.
@@ -53,12 +53,24 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Backup** em JSON (exportar, importar ou colar), com validação campo a campo e sem duplicar.
 - **Demonstração** em `?demo=1`, com dados de exemplo guardados separados dos seus.
 
+## Expansão 3.0: cartas, obstáculos, domínio e Grimório
+
+- **Cartas de missão** (`js/cards.js`): 8 trilhas — hidratação, alimentação, movimento no dia, treino e recuperação, sono, foco e performance, tabaco (opcional) e álcool (opcional, independente). 36 cartas, cada uma uma ação diferente, com critério concreto, “Por que esta missão?” e uma fonte (Guia Alimentar e Guia de Atividade Física do Ministério da Saúde, CDC, Smokefree.gov, NIAAA e artigos com DOI).
+- **O que costuma atrapalhar?** (pergunta no cadastro; quem já usa responde num cartão em Hoje ou em Ajustes, sem refazer tudo). Mesmo objetivo, obstáculos diferentes, missões diferentes: “esqueço de comprar” → planejar compras; “compro, mas estraga” → usar o que já tem; “almoço fora” → opção no restaurante de sempre; “já como vegetais” → o hábito vai para manutenção. A escolha é explicada em uma frase, dá para trocar, e o que você recusa não volta.
+- **Hoje**: uma missão principal (a que faz sentido agora) e até duas secundárias; as demais e as de manutenção ficam a um toque.
+- **Domínio do hábito**: Descobrir → Repetir → Adaptar → Manter, a partir das oportunidades planejadas, das conclusões recentes e do seu “fácil / na medida / pesado”. O app propõe; você aceita, mantém ou adia. Em Adaptar você escolhe uma rota (outro contexto ou versão para dias apertados); em Manter o hábito sai das prioridades do dia, não cobra falta e continua rendendo XP.
+- **Um dia sem fumar/beber**: “Bateu vontade agora”, estratégia favorita a um toque, “ajudou / não ajudou”, observações dos seus dados (com poucos registros, só o que foi registrado) e “Fechar meu dia”.
+- **Recaída**: registrar “fumei” ou “bebi” vale 0 XP e não apaga nada (antes custava −10/−6; registros antigos ficam como estavam). Vencer a vontade continua limitado a uma recompensa por dia.
+- **Patentes** não endurecem mais as missões sozinhas, nem impõem intensidade: treino leve fica leve. Quem tinha missões endurecidas na 2.9 volta ao que o plano definia. XP de treino conta até o tempo planejado.
+- **Capítulo da semana** (o desafio semanal) e **Grimório** na Ficha: selos, etapas de domínio, estratégias e marcos, com as ações que os originaram, o que o app aprendeu dos seus registros e uma anotação sua.
+- XP, patentes, prazos e emblemas são **regras de jogo**, não recomendações de saúde.
+
 ## Quests, patentes e marcos
 
 - **Quest diária**: o checklist do dia. Zerada (todos os itens) dá bônus de XP conforme a patente.
 - **Quest**: firme 5, 10, 15, 30 ou 60 dias seguidos zerando a quest diária. Falhou um dia: a contagem zera e custa XP (até −30). Desistir também custa, exceto no dia em que foi firmada. Completou: selo + 5 XP por dia da quest.
 - **Quest da semana**: combinação de duas ações na semana (antes "desafio").
-- **Patentes**: Aprendiz (Nv 1), Escudeiro (5), Cavaleiro (10), Campeão (20), Lenda (30). A cada uma, as missões do plano que você não editou ficam mais longas/exigentes (treino, estudo, foco, água, tarefas), o treino passa a exigir intensidade mínima, o bônus diário sobe (20→50 XP) e faltar pesa mais (50%→80% do XP da missão).
+- **Patentes**: Aprendiz (Nv 1), Escudeiro (5), Cavaleiro (10), Campeão (20), Lenda (30). A cada uma, o bônus diário sobe (20→50 XP) e faltar pesa mais (50%→80% do XP da missão). As missões não mudam sozinhas (desde a 3.0).
 - **Marcos**: molduras do nível e emblemas desbloqueados por nível, atributos e selos. Escolha em Ficha › Aparência; uma vez conquistados, ficam.
 
 ## Faltas custam XP
@@ -67,7 +79,7 @@ O app é um pouco punitivo, para pesar, mas sem tirar a vontade de voltar:
 
 - **Missão não feita no dia** (treino, salada, "Um dia sem…", tarefa do trabalho…): perde **metade do XP** que ela daria, nos mesmos atributos. Exemplo: treino de 60 min não feito, −8 XP (Força, Vitalidade, Disciplina).
 - **Meta com contador começada e não batida** (ex.: 1,5 de 2 L de água): perde só **¼** do XP.
-- **Recaída** registrada: −10 (cigarro, álcool) ou −6 (doce, fast food, rolagem).
+- **Recaída** registrada: 0 XP desde a 3.0 (era −10/−6; os registros antigos continuam como estavam).
 - **Pode cair de nível.** A barra nunca fica abaixo de zero.
 - As faltas são cobradas ao abrir o app no dia seguinte, com um aviso do que faltou e se algum atributo caiu de nível.
 - **Não é cobrado:**
@@ -119,7 +131,7 @@ Quando a vontade bate, você toca no botão ("Quero fumar", "Quero doce"…) e o
 3. Trocas com duração têm cronômetro.
 4. No fim:
    - **"A vontade passou"** dá Disciplina (15 XP na primeira do dia) **mais 5 XP da troca**, nos atributos dela (até 5 trocas por dia);
-   - **"Cedi desta vez"** pede confirmação e registra a recaída ("Fumei", "Bebi", "Comi doce"…): **−10 XP** para cigarro e álcool, **−6** para os outros. O "Um dia sem…" daquele dia não pode mais ser marcado. Uma recaída marcada por engano pode ser desfeita no Histórico.
+   - **"Cedi desta vez"** pede confirmação e registra a recaída ("Fumei", "Bebi", "Comi doce"…) com **0 XP** — informação honesta, sem desconto. O "Um dia sem…" daquele dia fica fechado como recaída. Uma recaída marcada por engano pode ser desfeita no Histórico.
 
 Com até duas vontades ativas, cada uma tem seu botão na barra; com mais, elas ficam agrupadas em "Vontade".
 

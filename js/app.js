@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.7';
+const VERSION = '3.0.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -23,7 +23,7 @@ let state;
 let view = 'hoje';
 let lastView = null;
 let onb = null;
-const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null };
+const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null, moreOpen: (() => { try { return localStorage.getItem('cronica-mais') === '1'; } catch { return false; } })() };
 const tapGuard = {};
 
 // ------------------------------------------------------------------ início
@@ -221,20 +221,36 @@ function viewHoje() {
     <div class="bar thick mt-s"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></div>
     <p class="tiny muted mt-s">${full ? (items.length >= 2 ? 'Quest diária zerada: bônus garantido.' : 'Quest diária zerada (bônus só com 2+ itens).') : items.length >= 2 ? `Zere a quest diária (todos os itens) para ganhar +${dayXP} XP de bônus.` : `Com 2 ou mais itens no dia, zerar a quest diária vale +${dayXP} XP.`} <span class="gold">Patente ${E.tierOf(state).name}</span>.</p>
   </section>`;
-  if (items.length) {
-    // Agenda do dia: pendentes em ordem de horário (sem horário = ao longo do dia, no fim), feitas por último.
-    const tm = (it) => { const t = E.missionTime(it.m, d, state.profile); return t ? E.toMin(t) : it.m.anchor === 'ao acordar' ? -1 : it.m.anchor === 'antes de dormir' ? 9000 : 9999; };
-    const order = [...items].sort((a, b) => {
-      const da = a.status === 'concluida' || a.status === 'menor', db = b.status === 'concluida' || b.status === 'menor';
-      if (da !== db) return da ? 1 : -1;
-      return tm(a) - tm(b);
-    });
-    html += `<section class="card list checklist-card">${order.map((it) => checkRow(it, d, it.m.id === na?.m.id)).join('')}</section>`;
-  } else {
+  if (state.profile?.onboarded && !state.profile.obstaclesAsked && !S.isDemo()) {
+    html += `<section class="card ornate ask-ob"><div class="kicker">Novo</div><p class="mt-s">O que costuma atrapalhar? Conte em poucos toques e suas missões se ajustam à sua realidade.</p>
+      <div class="btn-row mt"><button class="btn small" data-act="obstacles">Responder</button><button class="btn small quiet" data-act="ob-skip">Agora não</button></div></section>`;
+  }
+  const f = E.todayFocus(state, new Date());
+  if (f.main) {
+    const m = f.main.m;
+    html += `<section class="card ornate focus-card"><div class="kicker">Agora${E.trailOf(m) ? ` · ${E.TRAILS[E.trailOf(m)].label}` : ''}</div>
+      <div class="checklist-card">${checkRow(f.main, d, false)}</div>
+      <p class="fc-why">${esc(shortWhy(m))}</p></section>`;
+  } else if (items.length && !f.quit.some((it) => it.status === 'pendente')) {
+    html += `<section class="card focus-card done-all"><p class="center">${ic('star')} Tudo feito por hoje. Seu personagem agradece.</p></section>`;
+  }
+  if (f.second.length) html += `<div class="section-title"><h2>Depois</h2></div><section class="card list checklist-card">${f.second.map((it) => checkRow(it, d, false)).join('')}</section>`;
+  html += f.quit.map((it) => quitCard(it, d)).join('');
+  const off = E.masteryOffers(state, d)[0];
+  const rv = off ? null : E.pendingReviews(state, d)[0]; // uma evolução ou revisão por vez
+  if (off) html += masteryCard(off);
+  if (f.rest.length || f.upkeep.length) {
+    const open = ui.moreOpen;
+    html += `<button class="more-toggle" data-act="more-toggle" aria-expanded="${!!open}">${ic(open ? 'left' : 'right', 'sm')} ${open ? 'Esconder' : 'Ver'} as outras ${f.rest.length ? plural(f.rest.length, 'missão', 'missões') + ' do dia' : ''}${f.upkeep.length ? `${f.rest.length ? ' · ' : ''}${f.upkeep.length} em manutenção` : ''}</button>`;
+    if (open) {
+      if (f.rest.length) html += `<section class="card list checklist-card">${f.rest.map((it) => checkRow(it, d, false)).join('')}</section>`;
+      if (f.upkeep.length) html += `<div class="section-title"><h2>Em manutenção</h2></div><section class="card list">${f.upkeep.map(({ m, status }) => `<div class="mission"><span class="ico">${ic(m.icon)}</span><button class="body" data-act="mission-menu" data-id="${m.id}"><div class="name">${esc(m.name)} ${status === 'concluida' ? '<span class="st concluida">Feita</span>' : ''}</div><div class="sub"><span>Já é seu · opcional, ainda rende XP</span></div></button></div>`).join('')}</section>`;
+    }
+  }
+  if (!items.length && !f.upkeep.length) {
     html += `<section class="card"><p class="muted">Nenhuma missão marcada para hoje. Use “Atividade” ou “Boa escolha” para registrar o que fizer.</p></section>`;
   }
   html += questCard();
-  const rv = E.pendingReviews(state, d)[0]; // uma revisão por vez
   if (rv) html += reviewCard(rv);
   if (state.challenges?.[weekStart(d)]) html += challengeCard(d);
   return html;
@@ -247,9 +263,9 @@ function reviewCard(rv) {
   let body;
   if (rv.kind === 'ask') {
     body = `<p>${base} Como foi manter?</p><div class="chips">
-      <button class="chip" data-act="rv-effort" data-e="tranquilo" ${a}>Tranquilo</button>
+      <button class="chip" data-act="rv-effort" data-e="tranquilo" ${a}>Fácil</button>
       <button class="chip" data-act="rv-effort" data-e="ok" ${a}>Na medida</button>
-      <button class="chip" data-act="rv-effort" data-e="puxado" ${a}>Puxado</button></div>`;
+      <button class="chip" data-act="rv-effort" data-e="puxado" ${a}>Pesado</button></div>`;
   } else if (rv.kind === 'increase') {
     const nd = E.suggestExtraDay(m, state.profile);
     body = `<p>${base} Regular e tranquilo. Subir para <b>${rv.to}× por semana</b>, incluindo ${WD_SHORT[nd].toLowerCase()}?</p>
@@ -265,13 +281,97 @@ function reviewCard(rv) {
   return `<section class="card review"><div class="kicker">Revisão · ${esc(m.name)}</div>${body}</section>`;
 }
 
+// Frase curta que explica por que a missão está ali.
+function shortWhy(m) {
+  if (m.because) return m.because;
+  const w = E.whyOf(m)?.why || m.reason || '';
+  return w.split(/(?<=\.)\s/)[0];
+}
+
+const stageTrack = (stage) => `<div class="stage-track">${E.STAGES.map((x, i) => `<span class="${i < stage ? 'done' : ''} ${i === stage ? 'cur' : ''}">${x.name}</span>`).join('')}</div>`;
+const EFFORT_LABEL = { tranquilo: 'fácil', ok: 'na medida', puxado: 'pesado' };
+
+function masteryCard({ m, x }) {
+  const next = E.STAGES[x.stage + 1];
+  return `<section class="card review evo"><div class="kicker">Domínio do hábito · ${esc(m.name)}</div>
+    ${stageTrack(x.stage)}
+    <p class="mt-s">${x.done} de ${x.planned} oportunidades nas últimas semanas${x.effort ? `, e você achou ${EFFORT_LABEL[x.effort]}` : ''}. Pronto para <b>${next.name}</b>: ${esc(next.hint.toLowerCase())}</p>
+    <div class="btn-row mt"><button class="btn small" data-act="ms" data-d="accept" data-id="${m.id}">Avançar</button><button class="btn small ghost" data-act="ms" data-d="keep" data-id="${m.id}">Manter</button><button class="btn small quiet" data-act="ms" data-d="later" data-id="${m.id}">Adiar</button></div></section>`;
+}
+
+function routeSheet(id) {
+  const m = E.findMission(state, id);
+  const rs = E.routeOptions(state, m);
+  openSheet(`<div class="kicker">Domínio · Adaptar</div><h1 class="mt-s">${esc(m.name)}</h1>
+    <p class="muted small">Você repete com constância. Escolha como levar o hábito adiante — a nova missão entra no seu dia.</p>
+    <div class="opt-list mt">${rs.map((r) => `<button class="opt" data-act="route-pick" data-id="${m.id}" data-c="${r.card.id}"><span class="grow"><span class="tiny gold">${esc(r.kind)}</span><br><b>${esc(r.card.name)}</b><br><span class="small muted">${esc(r.card.criterion)}</span></span></button>`).join('')}</div>
+    <button class="btn block quiet mt" data-act="route-pick" data-id="${m.id}">Só avançar, sem nova missão</button>`);
+}
+
+function keepSheet(id) {
+  const m = E.findMission(state, id);
+  openSheet(`<div class="kicker">Domínio · Manter</div><h1 class="mt-s">${esc(m.name)}</h1>
+    <p class="muted small">Já é seu. Sai das prioridades do dia, sem cobrança de falta, e continua acessível (ainda rende XP). Abre espaço no Hoje para outro desafio.</p>
+    <label class="field"><span>Qual é a sua versão favorita? (fica no Grimório)</span><input class="input" id="keep-fav" maxlength="120" value="${esc(m.favorite || '')}" placeholder="Ex.: salada de grão-de-bico do restaurante da esquina"></label>
+    <button class="btn block mt" data-act="keep-done" data-id="${m.id}">${ic('check')} Guardar e manter</button>`);
+}
+
+// "Um dia sem fumar/beber": vontade, estratégia favorita e fechamento do dia no mesmo cartão.
+function quitCard({ m, status }) {
+  const k = m.quit, im = E.IMPULSES[k];
+  const resist = state.missions.find((x) => x.impulse === k && x.status === 'active');
+  const fav = resist ? E.favoriteSwap(state, k) : null;
+  const ins = E.strategyInsight(state, k);
+  const closed = status === 'concluida' || status === 'recaida';
+  const txt = status === 'concluida' ? `Dia fechado: ${esc(im.sum)}.` : status === 'recaida' ? 'Dia fechado com honestidade. Amanhã é outro dia.' : 'À noite, feche o dia — sem vontade também conta.';
+  return `<section class="card ornate quit-card ${closed ? 'closed' : ''}">
+    <div class="row"><span class="seal ${status === 'concluida' ? 'done' : ''}">${ic(m.icon)}</span><div class="grow"><h3>${esc(m.name)}</h3><div class="small muted">${txt}</div></div></div>
+    <div class="btn-row mt">${resist ? `<button class="btn small" data-act="craving" data-id="${resist.id}">${ic('flame', 'sm')} Bateu vontade agora</button>` : ''}${closed ? '' : `<button class="btn small ghost" data-act="close-day" data-id="${m.id}">Fechar meu dia</button>`}</div>
+    ${fav ? `<button class="chip fav mt" data-act="swap-pick" data-id="${resist.id}" data-swap="${fav.id}">★ ${esc(fav.name)}</button>` : ''}
+    <p class="tiny muted mt-s">${ins.lines.map(esc).join(' ')}</p>
+    ${status === 'concluida' ? `<button class="link tiny" data-act="undo-mission" data-id="${m.id}">Desfazer fechamento</button>` : ''}</section>`;
+}
+
+function closeDaySheet(id) {
+  const m = E.findMission(state, id);
+  const k = m.quit, im = E.IMPULSES[k];
+  openSheet(`<h1>Fechar meu dia</h1><p class="muted small">Como foi hoje com ${esc(im.label.toLowerCase())}?</p>
+    <div class="opt-list mt">
+      <button class="opt" data-act="close-pick" data-id="${id}" data-o="sem-vontade"><b>Não tive vontade</b><span class="small gold grow right">+${m.xp} XP</span></button>
+      <button class="opt" data-act="close-pick" data-id="${id}" data-o="venci"><b>Tive vontade e passei</b><span class="small gold grow right">+${m.xp} XP</span></button>
+      <button class="opt" data-act="close-pick" data-id="${id}" data-o="cedi"><b>${esc(E.LAPSE_NAME[k])}</b><span class="small muted grow right">registro honesto · 0 XP</span></button>
+    </div>
+    <p class="tiny muted mt">Registrar que cedeu não custa XP e não apaga nada do que você já conquistou. Um deslize é temporário: perceba o que o provocou e recomece.</p>`);
+}
+
+function obstaclesHTML(p, act) {
+  return E.relevantTrails(p).map((t) => `<div class="ob-group" data-t="${t}"><div class="lbl">${ic(E.TRAILS[t].icon, 'sm')} ${E.TRAILS[t].label}</div><div class="chips">${E.OBSTACLES[t].map((o) => `<button class="chip ${(p.obstacles?.[t] || []).includes(o.k) ? 'on' : ''}" data-act="${act}" data-t="${t}" data-k="${o.k}">${esc(o.label)}</button>`).join('')}</div></div>`).join('');
+}
+function obstaclesSheet() {
+  const p = E.normProfile(state.profile);
+  openSheet(`<h1>O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O app troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” coloca o hábito em manutenção.</p>
+    ${obstaclesHTML(p, 'ob-chip')}
+    <button class="btn block mt" data-act="ob-save">${ic('check')} Ajustar minhas missões</button>`);
+}
+
+function askSheet(m, a) {
+  openSheet(`<h1>${esc(m.name)}</h1><p class="muted small">${esc(a.label)} — opcional; fica no seu Grimório.</p>
+    <input class="input mt" id="ask-note" maxlength="120" placeholder="${a.kind === 'rpe' ? 'Ex.: agachamento 4×8' : 'Escreva em poucas palavras'}">
+    ${a.kind === 'rpe' ? `<div class="field"><span>Esforço de 0 a 10</span>${chipsHTML('ask-rpe', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], null, (v) => v)}<p class="tiny muted mt-s">5–6: moderado (dá para conversar com algum esforço). 7–8: vigoroso.</p></div>` : ''}
+    ${a.favorite ? `<button class="chip ${m.favorite ? '' : 'on'} mt" id="ask-fav">★ Guardar como minha favorita</button>` : ''}
+    <button class="btn block mt" data-act="ask-done" data-id="${m.id}">${ic('check')} Concluir · +${m.xp} XP</button>`, (sh) => {
+    if ($('#ask-rpe', sh)) pickOne($('#ask-rpe', sh));
+    $('#ask-fav', sh)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
+  });
+}
+
 function challengeCard(d, withEdit = false) {
   const ws = weekStart(d);
   const c = state.challenges?.[ws];
   if (!c) return '';
   const p = E.challengeProgress(state, c, ws);
   const lbl = (x) => (x.mid ? esc(shortName(E.findMission(state, x.mid) || { name: '?' })) : x.label);
-  return `<div class="section-title"><h2>Quest da semana</h2></div><section class="card ornate">
+  return `<div class="section-title"><h2>Capítulo da semana</h2></div><section class="card ornate">
     <div class="row">${ic(E.CHALLENGE_TYPES[c.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[c.type].name} ${p.done ? '<span class="st concluida">Cumprido</span>' : ''}</h3>
     <p class="small">${esc(E.challengeText(state, c))}</p></div></div>
     <div class="bar mt"><i style="width:${(p.value / p.goal) * 100}%"></i></div>
@@ -430,8 +530,7 @@ async function progress() {
   if (!t.tier && !m.fresh.length) return;
   commit(m.state);
   if (t.tier) {
-    const ch = t.changes.slice(0, 3).join(' · ');
-    await A.levelUp(`Nova patente: ${t.tier.name}`, { level: '★', text: `A quest diária ficou mais exigente e vale +${t.tier.dayXP} XP; falhas pesam mais.${ch ? ` ${ch}${t.changes.length > 3 ? '…' : ''}` : ''}` });
+    await A.levelUp(`Nova patente: ${t.tier.name}`, { level: '★', text: `Quest diária zerada passa a valer +${t.tier.dayXP} XP e faltar pesa um pouco mais. Suas missões não mudam sozinhas: a evolução delas é você quem aceita.` });
   }
   if (m.fresh.length && state.profile?.onboarded) {
     await A.levelUp(m.fresh.length > 1 ? 'Novos marcos' : 'Novo marco', { level: '★', text: `${m.fresh.map((x) => `${x.kind === 'frame' ? 'Moldura' : 'Emblema'} ${x.name}`).join(' · ')} — escolha em Ficha › Aparência.` });
@@ -462,8 +561,8 @@ function sealOf(el) {
   return el?.closest?.('.qbtn')?.querySelector('.seal') || el?.closest?.('.seal, .cbox, .plus, .chip, .btn') || el;
 }
 
-function doLog(opts, el) {
-  const r = E.logAction(state, { ...opts, day: opts.day || today(), now: Date.now() });
+function doLog(opts, el, pre) {
+  const r = pre || E.logAction(state, { ...opts, day: opts.day || today(), now: Date.now() });
   if (!r.ok) {
     A.shake(sealOf(el));
     toastText({ rapid: 'Toque repetido ignorado — já registrado.', id: 'Isso já foi registrado.', inactive: 'Missão pausada ou arquivada: retome para registrar.', relapse: 'Hoje teve recaída registrada — esse dia não conta. Amanhã é outro dia.' }[r.dup] || 'Não foi possível registrar.');
@@ -510,16 +609,17 @@ async function gainToast(r, opts = {}) {
   if (!opts.undo) {
     acts.push(`<button class="chip" data-act="toast-undo" data-id="${esc(log.id)}">${ic('undo', 'sm')} Desfazer</button>`);
     if (log.rule?.group === 'impulso') acts.push(`<button class="chip" data-act="context" data-id="${esc(log.id)}">${ic('feather', 'sm')} Contexto</button>`);
+    if (log.swap && log.impulse) acts.push(...[['helped', 'Ajudou'], ['not', 'Não ajudou'], ['fav', '★ Favorita']].map(([v, l]) => `<button class="chip" data-act="rate-swap" data-imp="${log.impulse}" data-swap="${esc(log.swap)}" data-v="${v}">${l}</button>`));
   }
   const li = E.levelInfo(main.before);
   const name = isHiddenLog(log) ? 'Escolha de disciplina' : log.name;
-  const head = opts.undo ? `Desfeito${delta ? ` · ${delta > 0 ? '+' : ''}${delta} XP` : ''}` : delta > 0 ? `<span id="toast-xp">+0</span> XP` : delta < 0 ? `<span class="neg">${delta} XP</span>` : 'Registrado · sem XP extra hoje';
+  const head = opts.undo ? `Desfeito${delta ? ` · ${delta > 0 ? '+' : ''}${delta} XP` : ''}` : log.type === 'relapse' ? 'Registrado com honestidade · 0 XP' : delta > 0 ? `<span id="toast-xp">+0</span> XP` : delta < 0 ? `<span class="neg">${delta} XP</span>` : 'Registrado · sem XP extra hoje';
   const t = showToast(`<div class="head"><span class="seal sm">${gl(main.attr)}</span>
       <div class="grow"><div class="gain">${opts.title ? esc(opts.title) + ' · ' : ''}${head}</div>
       <div class="small muted ellipsis">${esc(name)}</div></div>
       <span class="lv" id="toast-lv">Nv ${li.level} · ${li.into}/100</span></div>
     ${split ? `<div class="split">${esc(split)}</div>` : ''}
-    <div class="bar"><i id="toast-bar" style="width:${li.pct * 100}%"></i></div>
+    <button class="bar toast-bar" data-act="attr" data-a="${esc(main.attr)}" aria-label="O que fez ${esc(E.attrName(main.attr, state))} subir"><i id="toast-bar" style="width:${li.pct * 100}%"></i></button>
     ${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}`, 7500);
   if (delta > 0 && !opts.undo) A.countUp($('#toast-xp', t), 0, delta, 650, (v) => `+${v}`);
   const celebrate = async (attr, level) => {
@@ -534,9 +634,9 @@ async function gainToast(r, opts = {}) {
   const lb = E.levelInfo(r.gains.total.before).level, la = E.levelInfo(r.gains.total.after).level;
   if (la > lb && seq === toastSeq) await A.levelUp(`Você alcançou o nível ${la}`, { level: la, text: E.titleFor(la) });
   if (r.reward?.granted && seq === toastSeq) {
-    setTimeout(() => showToast(`<div class="head">${ic('star', 'lg')}<div class="grow"><div class="gain">Quest da semana cumprida!</div><div class="small muted">+${r.reward.granted.xp} XP · ${esc(splitText(r.reward.granted.xp, r.reward.granted.w))}</div></div></div>`, 5000), 400);
+    setTimeout(() => showToast(`<div class="head">${ic('star', 'lg')}<div class="grow"><div class="gain">Capítulo da semana concluído!</div><div class="small muted">+${r.reward.granted.xp} XP · ${esc(splitText(r.reward.granted.xp, r.reward.granted.w))}</div></div></div>`, 5000), 400);
   }
-  if (r.reward?.revoked && seq === toastSeq) setTimeout(() => toastText('A recompensa da quest da semana saiu porque a meta deixou de estar cumprida.'), 400);
+  if (r.reward?.revoked && seq === toastSeq) setTimeout(() => toastText('A recompensa do capítulo saiu porque a meta deixou de estar cumprida.'), 400);
   if (r.dayDone?.granted && seq === toastSeq) await A.levelUp('Quest diária zerada!', { level: '✓', text: `+${r.dayDone.granted.xp} XP · ${splitText(r.dayDone.granted.xp, r.dayDone.granted.w)}${state.quest?.status === 'active' ? ` · Quest: ${E.questProgress(state, state.quest, today())}/${state.quest.days} dias` : ''}` });
   if (r.dayDone?.revoked && seq === toastSeq) setTimeout(() => toastText('Quest diária incompleta de novo: o bônus saiu.'), 300);
   if (r.quest?.done) await A.levelUp(`Quest de ${r.quest.done.days} dias concluída!`, { level: r.quest.done.days, text: `Selo de ${r.quest.done.days} dias conquistado · +${r.quest.log.xp} XP` });
@@ -554,7 +654,7 @@ function undo(id) {
 function isHiddenLog(l) {
   if (!state.settings.hideSensitive || ui.revealSensitive) return false;
   const m = E.findMission(state, l.missionId);
-  const k = l.sensitive || l.impulse || m?.impulse || m?.quit;
+  const k = l.sensitive || l.impulse || m?.impulse || m?.quit || E.TRAILS[m?.trail]?.impulse;
   return !!E.IMPULSES[k]?.sensitive;
 }
 
@@ -631,10 +731,8 @@ const pickedAll = (c) => $$('.chip.on', c).map((b) => b.dataset.pick);
 
 const chipsHTML = (id, values, sel, label, cls = '') => `<div class="chips" id="${id}">${values.map((v) => `<button class="chip ${cls} ${(Array.isArray(sel) ? sel.includes(v) : sel === v) ? 'on' : ''}" data-pick="${v}">${label(v)}</button>`).join('')}</div>`;
 
-function intensityHTML(sel = 'moderada', min = null) {
-  const ks = Object.keys(E.INTENSITY), lo = min ? ks.indexOf(min) : 0;
-  if (ks.indexOf(sel) < lo) sel = min;
-  return `<div class="opt-list" id="w-int">${Object.entries(E.INTENSITY).map(([k, v], i) => `<button class="opt ${k === sel ? 'on' : ''}" data-pick="${k}" ${i < lo ? 'disabled' : ''}><b>${v.label}</b><span class="small muted grow right">${i < lo ? 'abaixo da sua patente' : v.hint}</span></button>`).join('')}</div>`;
+function intensityHTML(sel = 'moderada') {
+  return `<div class="opt-list" id="w-int">${Object.entries(E.INTENSITY).map(([k, v]) => `<button class="opt ${k === sel ? 'on' : ''}" data-pick="${k}"><b>${v.label}</b><span class="small muted grow right">${v.hint}</span></button>`).join('')}</div>`;
 }
 
 // Concluir treino: treino do dia, duração e intensidade definem o XP.
@@ -646,11 +744,12 @@ function workoutSheet(id) {
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>${wk?.name ? `<div class="gold">${esc(wk.name)}</div>` : ''}</div></div>
     ${items.length ? `<div class="checklist mt">${items.map((t) => `<button class="check-row">${ic('check', 'sm')}<span>${esc(t)}</span></button>`).join('')}</div>` : ''}
     <div class="field"><span>Duração</span>${chipsHTML('w-min', [...new Set([...DURATIONS, mins])].sort((a, b) => a - b), mins, (v) => `${v} min`)}</div>
-    <div class="field"><span>Intensidade${m.minIntensity ? ` · mínimo ${E.INTENSITY[m.minIntensity].label.toLowerCase()} (patente ${E.tierOf(state).name})` : ''}</span>${intensityHTML('moderada', m.minIntensity)}</div>
+    <div class="field"><span>Intensidade</span>${intensityHTML('moderada')}</div>
+    ${m.minutes ? `<p class="tiny muted">O XP conta até o tempo planejado (${m.minutes} min): treinar além do plano não rende mais.</p>` : ''}
     <p class="preview" id="w-prev"></p>
     <button class="btn block mt" data-act="workout-done" data-id="${m.id}">${ic('check')} Concluir treino</button>`, (sh) => {
     const upd = () => {
-      const xp = E.activityXP(m.activity, Number(picked($('#w-min', sh))), picked($('#w-int', sh)));
+      const xp = E.activityXP(m.activity, Math.min(Number(picked($('#w-min', sh))), m.minutes || 999), picked($('#w-int', sh)));
       $('#w-prev', sh).innerHTML = `Vale <b>${xp} XP</b> · ${esc(splitText(xp, E.weightsOf(m)))}`;
     };
     pickOne($('#w-min', sh), upd); pickOne($('#w-int', sh), upd); upd();
@@ -698,10 +797,14 @@ function impulsesSheet() {
 function cravingSheet(id) {
   const m = E.findMission(state, id);
   const im = E.IMPULSES[m.impulse];
+  const fav = E.favoriteSwap(state, m.impulse);
+  const order = fav ? [fav, ...im.swaps.filter((x) => x.id !== fav.id)] : im.swaps;
+  const ins = E.strategyInsight(state, m.impulse);
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(im.title)}</h1></div></div>
     <p class="crave-tip mt">${esc(im.tip)}</p>
-    <div class="opt-list mt">${im.swaps.map((sw) => `<button class="opt swap" data-act="swap-pick" data-id="${m.id}" data-swap="${sw.id}">
-      <span class="ico">${ic(sw.icon)}</span><span class="grow"><b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
+    ${ins.kind === 'pattern' ? `<p class="small gold mt-s">${ins.lines.map(esc).join(' ')}</p>` : ''}
+    <div class="opt-list mt">${order.map((sw) => `<button class="opt swap ${fav?.id === sw.id ? 'fav' : ''}" data-act="swap-pick" data-id="${m.id}" data-swap="${sw.id}">
+      <span class="ico">${ic(sw.icon)}</span><span class="grow">${fav?.id === sw.id ? '<span class="tiny gold">★ Sua favorita</span><br>' : ''}<b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
       <span class="swap-meta">${sw.minutes ? `<span class="tag">${sw.minutes} min</span>` : ''}${swapChips(sw)}</span></button>`).join('')}</div>
     <button class="btn block ghost mt" data-act="quick" data-id="${m.id}" data-close="1">${ic('check')} Já passou, não cedi</button>
     <button class="btn block quiet mt" data-act="gave-in" data-id="${m.id}">Cedi desta vez</button>`);
@@ -784,18 +887,30 @@ function missionMenu(id) {
   }
   if (m.status === 'active' && m.impulse) acts += `<button class="btn block" data-act="craving" data-id="${m.id}">${ic(m.icon)} ${esc(E.IMPULSES[m.impulse].want)}</button>`;
   else if (m.status === 'active' && m.kind === 'habit' && !m.focusTimer && !m.triggers?.length) acts += `<button class="btn block" data-act="quick" data-id="${m.id}" data-close="1">${ic('plus')} Registrar agora</button>`;
+  if (m.status === 'active' && m.maintenance) acts += `<p class="small muted mt">Em manutenção: já é seu. Fica fora das prioridades do dia e não cobra falta.</p><button class="btn block quiet mt" data-act="ms" data-d="resume" data-id="${m.id}">Voltar ao dia a dia</button>`;
   const mk2 = modKey(m);
+  const w = E.whyOf(m);
+  const whyBox = `<div class="why-box mt"><div class="kicker">Por que esta missão?</div>
+    ${m.because ? `<p class="small"><b>${esc(m.because)}</b></p>` : ''}
+    <p class="small">${esc(w?.why || why || 'Missão criada por você.')}</p>
+    ${w?.source ? `<a class="tiny src" href="${esc(w.source.url)}" target="_blank" rel="noopener">Fonte: ${esc(w.source.label)} ↗</a>` : ''}
+    <p class="tiny muted mt-s">XP, patentes, etapas e emblemas são regras de jogo do Crônica, não recomendações de saúde.</p></div>`;
+  const mx = m.kind === 'scheduled' && !m.impulse && !m.quit ? E.mastery(state, m, d) : null;
+  const domBox = mx ? `<div class="dom mt"><div class="kicker">Domínio do hábito</div>${stageTrack(mx.stage)}<p class="tiny muted mt-s">${esc(E.STAGES[mx.stage].hint)} · ${mx.done} de ${mx.planned} nas últimas semanas</p></div>` : '';
+  const alts = m.status === 'active' && m.id.startsWith('tpl-') ? E.swapCards(state, m) : [];
+  const cardActs = m.status === 'active' && E.trailOf(m) && m.id.startsWith('tpl-') && !m.impulse && !m.quit && !mk2
+    ? `<div class="btn-row mt">${alts.length ? `<button class="btn small ghost" data-act="card-swap" data-id="${m.id}">Trocar por outra</button>` : ''}<button class="btn small quiet" data-act="card-decline" data-id="${m.id}">Não cabe na minha realidade</button></div>` : '';
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
     ${wk ? `<div class="workout mt"><b class="gold">${esc(wk.name || 'Treino de hoje')}</b>${wk.items ? `<p class="small">${esc(wk.items).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
     <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (intensidade moderada)` : `${m.xp} XP`}, divididos assim:</p>
     ${m.kind === 'scheduled' && !m.impulse ? `<p class="small neg mt-s">Se faltar: −${E.missPenalty(m)} XP${m.goal ? ` (começou e não bateu a meta: −${E.missPenalty(m, true)})` : ''}.</p>` : ''}
-    ${m.impulse ? `<p class="small neg mt-s">Ceder: −${E.RELAPSE_XP[m.impulse]} XP.</p>` : ''}
+    ${m.impulse ? '<p class="small muted mt-s">Registrar que cedeu não custa XP: é informação para você, não punição.</p>' : ''}
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
-    ${why ? `<p class="small muted mt-s">${esc(why)}</p>` : ''}
+    ${whyBox}${domBox}
     <div class="row wrap small mt">${diff.target ? `<span class="tag">Meta ${diff.target}</span>` : ''}<span class="tag">Dificuldade: ${diff.label}</span>${m.kind === 'scheduled' || m.triggers ? `<span class="tag">${ic('flame', 'sm')} ${E.streak(state, m, d)}</span>` : ''}</div>
-    <div class="mt">${acts}</div>
+    <div class="mt">${acts}</div>${cardActs}
     <button class="btn block quiet mt" data-act="${mk2 ? 'modality' : 'edit-mission'}" data-id="${m.id}" ${mk2 ? `data-k="${mk2}"` : ''}>${ic('scroll')} ${mk2 ? 'Frequência, dias e treinos' : 'Editar, pausar ou arquivar'}</button>`);
 }
 
@@ -932,7 +1047,7 @@ function viewMissoes() {
     if (state.challenges?.[weekStart(today())]) html += challengeCard(today(), true);
     else {
       const sug = E.suggestChallenge(state, today());
-      if (sug) html += `<div class="section-title"><h2>Quest da semana</h2></div><section class="card ornate"><div class="row">${ic(E.CHALLENGE_TYPES[sug.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[sug.type].name}</h3><p class="small">${esc(E.challengeText(state, sug))}</p><p class="small gold">+${E.CHALLENGE_XP} XP divididos pelos atributos das duas ações</p></div></div>
+      if (sug) html += `<div class="section-title"><h2>Capítulo da semana</h2></div><section class="card ornate"><div class="row">${ic(E.CHALLENGE_TYPES[sug.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[sug.type].name}</h3><p class="small">${esc(E.challengeText(state, sug))}</p><p class="small gold">+${E.CHALLENGE_XP} XP divididos pelos atributos das duas ações</p></div></div>
         <div class="btn-row mt"><button class="btn small" data-act="ch-accept" data-c='${esc(JSON.stringify(sug))}'>Aceitar</button><button class="btn small ghost" data-act="ch-edit">Escolher outro</button></div></section>`;
     }
   }
@@ -1032,7 +1147,14 @@ function catalogSheet() {
   const p = E.normProfile(state.profile);
   const cat = E.catalog(p);
   const have = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.template));
-  let html = '<h1>Sugestões</h1><p class="muted small">Cada uma tem ação concreta, critério simples e um motivo. O XP vem do tipo de atividade.</p>';
+  let html = '<h1>Sugestões</h1><p class="muted small">Cartas de missão por trilha: cada uma é uma ação diferente, com critério simples e um porquê. O XP vem do tipo de atividade.</p>';
+  for (const [t, cs] of Object.entries(E.trailCatalog(state))) {
+    const list = cs.filter((x) => !x.declined);
+    if (!list.length) continue;
+    html += `<div class="section-title"><h2>${E.TRAILS[t].label}</h2></div>`;
+    html += list.map(({ card: c }) => `<div class="mission"><span class="ico">${ic(E.ACTIVITIES[c.activity]?.icon || E.TRAILS[t].icon)}</span><div class="body"><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.criterion)}</div></div>
+      <button class="seal" data-act="cat-card" data-c="${c.id}" aria-label="Adicionar ${esc(c.name)}">${ic('plus')}</button></div>`).join('');
+  }
   for (const a of E.AREA_KEYS) {
     if (a === 'treino') continue;
     const items = cat[a].map((f) => f()).filter((x) => !have.has(x.template));
@@ -1078,16 +1200,16 @@ function challengeSheet() {
   const ws = weekStart(today());
   const cur = state.challenges?.[ws] || E.suggestChallenge(state, today()) || {};
   const ms = state.missions.filter((m) => m.status === 'active' && m.kind !== 'once' && !m.impulse);
-  if (ms.length < 2) { toastText('São necessárias ao menos duas missões ativas para uma quest da semana.'); return; }
+  if (ms.length < 2) { toastText('São necessárias ao menos duas missões ativas para um capítulo da semana.'); return; }
   const opt = (sel) => ms.map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
-  openSheet(`<h1>Quest da semana</h1><p class="muted small">Combine duas ações suas. Conta o que você já registra — sem registro duplo.</p>
+  openSheet(`<h1>Capítulo da semana</h1><p class="muted small">Combine duas ações suas. Conta o que você já registra — sem registro duplo.</p>
     <div class="field"><span>Tipo</span><div class="opt-list" id="ch-type">${Object.entries(E.CHALLENGE_TYPES).map(([k, t]) => `<button class="opt ${cur.type === k ? 'on' : ''}" data-pick="${k}">${ic(t.icon)}<span><b>${t.name}</b><br><span class="small muted">${t.hint}</span></span></button>`).join('')}</div></div>
     <label class="field"><span>Ação A</span><select class="input" id="ch-a">${opt(cur.a || ms[0].id)}</select></label>
     <label class="field"><span>Ação B</span><select class="input" id="ch-b">${opt(cur.b || ms[1].id)}</select></label>
     <div class="field"><span>Meta</span>${chipsHTML('ch-n', [1, 2, 3, 4, 5], cur.n || 3, (n) => `${n}×`)}</div>
     <p class="preview">Recompensa: +${E.CHALLENGE_XP} XP, divididos pelos atributos das duas ações.</p>
-    <button class="btn block mt" data-act="ch-save">${ic('check')} Firmar quest da semana</button>
-    ${state.challenges?.[ws] ? '<button class="btn block quiet mt" data-act="ch-remove">Remover quest da semana</button>' : ''}`, (sh) => { pickOne($('#ch-type', sh)); pickOne($('#ch-n', sh)); });
+    <button class="btn block mt" data-act="ch-save">${ic('check')} Abrir capítulo</button>
+    ${state.challenges?.[ws] ? '<button class="btn block quiet mt" data-act="ch-remove">Remover capítulo</button>' : ''}`, (sh) => { pickOne($('#ch-type', sh)); pickOne($('#ch-n', sh)); });
 }
 
 // ------------------------------------------------------------------ Ficha
@@ -1131,19 +1253,49 @@ function looksSheet() {
     <div class="field"><span>Emblema</span><div class="look-grid">${E.EMBLEMS.map((x) => item('emblem', x, x.id === em, `<span class="mini-emb">${ic(x.icon, 'lg')}</span>`)).join('')}</div></div>`);
 }
 
+// Domínio do hábito: o que você aprendeu a fazer na vida real.
+function dominioHTML() {
+  const ms = state.missions.filter((m) => m.status === 'active' && m.kind === 'scheduled' && !m.impulse && !m.quit)
+    .map((m) => ({ m, x: E.mastery(state, m, today()) })).sort((a, b) => b.x.stage - a.x.stage || (b.m.score || 0) - (a.m.score || 0));
+  if (!ms.length) return '';
+  return `<div class="section-title"><h2>Domínio dos hábitos</h2></div><p class="tiny muted sec-hint">Descobrir → Repetir → Adaptar → Manter. Você aceita cada passo.</p>
+    <section class="card list">${ms.map(({ m, x }) => `<button class="dom-row" data-act="mission-menu" data-id="${m.id}"><span class="ico">${ic(m.icon)}</span><span class="grow left"><span class="name">${esc(m.name)}</span><span class="stage-mini">${E.STAGES.map((_, i) => `<i class="${i <= x.stage ? 'on' : ''}"></i>`).join('')}<b>${E.STAGES[x.stage].name}</b>${x.ready ? '<em>pronto para evoluir</em>' : ''}</span></span>${ic('right', 'sm')}</button>`).join('')}</section>`;
+}
+
+function grimoireHTML() {
+  const g = E.grimoire(state);
+  return `<div class="section-title"><h2>Grimório</h2></div>
+    <section class="card list grimoire">${g.length ? g.slice(0, ui.grimAll ? 99 : 6).map((e) => `<button class="grim-row" data-act="grim" data-id="${esc(e.id)}"><span class="ico">${ic(e.icon || 'book')}</span>
+      <span class="grow left"><span class="name">${esc(e.sensitive && state.settings.hideSensitive && !ui.revealSensitive ? 'Estratégia de disciplina' : e.title)}</span><span class="tiny muted">${e.day ? fmtDayShort(e.day) + ' · ' : ''}${plural(e.logs.length, 'ação', 'ações')}</span></span>${ic('right', 'sm')}</button>`).join('')
+      : '<p class="muted small">Selos, etapas de domínio e estratégias favoritas viram páginas aqui — com as ações que as originaram e o que você aprendeu.</p>'}
+    ${g.length > 6 && !ui.grimAll ? `<button class="link small" data-act="grim-all">Ver as ${g.length} páginas</button>` : ''}</section>`;
+}
+
+function grimSheet(id) {
+  const e = E.grimoire(state).find((x) => x.id === id);
+  if (!e) return;
+  const byId = new Map(state.logs.map((l) => [l.id, l]));
+  const logs = e.logs.map((x) => byId.get(x)).filter(Boolean).slice(-12).reverse();
+  openSheet(`<div class="row"><span class="seal">${ic(e.icon || 'book')}</span><div class="grow"><div class="kicker">Grimório${e.day ? ` · ${fmtDayShort(e.day)}` : ''}</div><h1>${esc(e.title)}</h1></div></div>
+    <div class="section-title"><h2>O que você aprendeu</h2></div>${e.learned.map((t) => `<p class="small">${esc(t)}</p>`).join('')}
+    <label class="field"><span>Sua anotação</span><textarea class="input" id="grim-note" maxlength="280" rows="2" placeholder="O que vale lembrar daqui a algumas semanas?">${esc(state.notes?.[e.id] || '')}</textarea></label>
+    <button class="btn small ghost" data-act="grim-save" data-id="${esc(e.id)}">${ic('feather', 'sm')} Guardar anotação</button>
+    ${logs.length ? `<div class="section-title"><h2>Ações que a originaram</h2></div>${logs.map((l) => `<div class="log"><span class="t">${fmtDayShort(l.day)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.meta?.note ? `<span class="small muted"> · ${esc(l.meta.note)}</span>` : ''}</span><span class="xp">${l.xp > 0 ? '+' + l.xp : l.xp || ''}</span></div>`).join('')}` : ''}`);
+}
+
 // Patente, quest, selos e marcos.
 function fichaProgress(level) {
   const ti = state.tier || 0, T = E.tierOf(state), N = E.TIERS[ti + 1];
   let h = `<div class="section-title"><h2>Patente</h2></div><section class="card ornate">
     <div class="tier-track">${E.TIERS.map((x, i) => `<span class="${i <= ti ? 'on' : ''} ${i === ti ? 'cur' : ''}"><b>${x.name}</b><i>Nv ${x.min}</i></span>`).join('')}</div>
-    <p class="small mt">Quest diária zerada vale <b class="gold">+${T.dayXP} XP</b>. Missão não feita custa <b class="neg">${Math.round(T.miss * 100)}%</b> do XP dela.${T.minInt ? ` Treinos: intensidade mínima ${E.INTENSITY[T.minInt].label.toLowerCase()}.` : ''}</p>
-    ${N ? `<p class="small muted mt-s">Nível ${N.min}: patente ${N.name} — missões do plano ficam mais longas e exigentes, e o bônus sobe para +${N.dayXP} XP.${level < N.min ? ` Faltam ${N.min - level} níveis.` : ''}</p>` : '<p class="small gold mt-s">Patente máxima.</p>'}</section>`;
+    <p class="small mt">Quest diária zerada vale <b class="gold">+${T.dayXP} XP</b>. Missão não feita custa <b class="neg">${Math.round(T.miss * 100)}%</b> do XP dela.</p>
+    ${N ? `<p class="small muted mt-s">Nível ${N.min}: patente ${N.name} — bônus de +${N.dayXP} XP e novos visuais.${level < N.min ? ` Faltam ${N.min - level} níveis.` : ''} As missões só evoluem quando você aceita.</p>` : '<p class="small gold mt-s">Patente máxima.</p>'}</section>`;
   const q = state.quest;
   const seals = [...(state.seals || [])].sort((a, b) => b.days - a.days || (a.day < b.day ? 1 : -1));
   h += `<div class="section-title"><h2>Quests e selos</h2></div><section class="card">`;
   if (q?.status === 'active') { const n = E.questProgress(state, q, today()); h += `<button class="stat-line link-row" data-act="quest-menu"><span>${ic('flame', 'sm')} Quest de ${q.days} dias</span><b class="gold">${n}/${q.days}</b></button>`; }
   else h += `<button class="btn small block" data-act="quest-new">${ic('flame')} Firmar quest</button>`;
-  h += `<div class="seals mt">${E.QUEST_LENGTHS.map((n) => { const c = seals.filter((x) => x.days === n).length; return `<span class="seal-badge ${c ? 'on' : ''}"><b>${n}</b><i>dias</i>${c > 1 ? `<em>×${c}</em>` : ''}</span>`; }).join('')}</div>
+  h += `<div class="seals mt">${E.QUEST_LENGTHS.map((n) => { const c = seals.filter((x) => x.days === n).length; const last = seals.find((x) => x.days === n); return last ? `<button class="seal-badge on" data-act="grim" data-id="${esc(last.id)}" aria-label="Selo de ${n} dias no Grimório"><b>${n}</b><i>dias</i>${c > 1 ? `<em>×${c}</em>` : ''}</button>` : `<span class="seal-badge"><b>${n}</b><i>dias</i></span>`; }).join('')}</div>
     <p class="tiny muted mt-s">${seals.length ? `${plural(seals.length, 'selo conquistado', 'selos conquistados')}.` : 'Complete uma quest para ganhar o primeiro selo.'}</p></section>`;
   const ms = E.milestones(state);
   h += `<div class="section-title"><h2>Marcos · ${ms.filter((x) => x.done).length}/${ms.length}</h2></div><button class="card marcos" data-act="looks" aria-label="Marcos e aparência">${ms.map((x) => `<span class="marco ${x.done ? 'on' : ''}">
@@ -1168,12 +1320,12 @@ function viewFicha() {
   const ins = E.insights(state, today());
   let html = `<section class="card ornate hero">
     <button class="medal fr-${frameOf()}" data-act="looks" aria-label="Mudar aparência">${medalSVG(li.pct, frameOf())}<div class="num">${li.level}</div>${emblemOf().id !== 'cronica' ? `<span class="emb">${ic(emblemOf().icon, 'sm')}</span>` : ''}</button>
-    <div class="name">${esc(p.name || 'Aventureiro')}</div><div class="rank">${E.titleFor(li.level)} · patente ${E.tierOf(state).name}</div>
+    <div class="tiny muted">Nível geral · sua jornada inteira</div><div class="name">${esc(p.name || 'Aventureiro')}</div><div class="rank">${E.titleFor(li.level)} · patente ${E.tierOf(state).name}</div>
     <div class="bar thick grow-in"><i style="width:${li.pct * 100}%"></i></div>
     <div class="row small mt-s"><span class="grow left">${t.total} XP no total</span><span class="gold">${li.into}/100 · faltam ${li.remaining}</span></div>
   </section>
-  <div class="section-title"><h2>Atributos</h2></div><div class="attrs">${E.CORE_ATTRS.map(card).join('')}</div>`;
-  html += fichaProgress(li.level);
+  <div class="section-title"><h2>Atributos</h2></div><p class="tiny muted sec-hint">100 XP por nível. Toque em um para ver as escolhas que o fizeram subir.</p><div class="attrs">${E.CORE_ATTRS.map(card).join('')}</div>`;
+  html += dominioHTML() + grimoireHTML() + fichaProgress(li.level);
   if (legacy.length) html += `<div class="section-title"><h2>Herdados da Trilha</h2></div><div class="attrs">${legacy.map(card).join('')}</div>`;
 
   const evo = Object.entries(ins.evo).filter(([, v]) => v.now || v.before).sort((a, b) => b[1].now - a[1].now);
@@ -1194,9 +1346,9 @@ function viewFicha() {
   else if (state.challenges?.[weekStart(today())]) {
     const c = state.challenges[weekStart(today())];
     const pr = E.challengeProgress(state, c, weekStart(today()));
-    html += `<p><b>${E.CHALLENGE_TYPES[c.type].name}</b> em andamento: ${pr.value}/${pr.goal}${pr.done ? ' — cumprido!' : ''}.</p><button class="btn small mt" data-act="tab" data-v="missoes">Ver quest da semana</button>`;
-  } else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar quest da semana</button>`;
-  else html += '<p class="muted">Adicione ao menos duas missões para receber uma quest da semana.</p>';
+    html += `<p><b>${E.CHALLENGE_TYPES[c.type].name}</b> em andamento: ${pr.value}/${pr.goal}${pr.done ? ' — cumprido!' : ''}.</p><button class="btn small mt" data-act="tab" data-v="missoes">Ver capítulo</button>`;
+  } else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar capítulo</button>`;
+  else html += '<p class="muted">Adicione ao menos duas missões para receber um capítulo da semana.</p>';
   html += `</section><p class="tiny muted center mt">Nível = XP acumulado (100 por nível). Dificuldade = histórico recente e esforço relatado. Cada atividade distribui seu XP pelos atributos que desenvolve.</p>`;
   return html;
 }
@@ -1295,7 +1447,8 @@ function settingsSheet() {
     <div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar detalhes"></button></div>
 
     <div class="section-title"><h2>Perfil e plano</h2></div>
-    <button class="btn block ghost" data-act="redo-onb">${ic('scroll')} Rever respostas e plano</button>
+    <button class="btn block ghost" data-act="obstacles">${ic('compass')} O que costuma atrapalhar</button>
+    <button class="btn block ghost mt" data-act="redo-onb">${ic('scroll')} Rever respostas e plano</button>
 
     <div class="section-title"><h2>Animações</h2></div>
     <div class="toggle"><span>Reduzir movimento<br><span class="tiny muted">O ajuste do iPhone é sempre respeitado.</span></span><button class="switch ${state.settings.motion === 'reduce' ? 'on' : ''}" data-act="motion" role="switch" aria-checked="${state.settings.motion === 'reduce'}" aria-label="Reduzir movimento"></button></div>
@@ -1374,7 +1527,7 @@ function pasteImportSheet() {
 
 // ------------------------------------------------------------------ conversa inicial
 
-const STEPS = ['intro', 'objetivo', 'prioridades', 'facil', 'dificil', 'treino', 'rotina', 'trabalho', 'vontades', 'ajustes', 'plano'];
+const STEPS = ['intro', 'objetivo', 'prioridades', 'facil', 'dificil', 'treino', 'rotina', 'trabalho', 'vontades', 'atrapalha', 'ajustes', 'plano'];
 
 function startOnboarding(profile) {
   const base = { name: '', priorities: [], easy: [], hard: [], workDays: [1, 2, 3, 4, 5], wake: '07:00', sleep: '23:00', workStart: '09:00', workEnd: '18:00', wakeOff: '', sleepOff: '', goal: null, training: { mods: {}, period: null }, track: {}, variants: {}, removed: [] };
@@ -1505,15 +1658,22 @@ function renderOnboarding() {
     case 'vontades': {
       const quitting = (p.goals || []).includes('parar');
       q = quitting ? 'Qual hábito você quer parar?' : 'Quer acompanhar alguma vontade?';
-      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; ceder custa XP (−10 cigarro/álcool, −6 nos outros).';
+      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; registrar que cedeu vale 0 XP — é informação honesta, não punição.';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
+      if (p.track.alcool) body += `<p class="small care mt">${esc(E.ALCOHOL_CARE)}</p>`;
       if (quitting) {
-        hint = 'Marque um ou mais. Cada um vira um item diário (“Um dia sem fumar”) e ganha um botão de vontade com trocas para os minutos difíceis. Recaída custa XP (−10 cigarro/álcool, −6 nos outros), e o dia não conta.';
+        hint = 'Marque um ou mais. Cada um vira um cartão diário (“Um dia sem fumar”) com o botão “Bateu vontade agora” e o “Fechar meu dia”. Registrar que cedeu vale 0 XP e não apaga nada.';
         canNext = E.TRACKABLE.some((k) => p.track[k]); canSkip = false;
       }
       break;
     }
+    case 'atrapalha':
+      q = 'O que costuma atrapalhar?';
+      hint = 'Até 2 por área. Quem almoça fora recebe uma missão diferente de quem esquece de comprar — e “já faço” coloca o hábito em manutenção.';
+      p.obstacles ||= {};
+      body = obstaclesHTML(p, 'onb-ob');
+      break;
     case 'ajustes': {
       q = 'Só alguns detalhes práticos';
       hint = 'Ajustes finos do plano. Dá para mudar tudo depois.';
@@ -1560,7 +1720,7 @@ function renderOnboarding() {
           <div class="kicker">Para subir de nível</div>
           <div class="lv-big"><b>~${proj.perDay} XP</b> por dia</div>
           <p class="small muted">zerando a quest diária, já com +${E.tierOf(state).dayXP} XP do bônus</p>
-          <p class="small neg mt-s">Faltou um item? Perde metade do XP dele. Recaída em uma vontade: −10 (cigarro/álcool) ou −6.</p>
+          <p class="small neg mt-s">Faltou um item? Perde metade do XP dele. Registrar que cedeu a uma vontade vale 0 XP — é informação honesta.</p>
           <div class="lv-rows">
             <div class="lv-row lv-all">${ic('star', 'sm')}<span class="grow">Nível geral ${proj.overall.level}</span><b>${proj.overall.days === 1 ? 'amanhã' : `em ~${proj.overall.days} dias`}</b></div>
             ${proj.attrs.map((a) => `<div class="lv-row">${gl(a.attr, 'sm')}<span class="grow">${esc(E.attrName(a.attr, state))} ${a.level}</span><b>${a.days === 1 ? 'amanhã' : `em ~${a.days} dias`}</b></div>`).join('')}
@@ -1684,6 +1844,8 @@ function completeAction(t, id) {
   if (!m) return;
   if (isExercise(m)) { workoutSheet(id); return; }
   if (m.focusTimer) { focusSheet(id); return; }
+  const card = E.cardOf(m);
+  if (card?.ask && !m.goal) { askSheet(m, card.ask); return; }
   if (!guard('c' + id)) return;
   if (t.dataset.close) closeSheet();
   doLog({ missionId: id, complete: !!m.goal }, t.dataset.close ? $(`.cbox[data-id="${id}"]`) || t : t);
@@ -1700,6 +1862,106 @@ const handlers = {
   'hide-install': () => commit({ ...state, settings: { ...state.settings, hideInstall: true } }),
 
   complete: completeAction,
+  'more-toggle': () => { ui.moreOpen = !ui.moreOpen; try { localStorage.setItem('cronica-mais', ui.moreOpen ? '1' : '0'); } catch {} render(); },
+  obstacles: () => obstaclesSheet(),
+  'ob-skip': () => commit({ ...state, profile: { ...state.profile, obstaclesAsked: true } }),
+  'ob-chip': (t) => {
+    const g = t.closest('.ob-group');
+    if (!t.classList.contains('on') && $$('.chip.on', g).length >= 2) { A.shake(t); toastText('Até 2 por área. Toque em um para tirar.'); return; }
+    t.classList.toggle('on');
+  },
+  'ob-save': () => {
+    const sh = openSheetEl();
+    const obstacles = {};
+    for (const c of $$('.chip.on', sh)) (obstacles[c.dataset.t] ||= []).push(c.dataset.k);
+    const p = { ...state.profile, obstacles, obstaclesAsked: true };
+    const before = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.id));
+    const next = E.applyPlan(state, E.generatePlan(p, today()), p);
+    const added = next.missions.filter((m) => m.status === 'active' && !before.has(m.id));
+    const kept = next.missions.filter((m) => m.maintenance && m.status === 'active' && !E.findMission(state, m.id)?.maintenance);
+    closeSheet(); commit(next);
+    toastText(added.length || kept.length ? [added.length && `Novas: ${added.map((m) => m.name).join(', ')}`, kept.length && `Em manutenção: ${kept.map((m) => m.name).join(', ')}`].filter(Boolean).join('. ') + '.' : 'Suas missões já respondem a isso.');
+  },
+  'ask-done': (t, id) => {
+    const sh = openSheetEl();
+    const note = $('#ask-note', sh)?.value.trim();
+    const rpe = $('#ask-rpe', sh) ? Number(picked($('#ask-rpe', sh))) : NaN;
+    const fav = $('#ask-fav', sh)?.classList.contains('on');
+    if (!guard('c' + id)) return;
+    closeSheet();
+    if (fav && note) commit(E.applyMastery(state, id, 'favorite', today(), { favorite: note }), { noRender: true });
+    const meta = {};
+    if (note) meta.note = note;
+    if (Number.isInteger(rpe) && rpe > 0) meta.rpe = rpe;
+    doLog({ missionId: id, ...(Object.keys(meta).length ? { meta } : {}) }, $(`.cbox[data-id="${id}"]`));
+  },
+  ms: async (t, id) => {
+    const d = t.dataset.d, m = E.findMission(state, id);
+    if (!m) return;
+    if (d === 'accept') {
+      const st = Math.min(3, (m.stage || 0) + 1);
+      if (st === 2) { routeSheet(id); return; }
+      if (st === 3) { keepSheet(id); return; }
+      commit(E.applyMastery(state, id, 'accept', today()));
+      await A.levelUp(`Domínio: ${E.STAGES[st].name}`, { level: '★', text: `${m.name} — ${E.STAGES[st].hint}` });
+    } else if (d === 'resume') {
+      closeSheet(); commit(E.applyMastery(state, id, 'resume', today())); toastText('De volta às prioridades do dia.');
+    } else {
+      commit(E.applyMastery(state, id, d, today()));
+      toastText(d === 'keep' ? 'Mantido nesta etapa. Proponho de novo em duas semanas.' : 'Adiado por 3 dias.');
+    }
+  },
+  'route-pick': async (t, id) => {
+    const m = E.findMission(state, id);
+    let next = E.applyMastery(state, id, 'accept', today());
+    const c = t.dataset.c && E.CARD[t.dataset.c];
+    if (c) next = E.chooseRoute(next, id, c.id, today());
+    closeSheet(); commit(next);
+    await A.levelUp('Domínio: Adaptar', { level: '★', text: c ? `${m.name} — nova rota: ${c.name}.` : m.name });
+  },
+  'keep-done': async (t, id) => {
+    const m = E.findMission(state, id);
+    const fav = $('#keep-fav', openSheetEl())?.value.trim();
+    closeSheet(); commit(E.applyMastery(state, id, 'accept', today(), { favorite: fav }));
+    await A.levelUp('Domínio: Manter', { level: '★', text: `${m.name} já é seu. Espaço aberto no Hoje para um novo desafio.` });
+  },
+  'close-day': (t, id) => closeDaySheet(id),
+  'close-pick': (t, id) => {
+    if (!guard('cd' + id)) return;
+    const o = t.dataset.o;
+    const r = E.closeDay(state, id, o, { day: today(), now: Date.now() });
+    closeSheet();
+    if (!r.ok) { toastText(r.dup === 'relapse' ? 'Hoje já foi fechado com uma recaída registrada.' : 'O dia já está fechado.'); return; }
+    doLog({}, $(`.quit-card [data-id="${id}"]`) || $('.quit-card .seal'), r);
+  },
+  'rate-swap': (t) => {
+    commit(E.rateStrategy(state, t.dataset.imp, t.dataset.swap, t.dataset.v), { noRender: true });
+    const row = t.closest('.acts');
+    if (row) row.innerHTML = `<span class="small gold">${t.dataset.v === 'fav' ? '★ Favorita: fica a um toque na próxima vontade.' : 'Anotado. Isso alimenta suas observações.'}</span>`;
+    render();
+  },
+  'card-swap': (t, id) => {
+    const m = E.findMission(state, id);
+    openSheet(`<h1>Trocar por outra</h1><p class="muted small">Da trilha ${esc(E.TRAILS[E.trailOf(m)].label)}. “${esc(m.name)}” sai e não volta a ser sugerida.</p>
+      <div class="opt-list mt">${E.swapCards(state, m).map((c) => `<button class="opt" data-act="card-swap-pick" data-id="${m.id}" data-c="${c.id}"><span class="grow"><b>${esc(c.name)}</b><br><span class="small muted">${esc(c.criterion)}</span></span></button>`).join('')}</div>`);
+  },
+  'card-swap-pick': (t, id) => {
+    const m = E.findMission(state, id);
+    const c = E.CARD[t.dataset.c];
+    closeSheet();
+    commit(E.addCard(E.declineMission(state, id), c.id, today(), { score: m.score, because: `Você trocou “${m.name}” por esta.` }));
+    toastText(`“${c.name}” entrou no lugar.`);
+  },
+  'card-decline': (t, id) => confirmSheet('Não cabe na sua realidade?', 'A missão sai do seu dia e deixa de ser sugerida. O histórico continua. Dá para trazê-la de volta em Sugestões.', 'Tirar', 'card-decline-ok', { id }),
+  'card-decline-ok': (t, id) => { closeSheet(); commit(E.declineMission(state, id)); toastText('Tirada. Não será sugerida de novo.'); },
+  'cat-card': (t) => {
+    const c = E.CARD[t.dataset.c];
+    closeSheet(); commit(E.addCard(state, c.id, today()));
+    toastText(`“${c.name}” adicionada.`);
+  },
+  grim: (t, id) => grimSheet(id),
+  'grim-all': () => { ui.grimAll = true; render(); },
+  'grim-save': (t, id) => { commit(E.setNote(state, id, $('#grim-note', openSheetEl())?.value), { noRender: true }); toastText('Anotação guardada no Grimório.'); },
   'quest-new': () => questNewSheet(),
   'quest-menu': () => questMenu(),
   'quest-start': () => {
@@ -1809,10 +2071,10 @@ const handlers = {
     const m = E.findMission(state, id);
     const k = m.impulse;
     const quit = state.missions.find((x) => x.quit === k && x.status === 'active');
-    openSheet(`<h1>Registrar a recaída?</h1>
-      <p class="mt-s">${esc(E.LAPSE_NAME[k])}: <b class="neg">−${E.RELAPSE_XP[k]} XP</b> (${esc(weightText(E.IMPULSES[k].attrs))})${quit ? `, e “${esc(quit.name)}” de hoje não pode mais ser marcado` : ''}.</p>
-      <p class="small muted mt-s">Registrar é honesto e mostra seus padrões. Uma recaída não apaga o caminho — a próxima vontade é uma nova chance.</p>
-      <button class="btn block danger mt" data-act="relapse" data-id="${id}">Registrar recaída</button>
+    openSheet(`<h1>Registrar que cedeu?</h1>
+      <p class="mt-s">${esc(E.LAPSE_NAME[k])}: registro honesto, <b>0 XP</b> — nada é descontado e o que você já conquistou continua.${quit ? ` “${esc(quit.name)}” de hoje fica fechado assim.` : ''}</p>
+      <p class="small muted mt-s">Um deslize é temporário. Registrar mostra seus padrões; a próxima vontade é uma nova chance.</p>
+      <button class="btn block ghost mt" data-act="relapse" data-id="${id}">Registrar</button>
       <button class="btn block quiet mt" data-act="craving" data-id="${id}">Voltar e tentar uma troca</button>`);
   },
   relapse: (t, id) => {
@@ -1858,7 +2120,7 @@ const handlers = {
   },
   'rv-trigger-ok': (t, id) => { const v = $('#rv-trig', openSheetEl()).value.trim(); closeSheet(); commit(E.applyReview(state, id, t.dataset.ws, 'trigger', { trigger: v })); },
 
-  'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c), today())); toastText('Quest da semana firmada! Ela conta o que você já registra.'); },
+  'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c), today())); toastText('Capítulo aberto! Ele conta o que você já registra — sem registro duplo.'); },
   'ch-edit': () => challengeSheet(),
   'ch-save': () => {
     const sh = openSheetEl();
@@ -1866,9 +2128,9 @@ const handlers = {
     if (a === b) { toastText('Escolha duas ações diferentes.'); return; }
     const c = { type: picked($('#ch-type', sh)) || 'dupla', a, b, n: Number(picked($('#ch-n', sh)) || 3) };
     closeSheet(); commit(E.setChallenge(state, weekStart(today()), c, today()));
-    toastText('Quest da semana firmada! Ela conta o que você já registra.');
+    toastText('Capítulo aberto! Ele conta o que você já registra — sem registro duplo.');
   },
-  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); toastText('Quest da semana removida.'); },
+  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); toastText('Capítulo removido.'); },
 
   mfilter: (t) => { ui.missionFilter = t.dataset.v; render(); },
   'new-mission': () => missionEditor(null),
@@ -1989,6 +2251,14 @@ const handlers = {
     if (mods[k]) delete mods[k]; else mods[k] = { perWeek: 2, days: [], minutes: E.ACTIVITIES[k].minutes };
     ui.justMod = mods[k] ? k : null;
     persistOnb(); render(); ui.justMod = null;
+  },
+  'onb-ob': (t) => {
+    const ob = (onb.p.obstacles ||= {});
+    const arr = (ob[t.dataset.t] ||= []);
+    const i = arr.indexOf(t.dataset.k);
+    if (i >= 0) arr.splice(i, 1); else if (arr.length < 2) arr.push(t.dataset.k); else { A.shake(t); toastText('Até 2 por área. Toque em um para tirar.'); return; }
+    onb.p.obstaclesAsked = true;
+    persistOnb(); render();
   },
   'onb-track': (t) => { onb.p.track = { ...onb.p.track, [t.dataset.k]: !onb.p.track[t.dataset.k] }; persistOnb(); render(); },
   'onb-work': (t) => {

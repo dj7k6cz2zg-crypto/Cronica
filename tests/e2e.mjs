@@ -54,15 +54,22 @@ async function onboard(p, a) {
   await click('[data-act=onb-next]');
   for (const k of a.track || []) await click(`[data-act=onb-track][data-k=${k}]`);
   await click('[data-act=onb-next]');
+  // O que costuma atrapalhar?
+  assert.equal(await p.locator('.q:has-text("atrapalhar")').count(), 1);
+  for (const [t, k] of a.ob || []) await click(`[data-act=onb-ob][data-t=${t}][data-k=${k}]`);
+  await click('[data-act=onb-next]');
   if (await p.locator('.q:has-text("detalhes práticos")').count()) await click('[data-act=onb-next]');
   const sentence = await p.locator('.timeline').innerText();
   assert.match(await p.locator('.lvcard').innerText(), /XP por dia[\s\S]*Nível geral 2/);
   const names = await p.locator('.onb .mission .name').allInnerTexts();
   await click('[data-act=onb-next]');
   await p.waitForTimeout(300);
+  await p.evaluate(() => localStorage.setItem('cronica-mais', '1')); // mostra todas as missões do dia nos testes
+  await p.reload(); await p.waitForTimeout(300);
   return { sentence, names };
 }
 
+const getStateOf = (q) => q.evaluate(() => JSON.parse(localStorage.getItem('cronica-v2')));
 const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronica-v2')));
 const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
 // Vontade: abre o painel de trocas, escolhe uma e confirma que passou.
@@ -244,12 +251,13 @@ await step('Vontade: trocas sugeridas, cronômetro da troca e "cedi" sem puniç�
   assert.match(await p.locator('#sw-clock').innerText(), /^04:5\d$/);
   if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-troca.png' });
   await p.locator('.sheet [data-act=gave-in]').first().click(); await p.waitForTimeout(300);
-  assert.match(await p.locator('.sheet').innerText(), /Registrar a recaída\?[\s\S]*−10 XP/);
+  assert.match(await p.locator('.sheet').innerText(), /Registrar que cedeu\?[\s\S]*0 XP/);
   await p.locator('[data-act=relapse]').click(); await p.waitForTimeout(600);
   const after = await getState(p);
   const lapse = after.logs.find((l) => l.type === 'relapse');
-  assert.equal(after.logs.length, before.logs.length + 1); assert.equal(lapse.xp, -10); assert.equal(lapse.name, 'Fumei');
-  assert.match(await p.locator('#toast-root').innerText(), /-10 XP/);
+  assert.equal(after.logs.length, before.logs.length + 1); assert.equal(lapse.xp, 0, 'registro honesto, sem desconto'); assert.equal(lapse.name, 'Fumei');
+  assert.equal(xpOf(after), xpOf(before), 'nenhum XP perdido');
+  assert.match(await p.locator('#toast-root').innerText(), /honestidade · 0 XP/);
 });
 
 await step('Dia que passou: missões não feitas custam XP e o app avisa', async () => {
@@ -381,6 +389,72 @@ await step('Quest: firmar 10 dias, falhar um dia zera e custa XP; aparência só
   assert.ok(await p.locator('.look[data-v=lendario]:disabled').count() === 1, 'moldura bloqueada não pode ser escolhida');
   await p.locator('.sheet-x').click();
   await p.waitForTimeout(300);
+});
+
+await step('Expansão: usuário antigo responde o que atrapalha; Hoje com 1 principal + 2; fechar o dia; Grimório', async () => {
+  const c = await mkctx(); const q = await c.newPage();
+  const errs = []; q.on('pageerror', (e) => errs.push(e.message));
+  await q.goto(URL0);
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    const prof = { onboarded: true, name: 'Teste', goals: ['saude', 'parar'], track: { cigarro: true }, workDays: [0, 1, 2, 3, 4, 5, 6], workStart: '09:00', workEnd: '18:00' };
+    const s = E.applyPlan(E.emptyState(), E.generatePlan(prof), prof);
+    delete s.profile.obstaclesAsked; s.upgraded = 3;
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  });
+  await q.reload(); await q.waitForTimeout(400);
+  while (await q.locator('.levelup').count()) { await q.locator('.levelup').click(); await q.waitForTimeout(300); }
+  assert.equal(await q.locator('.focus-card').count(), 1, 'uma missão principal');
+  assert.ok(await q.locator('.section-title:has-text("Depois") + .card .check').count() <= 2, 'até duas secundárias');
+  await q.locator('.ask-ob [data-act=obstacles]').click();
+  await q.locator('.sheet [data-act=ob-chip][data-t=alimentacao][data-k=fora]').click();
+  await q.locator('.sheet [data-act=ob-save]').click(); await q.waitForTimeout(500);
+  let st = await getStateOf(q);
+  const rest = st.missions.find((m) => m.template === 'a-restaurante');
+  assert.ok(rest && rest.status === 'active' && /Almoço fora/.test(rest.because), 'obstáculo virou missão, com o porquê');
+  assert.equal(await q.locator('.ask-ob').count(), 0);
+  // concluir carta que pergunta algo: a resposta vai para o Grimório
+  await q.evaluate(() => localStorage.setItem('cronica-mais', '1')); await q.reload(); await q.waitForTimeout(300);
+  await q.locator('.cbox[data-id=tpl-a-restaurante]').click();
+  await q.locator('#ask-note').fill('Prato feito com salada');
+  await q.locator('[data-act=ask-done]').click(); await q.waitForTimeout(600);
+  st = await getStateOf(q);
+  assert.equal(st.missions.find((m) => m.id === 'tpl-a-restaurante').favorite, 'Prato feito com salada');
+  assert.equal(st.logs.find((l) => l.missionId === 'tpl-a-restaurante').meta.note, 'Prato feito com salada');
+  // por que esta missão: fonte verificável e aviso de que XP é regra de jogo
+  await q.locator('.check:has([data-id=tpl-a-restaurante]) .body').click();
+  assert.match(await q.locator('.why-box').innerText(), /Guia Alimentar[\s\S]*regras de jogo/);
+  assert.match(await q.locator('.why-box a').getAttribute('href'), /^https:\/\/bvsms\.saude\.gov\.br/);
+  await q.locator('.sheet-x').click(); await q.waitForTimeout(300);
+  // um dia sem fumar: vontade, estratégia e fechar o dia no mesmo cartão
+  const xp0 = xpOf(st);
+  await q.locator('.quit-card [data-act=craving]').click();
+  await q.locator('[data-act=swap-pick][data-swap=respirar]').click(); await q.locator('[data-act=swap-done]').click(); await q.waitForTimeout(600);
+  await q.locator('#toast-root [data-act=rate-swap][data-v=fav]').click(); await q.waitForTimeout(300);
+  st = await getStateOf(q);
+  assert.ok(st.strategies.cigarro.respirar.fav);
+  assert.equal(await q.locator('.quit-card .chip.fav:has-text("Respire")').count(), 1, 'favorita a um toque');
+  const xp1 = xpOf(st);
+  assert.ok(xp1 > xp0);
+  await q.locator('.quit-card [data-act=close-day]').click();
+  await q.locator('[data-act=close-pick][data-o=cedi]').click(); await q.waitForTimeout(600);
+  st = await getStateOf(q);
+  assert.equal(xpOf(st), xp1, 'fumei: 0 XP, vitória anterior preservada');
+  assert.match(await q.locator('.quit-card').innerText(), /honestidade/);
+  // grimório
+  await q.locator('.tabbar [data-v=ficha]').click(); await q.waitForTimeout(300);
+  assert.ok(await q.locator('.grim-row').count() >= 1);
+  await q.locator('.grim-row').first().click();
+  assert.match(await q.locator('.sheet').innerText(), /O que você aprendeu/i);
+  await q.locator('.sheet-x').click();
+  assert.ok(await q.locator('.dom-row').count() >= 3, 'domínio dos hábitos na Ficha');
+  for (const v of ['hoje', 'ficha']) {
+    await q.locator(`.tabbar [data-v=${v}]`).click(); await q.waitForTimeout(150);
+    const w = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    assert.ok(w[0] <= w[1], `${v}: sem rolagem lateral`);
+  }
+  assert.deepEqual(errs, []);
+  await c.close();
 });
 
 await step('Cronômetro sobrevive a fechar/reabrir e completa uma vez', async () => {

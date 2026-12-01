@@ -10,6 +10,9 @@ import {
   dayKey, addDays, weekday, weekStart, diffDays, isDayKey, uid, hash, clone,
   fmtDays, periodOf, stripAccents, pad,
 } from './util.js';
+import { CARDS, CARD, REF_CARD, TRAILS, OBSTACLES, SOURCES, TEMPLATE_TRAIL, ALCOHOL_CARE } from './cards.js';
+
+export { CARDS, CARD, TRAILS, OBSTACLES, SOURCES, ALCOHOL_CARE };
 
 export const SCHEMA = 2;
 export const XP_PER_LEVEL = 100;
@@ -103,6 +106,10 @@ export const ACTIVITIES = {
   comunicacao: { name: 'Comunicação', icon: 'phone', xp: 8, attrs: { prosperidade: 0.4, foco: 0.4, disciplina: 0.2 }, why: 'Responder em blocos protege o foco sem deixar ninguém esperando.' },
   contatos: { name: 'Contatos', icon: 'briefcase', xp: 10, attrs: { prosperidade: 0.7, inteligencia: 0.3 }, why: 'Rede de contatos traz oportunidades, feedback e aprendizado.' },
   capacitacao: { name: 'Aprender da área', icon: 'book', group: 'mente', rate: 0.4, minutes: 20, attrs: { inteligencia: 0.5, prosperidade: 0.5 }, why: 'Quem aprende um pouco todo dia fica melhor no que faz.' },
+  movimento: { name: 'Movimento no dia', icon: 'walk', xp: 8, attrs: { vitalidade: 0.7, forca: 0.3 }, why: 'Movimento espalhado pelo dia, fora do treino.' },
+  registroTreino: { name: 'Registro de treino', icon: 'feather', xp: 6, attrs: { disciplina: 0.6, forca: 0.4 }, why: 'Anotar o que fez e o esforço mostra a evolução.' },
+  descanso: { name: 'Descanso previsto', icon: 'rest', xp: 8, attrs: { vitalidade: 0.8, disciplina: 0.2 }, why: 'Recuperar também é parte do treino.' },
+  autocontrole: { name: 'Plano contra a vontade', icon: 'shield', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Preparar a resposta antes da vontade fortalece a escolha.' },
   tarefa: { name: 'Tarefa pessoal', icon: 'scroll', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Fechar pendências libera atenção.' },
 };
 export const EXERCISES = Object.keys(ACTIVITIES).filter((k) => ACTIVITIES[k].group === 'exercicio');
@@ -140,11 +147,11 @@ export const DAY_XP = 20;
 // Patentes: ao subir de nível geral, a quest diária fica mais difícil, a
 // recompensa por zerá-la aumenta e a falta custa mais. Nunca volta atrás.
 export const TIERS = [
-  { min: 1, name: 'Aprendiz', dayXP: 20, miss: 0.5, grow: 0, minInt: null },
-  { min: 5, name: 'Escudeiro', dayXP: 25, miss: 0.55, grow: 1, minInt: null },
-  { min: 10, name: 'Cavaleiro', dayXP: 30, miss: 0.6, grow: 2, minInt: 'moderada' },
-  { min: 20, name: 'Campeão', dayXP: 40, miss: 0.7, grow: 3, minInt: 'moderada' },
-  { min: 30, name: 'Lenda', dayXP: 50, miss: 0.8, grow: 4, minInt: 'intensa' },
+  { min: 1, name: 'Aprendiz', dayXP: 20, miss: 0.5 },
+  { min: 5, name: 'Escudeiro', dayXP: 25, miss: 0.55 },
+  { min: 10, name: 'Cavaleiro', dayXP: 30, miss: 0.6 },
+  { min: 20, name: 'Campeão', dayXP: 40, miss: 0.7 },
+  { min: 30, name: 'Lenda', dayXP: 50, miss: 0.8 },
 ];
 export function tierForLevel(level) { let t = 0; TIERS.forEach((x, i) => { if (level >= x.min) t = i; }); return t; }
 export const tierOf = (state) => TIERS[Math.min(TIERS.length - 1, state?.tier || 0)];
@@ -222,9 +229,11 @@ export const SWAP_XP = 5;
 // ---------------------------------------------------------------- faltas e recaídas
 // Falhar custa XP — na medida certa para pesar, sem tirar a vontade de voltar:
 // missão não feita perde metade do XP que daria; meta com contador começada e
-// não batida perde 1/4; recaída custa 10 (cigarro/álcool) ou 6 (outros).
+// não batida perde 1/4. Recaída (“fumei”, “bebi”) é informação honesta: vale 0 XP,
+// não desconta nada e não apaga escolhas anteriores (desde a versão 3.0; registros
+// antigos com XP negativo continuam no histórico como estavam).
 export const PENALTY = { miss: 0.5, partial: 0.25, lookback: 7 };
-export const RELAPSE_XP = { cigarro: 10, alcool: 10, doce: 6, fastfood: 6, redes: 6, outro: 6 };
+export const RELAPSE_XP = { cigarro: 0, alcool: 0, doce: 0, fastfood: 0, redes: 0, outro: 0 };
 export const LAPSE_NAME = { cigarro: 'Fumei', alcool: 'Bebi', doce: 'Comi doce', fastfood: 'Comi fast food', redes: 'Rolei o feed à toa', outro: 'Cedi ao impulso' };
 export function missPenalty(m, partial = false, tier = TIERS[0]) {
   const rate = (tier?.miss ?? PENALTY.miss) / PENALTY.miss; // patentes altas pesam mais
@@ -408,6 +417,16 @@ export function makeMission(o) {
   if (o.base && typeof o.base === 'object') m.base = { minutes: Number(o.base.minutes) || 0, ...(Number(o.base.target) > 0 ? { target: Number(o.base.target) } : {}) };
   if (INTENSITY[o.minIntensity]) m.minIntensity = o.minIntensity;
   if (o.legacy) m.legacy = o.legacy;
+  if (TRAILS[o.trail]) m.trail = o.trail;
+  if (CARD[o.card]) m.card = o.card;
+  if (o.maintenance) m.maintenance = true;
+  if (Number.isInteger(o.stage) && o.stage > 0 && o.stage < 4) m.stage = o.stage;
+  if (isDayKey(o.stageSince)) m.stageSince = o.stageSince;
+  if (isDayKey(o.snooze)) m.snooze = o.snooze;
+  if (Array.isArray(o.stageLog)) m.stageLog = o.stageLog.filter((x) => x && Number.isInteger(x.stage) && isDayKey(x.day)).map((x) => ({ stage: x.stage, day: x.day })).slice(-12);
+  if (typeof o.favorite === 'string' && o.favorite.trim()) m.favorite = o.favorite.trim().slice(0, 120);
+  if (o.optional) m.optional = true;
+  if (typeof o.because === 'string' && o.because) m.because = o.because.slice(0, 160);
   if (Array.isArray(o.off)) m.off = o.off.filter((x) => x && isDayKey(x.from)).map((x) => ({ from: x.from, ...(isDayKey(x.to) ? { to: x.to } : {}) })).slice(-20);
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
   m.xp = missionXP({ ...m, xp: m.xp ?? o.xp });
@@ -632,9 +651,9 @@ export function logAction(state0, opts) {
     if (m.activity) base.activity = m.activity;
 
     if (m.impulse && opts.relapse) {
-      // Recaída: registrar é honesto e custa XP; o "dia sem" daquele dia não pode mais ser marcado.
+      // Recaída: registro honesto, 0 XP; o "dia sem" daquele dia fica fechado como recaída.
       const k = m.impulse;
-      log = { ...base, id: uid('l'), type: 'relapse', name: LAPSE_NAME[k] || 'Cedi', xp: -(RELAPSE_XP[k] || 6) };
+      log = { ...base, id: uid('l'), type: 'relapse', name: LAPSE_NAME[k] || 'Cedi', xp: 0 };
       delete log.rule;
       if (opts.meta) log.meta = opts.meta;
       state.logs.push(log);
@@ -686,12 +705,12 @@ export function logAction(state0, opts) {
       if (state.logs.some((l) => l.id === id)) return { state: state0, ok: false, dup: 'id' };
       const timed = m.activity && isTimed(m.activity);
       const minutes = timed ? (opts.minutes || m.minutes) : undefined;
-      const order = ['leve', 'moderada', 'intensa'];
-      const intensity = m.minIntensity && order.indexOf(opts.intensity || 'moderada') < order.indexOf(m.minIntensity) ? m.minIntensity : opts.intensity;
-      if (timed && intensity !== opts.intensity) opts = { ...opts, intensity };
-      const xp = timed ? activityXP(m.activity, minutes, intensity) : missionXP(m);
+      // Tempo e intensidade são os que você registrou; o XP conta até o tempo planejado
+      // (treinar além do plano não rende mais XP).
+      const xp = timed ? activityXP(m.activity, m.minutes ? Math.min(minutes, m.minutes) : minutes, opts.intensity) : missionXP(m);
       const wk = workoutFor(state, m, day);
       log = { ...base, id, type: 'complete', name: wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
+      if (opts.outcome) log.outcome = opts.outcome;
       if (timed) { log.minutes = minutes; if (opts.intensity) log.intensity = opts.intensity; const r = budgetRule(m.activity, xp); if (r) log.rule = r; }
       if (!isScheduled(state, m, day) && m.kind === 'scheduled') log.bonus = true;
       state.logs.push(log);
@@ -721,10 +740,12 @@ function reconcileGoal(state, m, day, now = Date.now()) {
 // Dia completo: todos os itens do checklist marcados rendem um bônus, dividido
 // pelos atributos das missões do dia. Desfazer qualquer item retira o bônus.
 export function dayChecklist(state, day, today = dayKey()) {
-  return agenda(state, day, today).filter((it) => (it.m.kind !== 'once' || it.m.date === day) && it.status !== 'reagendada');
+  return agenda(state, day, today).filter((it) => (it.m.kind !== 'once' || it.m.date === day) && it.status !== 'reagendada' && !it.m.maintenance);
 }
 // Quest diária zerada: todos os itens do dia feitos (dia sem itens não conta).
-const zeroed = (items) => items.length > 0 && items.every((it) => it.status === 'concluida' || it.status === 'menor');
+// Item fechado: feito, ou "dia sem" fechado honestamente como recaída (não reprova o dia).
+const CLOSED = new Set(['concluida', 'menor', 'recaida']);
+const zeroed = (items) => items.length > 0 && items.every((it) => CLOSED.has(it.status));
 export function isDayComplete(state, day, today = dayKey()) {
   return zeroed(dayChecklist(state, day, today));
 }
@@ -913,43 +934,28 @@ const round5 = (n) => Math.round(n / 5) * 5;
  * Ao alcançar uma patente nova, as missões do plano (as que você não editou)
  * ficam mais difíceis de forma gradual. Retorna o que mudou, para avisar.
  */
-function hardenMission(m, ti) {
-  if (m.status === 'archived' || m.edited || !m.id.startsWith('tpl-')) return null;
-  const T = TIERS[ti] || TIERS[0], g = T.grow;
-  if (!g && !m.base && !m.minIntensity) return null;
-  const before = { name: m.name, int: m.minIntensity || null };
-  m.base ||= { minutes: m.minutes, ...(m.goal?.target ? { target: m.goal.target } : {}) };
-  const b = m.base;
-  const exercise = m.activity && ACTIVITIES[m.activity]?.group === 'exercicio' && m.area === 'treino' && m.template !== 'caminhada';
-  if (exercise) {
-    m.minutes = round5(b.minutes * (1 + 0.1 * g));
-    m.name = m.name.replace(/Treine \d+ min/, `Treine ${m.minutes} min`);
-    if (T.minInt) m.minIntensity = T.minInt; else delete m.minIntensity;
-  } else if (m.template === 'caminhada') { m.minutes = Math.min(60, b.minutes + 5 * g); m.name = m.name.replace(/\d+ min/, `${m.minutes} min`); }
-  else if (['estudo', 'leitura', 'idioma', 'capacitacao'].includes(m.template)) { m.minutes = Math.min(60, b.minutes + 5 * g); m.name = m.name.replace(/\d+ min/, `${m.minutes} min`); }
-  else if (m.template === 'foco') { m.minutes = Math.min(50, b.minutes + 5 * g); m.name = m.name.replace(/\d+ min/, `${m.minutes} min`); }
-  else if (m.template === 'simples' && m.goal && b.target) { m.goal = { ...m.goal, target: Math.min(7, b.target + g) }; m.name = `Zere ${m.goal.target} tarefas rápidas`; }
-  else if (m.template === 'proteina' && m.goal && b.target) { m.goal = { ...m.goal, target: g >= 2 ? Math.max(4, b.target) : b.target }; m.name = `Proteína em ${m.goal.target} refeições`; }
-  else if (m.template === 'agua' && m.goal && b.target) { m.goal = { ...m.goal, target: Math.min(3500, b.target + 250 * g) }; m.name = `Beba ${fmtAmount(m.goal.target, 'ml')} de água`; }
-  const nm = makeMission(m);
-  Object.assign(m, { xp: nm.xp, rule: nm.rule });
-  return { m, before };
-}
-/** Aplica a patente atual a todas as missões do plano (idempotente). Retorna o que mudou. */
-export function hardenAll(state, ti = state.tier || 0) {
-  const changes = [];
-  for (const m of state.missions) {
-    const r = hardenMission(m, ti);
-    if (!r) continue;
-    if (m.name !== r.before.name) changes.push(`${r.before.name} → ${m.name}`);
-    if ((m.minIntensity || null) !== r.before.int && m.minIntensity) changes.push(`${shortMissionName(m)}: intensidade mínima ${INTENSITY[m.minIntensity].label.toLowerCase()}`);
+// Versões 2.9.x endureciam missões sozinhas ao subir de patente. Agora a evolução
+// é proposta (domínio do hábito) e você aceita, mantém ou adia; isto desfaz o
+// endurecimento automático, voltando ao que o plano definiu.
+function restoreHardened(m) {
+  if (!m.base && !m.minIntensity) return m;
+  const b = m.base || {};
+  if (b.minutes && m.minutes !== b.minutes) {
+    m.name = m.name.replace(new RegExp(`\\b${m.minutes} min`), `${b.minutes} min`);
+    m.minutes = b.minutes;
   }
-  return changes;
+  if (b.target && m.goal && m.goal.target !== b.target) {
+    m.goal = { ...m.goal, target: b.target };
+    if (m.template === 'agua') m.name = `Beba ${fmtAmount(b.target, 'ml')} de água`;
+    else if (m.template === 'simples') m.name = `Zere ${b.target} tarefas rápidas`;
+    else if (m.template === 'proteina') m.name = `Proteína em ${b.target} refeições`;
+  }
+  delete m.base; delete m.minIntensity;
+  return m;
 }
-const shortMissionName = (m) => m.name.split(' · ')[0];
 /**
- * Ao alcançar uma patente nova, as missões do plano (as que você não editou)
- * ficam mais difíceis de forma gradual. Retorna o que mudou, para avisar.
+ * Patente nova: o bônus da quest diária sobe, faltar pesa mais e novos visuais
+ * aparecem. As missões não mudam sozinhas.
  */
 export function applyTier(state0, today = dayKey()) {
   const state = clone(state0);
@@ -959,7 +965,7 @@ export function applyTier(state0, today = dayKey()) {
   state.tier = want;
   const h = state.tierHistory || [];
   state.tierHistory = [...(h.length || !cur ? h : [{ tier: cur, since: '2000-01-01' }]), { tier: want, since: today }];
-  return { state, changes: hardenAll(state, want), tier: TIERS[want] };
+  return { state, changes: [], tier: TIERS[want] };
 }
 
 export function updateLogMeta(state0, id, meta) {
@@ -1174,7 +1180,22 @@ export function nextAction(state, now = new Date()) {
   const pr = state.profile?.priorities || [];
   const cands = [];
   for (const { m, status } of agenda(state, day, day)) {
-    if (!(status === 'pendente' || status === 'parcial')) continue;
+    if (!(status === 'pendente' || status === 'parcial') || m.maintenance) continue;
+    const s = actionScore(state, m, now);
+    const trig = m.triggers?.length ? m.triggers.findIndex((_, i) => !triggerDone(state, m.id, day, i)) : null;
+    cands.push({ m, score: s, trigger: trig });
+  }
+  cands.sort((a, b) => b.score - a.score);
+  return cands[0] || null;
+}
+
+// Quanto uma missão pendente faz sentido agora (prioridade, período e horário).
+function actionScore(state, m, now) {
+  const day = dayKey(now);
+  const cur = periodOf(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const pr = state.profile?.priorities || [];
+  {
     let s = m.score || 0;
     const rank = pr.indexOf(m.area);
     if (rank >= 0) s += 30 - rank * 8;
@@ -1187,11 +1208,8 @@ export function nextAction(state, now = new Date()) {
       const d = nowMin - t;
       if (d >= -45 && d <= 90) s += 80; else if (d < -45) s -= 40;
     }
-    const trig = m.triggers?.length ? m.triggers.findIndex((_, i) => !triggerDone(state, m.id, day, i)) : null;
-    cands.push({ m, score: s, trigger: trig });
+    return s;
   }
-  cands.sort((a, b) => b.score - a.score);
-  return cands[0] || null;
 }
 
 // ---------------------------------------------------------------- semanas, revisão e adaptação
@@ -1562,6 +1580,17 @@ export function normProfile(p0) {
   if (p.trackSmoke) p.track.cigarro = true;
   if (p.trackAlcohol) p.track.alcool = true;
   delete p.trackSmoke; delete p.trackAlcohol;
+  const ob = {};
+  if (p.obstacles && typeof p.obstacles === 'object') {
+    for (const [t, ks] of Object.entries(p.obstacles)) {
+      if (!OBSTACLES[t] || !Array.isArray(ks)) continue;
+      const v = ks.filter((k, i, a) => OBSTACLES[t].some((o) => o.k === k) && a.indexOf(k) === i).slice(0, 2);
+      if (v.length) ob[t] = v;
+    }
+  }
+  p.obstacles = ob;
+  p.declined = Array.isArray(p.declined) ? [...new Set(p.declined.filter((x) => typeof x === 'string'))].slice(-60) : [];
+  if (p.obstaclesAsked) p.obstaclesAsked = true; else delete p.obstaclesAsked;
   return p;
 }
 
@@ -1689,18 +1718,20 @@ export function catalog(p0) {
   return byArea;
 }
 
+const QUIT_CRITERION = 'À noite, em “Fechar meu dia”: sem vontade ou passou por ela, conta o dia. Se cedeu, registre com honestidade — vale 0 XP e não apaga nada.';
+const RESIST_CRITERION = 'Na vontade, o app dá uma troca (sua favorita a um toque). Vencer soma XP; registrar que cedeu vale 0 XP.';
 // Objetivo "parar": um item diário por hábito, marcado no fim do dia.
 export function quitMission(key, p = {}, today = dayKey(), score = 92) {
   const i = IMPULSES[key];
   return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
-    criterion: 'Marque à noite se passou o dia sem. Se cedeu, registre a recaída no botão da vontade — custa XP, mas amanhã é outro dia.',
+    criterion: QUIT_CRITERION,
     reason: `Para parar com ${i.label.toLowerCase()}, um dia de cada vez. Quando a vontade bater, use o botão “${i.want}” para receber uma troca.`, score, createdDay: today });
 }
 
 export function impulseMission(key, p = {}, today = dayKey()) {
   const i = IMPULSES[key];
   return makeMission({ id: `tpl-resist-${key}`, template: `resist-${key}`, area: 'impulsos', kind: 'habit', impulse: key, name: i.name, quick: true,
-    criterion: 'Na vontade, o app dá uma troca. Vencer soma XP; ceder custa XP.', reason: `Você escolheu acompanhar: ${i.label.toLowerCase()}.`, score: areaScore(p, 'impulsos') + 5, createdDay: today });
+    criterion: RESIST_CRITERION, reason: `Você escolheu acompanhar: ${i.label.toLowerCase()}.`, score: areaScore(p, 'impulsos') + 5, createdDay: today });
 }
 
 // Adiciona, altera ou remove (arquiva) uma atividade física da rotina.
@@ -1715,8 +1746,7 @@ export function setModality(state0, key, cfg, today = dayKey()) {
   const old = findMission(state, id);
   if (!cfg || !modalityDays(p, cfg).length) { if (old) old.status = 'archived'; return state; }
   const nm = makeMission({ ...modalityMission(p, key, cfg), score: 90, createdDay: old?.createdDay || today, reviews: old?.reviews });
-  if (old) { delete old.base; delete old.minIntensity; Object.assign(old, nm, { status: 'active' }); } else state.missions.push(nm);
-  hardenAll(state);
+  if (old) { delete old.base; delete old.minIntensity; Object.assign(old, nm, { status: 'active', stage: old.stage, stageSince: old.stageSince, stageLog: old.stageLog }); for (const k of ['stage', 'stageSince', 'stageLog']) if (old[k] === undefined) delete old[k]; } else state.missions.push(nm);
   return state;
 }
 
@@ -1727,8 +1757,9 @@ export function generatePlan(p0, today = dayKey()) {
   const b = itemBuilders(p, goals[0]);
   const missions = [];
   const seen = new Set();
+  const declined = new Set(p.declined);
   const add = (base, score, variantOf) => {
-    if (seen.has(base.template)) return;
+    if (seen.has(base.template) || declined.has(base.template)) return;
     seen.add(base.template);
     missions.push(makeMission({ ...base, id: base.id || `tpl-${base.template}`, score, createdDay: today, variantOf }));
   };
@@ -1785,9 +1816,11 @@ export function generatePlan(p0, today = dayKey()) {
   }
   if ((p.priorities || []).includes('impulsos') && !TRACKABLE.some((k) => p.track[k])) add(catalog(p).impulsos[0](), 40);
   for (const k of TRACKABLE.filter((x) => p.track[x])) { missions.push(impulseMission(k, p, today)); seen.add(`resist-${k}`); }
-  // Checklist enxuto: 6 itens por dia, +1 por objetivo extra e por frente de trabalho além de 4.
-  const cap = Math.min(10, 5 + goals.length + (goals.includes('carreira') ? Math.max(0, wfKeys.length - 4) : 0)); // frentes extras de trabalho somam
-  const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit').sort((a, c) => c.score - a.score);
+  const extra = applyObstacles(p, missions, b, add, seen, declined);
+  // Checklist enxuto: 6 itens por dia, +1 por objetivo extra e por frente de trabalho além de 4;
+  // cartas de obstáculos somam até 2; hábitos em manutenção não ocupam lugar.
+  const cap = Math.min(11, 5 + goals.length + Math.min(2, extra) + (goals.includes('carreira') ? Math.max(0, wfKeys.length - 4) : 0));
+  const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit' && !m.maintenance).sort((a, c) => c.score - a.score);
   for (const m of daily.slice(cap)) missions.splice(missions.indexOf(m), 1);
   scheduleTimes(p, missions);
   missions.sort((a, c) => c.score - a.score);
@@ -1807,7 +1840,7 @@ export function applyPenalties(state0, today = dayKey()) {
   let d = state.penaltiesSince > addDays(today, -PENALTY.lookback) ? state.penaltiesSince : addDays(today, -PENALTY.lookback);
   for (; d < today; d = addDays(d, 1)) {
     for (const m of state.missions) {
-      if (!activeOn(m, d) || m.kind !== 'scheduled' || m.impulse || d <= m.createdDay) continue;
+      if (!activeOn(m, d) || m.kind !== 'scheduled' || m.impulse || m.maintenance || d <= m.createdDay) continue;
       const id = `pen:${m.id}:${d}`;
       if (state.logs.some((l) => l.id === id)) continue;
       const st = dayStatus(state, m, d, today);
@@ -1878,23 +1911,399 @@ export function applyPlan(state0, plan, profile) {
       const status = old.status === 'paused' ? 'paused' : 'active';
       if (old.edited) { old.status = status; old.score = nm.score; continue; }
       const tuned = Object.values(old.reviews || {}).some((r) => r.decision && r.decision !== 'keep');
-      delete old.base; delete old.minIntensity; // o plano novo define a base; a patente é reaplicada abaixo
-      Object.assign(old, { ...nm, createdDay: old.createdDay, reviews: old.reviews, off: old.off, status, ...(tuned ? { days: old.days } : {}) });
-      if (!old.off) delete old.off;
+      delete old.base; delete old.minIntensity;
+      const keep = { createdDay: old.createdDay, reviews: old.reviews, off: old.off, stage: old.stage, stageSince: old.stageSince, stageLog: old.stageLog, favorite: old.favorite, snooze: old.snooze };
+      Object.assign(old, { ...nm, ...keep, status, maintenance: nm.maintenance || old.maintenance, ...(tuned ? { days: old.days } : {}) });
+      for (const k of Object.keys(keep)) if (old[k] === undefined) delete old[k];
+      if (!old.maintenance) delete old.maintenance;
     } else state.missions.push(nm);
   }
-  hardenAll(state);
   return state;
 }
 
 // Atualiza dados salvos por versões anteriores do Crônica (perfil e missões).
 export function upgradeState(st) {
-  if (!st || st.upgraded === 3) return st;
+  if (!st || st.upgraded === 4) return st;
   const s = clone(st);
-  if (s.profile) s.profile = { ...normProfile(s.profile), onboarded: s.profile.onboarded };
-  s.missions = (s.missions || []).map((m) => makeMission(m));
-  s.upgraded = 3;
+  if ((s.upgraded || 0) < 3) {
+    if (s.profile) s.profile = { ...normProfile(s.profile), onboarded: s.profile.onboarded };
+    s.missions = (s.missions || []).map((m) => makeMission(m));
+  }
+  // 3 → 4: desfaz o endurecimento automático das patentes (missões voltam ao plano).
+  s.missions = (s.missions || []).map((m) => (m.base || m.minIntensity ? makeMission(restoreHardened({ ...m })) : m));
+  // Textos da regra nova de recaída (0 XP) nas missões de vontade não editadas.
+  for (const m of s.missions) if (!m.edited) { if (m.quit) m.criterion = QUIT_CRITERION; else if (m.impulse && m.id.startsWith('tpl-resist-')) m.criterion = RESIST_CRITERION; }
+  s.upgraded = 4;
   return s;
+}
+
+// ---------------------------------------------------------------- cartas, trilhas e obstáculos
+
+const TRACK_OF_TRAIL = { tabaco: 'cigarro', alcool: 'alcool' };
+export function trailOf(m) {
+  if (!m) return null;
+  return m.trail || TEMPLATE_TRAIL[m.template] || (m.template?.startsWith('mod-') ? 'treino' : null);
+}
+export function cardOf(m) {
+  return CARD[m?.card] || REF_CARD[m?.template] || (m?.template?.startsWith('mod-') ? CARD['t-sessao'] : null);
+}
+// Motivo e fonte de itens que já existiam antes das cartas.
+const TEMPLATE_WHY = {
+  agua: { why: 'Água é a escolha para matar a sede no dia a dia, no lugar de bebidas açucaradas.', src: 'cdcAgua' },
+  salada: { why: 'Legumes e verduras, alimentos in natura, devem ser a base da alimentação.', src: 'guiaAlimentar' },
+  fruta: { why: 'Frutas são alimentos in natura, base de uma alimentação adequada.', src: 'guiaAlimentar' },
+  caminhada: { why: 'Adultos: ao menos 150 min por semana de atividade moderada; caminhar conta.', src: 'guiaAtividade' },
+  recuperacao: { why: 'Alongamento e mobilidade complementam o treino nos dias de descanso.', src: 'guiaAtividade' },
+  organizacao: { why: 'Fazer um plano concreto para o que ficou pendente libera a cabeça.', src: 'masicampo' },
+};
+/** "Por que esta missão?": frase curta + fonte verificável (quando houver). */
+export function whyOf(m) {
+  const c = cardOf(m);
+  const x = c ? { why: c.why, src: c.src } : TEMPLATE_WHY[m?.template] || null;
+  return x ? { why: x.why, source: SOURCES[x.src] || null } : null;
+}
+const trackOk = (p, trail) => !TRACK_OF_TRAIL[trail] || !!p.track?.[TRACK_OF_TRAIL[trail]];
+// Trilhas que fazem sentido perguntar para este perfil.
+export function relevantTrails(p0) {
+  const p = normProfile(p0);
+  const g = new Set(goalsOf(p));
+  const pr = new Set([...(p.priorities || []), ...(p.hard || [])]);
+  const has = (...ks) => ks.some((k) => g.has(k));
+  const out = ['hidratacao'];
+  if (has('massa', 'gordura', 'saude') || pr.has('alimentacao')) out.push('alimentacao');
+  if (has('gordura', 'saude', 'foco', 'sono', 'parar') || pr.has('recuperacao')) out.push('movimento');
+  if (Object.keys(p.training?.mods || {}).length || has('massa', 'gordura') || pr.has('treino')) out.push('treino');
+  if (has('sono', 'aprender', 'massa', 'saude') || pr.has('sono')) out.push('sono');
+  if (has('foco', 'aprender', 'carreira') || pr.has('foco') || pr.has('organizacao') || pr.has('trabalho')) out.push('foco');
+  if (p.track?.cigarro) out.push('tabaco');
+  if (p.track?.alcool) out.push('alcool');
+  return out;
+}
+
+/** Missão (ainda sem id final de makeMission) a partir de uma carta. */
+export function cardBase(c, p0) {
+  if (!c || c.ref) return null;
+  const p = normProfile(p0);
+  const r = routine(p);
+  const work = r.workDays.length ? [...r.workDays] : ALL_DAYS;
+  const off = ALL_DAYS.filter((d) => !r.workDays.includes(d));
+  const tDays = trainingDays(p);
+  const rest = ALL_DAYS.filter((d) => !tDays.includes(d));
+  const days = { all: ALL_DAYS, work, off: off.length ? off : [0, 6], weekly: [off.length ? off[0] : 0], train: tDays.length ? tDays : [1, 3, 5], rest: tDays.length && rest.length ? rest : [0] }[c.days] || ALL_DAYS;
+  const mob = c.alt && (p.obstacles?.movimento || []).includes('mobilidade');
+  const time = c.time === 'screens' ? toTime(toMin(p.sleep || '23:00') - 45) : c.time === 'wake' ? p.wake || null : null;
+  return {
+    id: `tpl-${c.id}`, template: c.id, card: c.id, trail: c.trail, area: TRAILS[c.trail].area,
+    kind: c.optional ? 'habit' : 'scheduled', quick: !!c.optional, activity: c.activity, ...(c.minutes ? { minutes: c.minutes } : {}),
+    name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : c.criterion, days: c.optional ? ALL_DAYS : days,
+    period: c.period || 'qualquer', ...(time ? { time } : {}), reason: c.why, adaptive: 'adjust',
+  };
+}
+
+// Aplica "O que costuma atrapalhar?" ao plano. Retorna quantas cartas entraram.
+function applyObstacles(p, missions, b, add, seen, declined) {
+  let n = 0;
+  const ob = p.obstacles || {};
+  for (const [t, ks] of Object.entries(ob)) {
+    if (!trackOk(p, t)) continue;
+    for (const k of ks) {
+      const o = OBSTACLES[t].find((x) => x.k === k);
+      const because = `Escolhida porque você disse: “${o.label}”.`;
+      for (const cid of o.cards || []) {
+        const c = CARD[cid];
+        if (!c || declined.has(cid)) continue;
+        if (c.ref) {
+          const m = missions.find((x) => x.template === c.ref || (c.ref === 'treino' && x.area === 'treino' && x.activity && ACTIVITIES[x.activity]?.group === 'exercicio' && x.template !== 'caminhada'));
+          if (m) { m.score = Math.max(m.score || 0, 89); m.because = because; }
+          else if (b[c.ref]) { add({ ...b[c.ref](), because }, 89); n++; }
+          continue;
+        }
+        if (seen.has(cid)) { const m = missions.find((x) => x.template === cid); if (m) m.because ||= because; continue; }
+        const before = missions.length;
+        add({ ...cardBase(c, p), because }, 89);
+        if (missions.length > before) n++;
+      }
+      // "Já faço": o item vai para manutenção e a trilha cede espaço às outras.
+      for (const tpl of o.keep || []) {
+        const m = missions.find((x) => x.template === tpl);
+        if (m) { m.maintenance = true; m.stage = 3; m.because = `Em manutenção: você disse “${o.label}”.`; }
+      }
+      if (o.low) for (const m of missions) if (trailOf(m) === t && !m.maintenance) m.score = (m.score || 0) - 35;
+    }
+  }
+  return n;
+}
+
+// Catálogo por trilha (cartas que ainda não estão ativas).
+export function trailCatalog(state) {
+  const p = normProfile(state.profile);
+  const active = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.template));
+  const declined = new Set(p.declined);
+  const out = {};
+  for (const t of Object.keys(TRAILS)) {
+    if (!trackOk(p, t)) continue;
+    const cs = CARDS.filter((c) => c.trail === t && !c.ref && !active.has(c.id));
+    if (cs.length) out[t] = cs.map((c) => ({ card: c, declined: declined.has(c.id) }));
+  }
+  return out;
+}
+
+/** Adiciona uma carta como missão (do catálogo, de uma troca ou de uma rota). */
+export function addCard(state0, cardId, today = dayKey(), extra = {}) {
+  const c = CARD[cardId];
+  if (!c || c.ref) return state0;
+  const state = clone(state0);
+  const p = normProfile(state.profile);
+  const old = findMission(state, `tpl-${c.id}`);
+  if (old) { old.status = 'active'; if (extra.because) old.because = extra.because; }
+  else state.missions.push(...scheduleMissions(p, [makeMission({ ...cardBase(c, p), score: extra.score ?? 80, createdDay: today, edited: true, ...(extra.because ? { because: extra.because } : {}) })]));
+  state.profile = { ...state.profile, declined: p.declined.filter((x) => x !== c.id) };
+  return state;
+}
+/** "Não cabe na minha realidade": arquiva e não sugere de novo. */
+export function declineMission(state0, mid) {
+  const state = clone(state0);
+  const m = findMission(state, mid);
+  if (!m) return state0;
+  m.status = 'archived';
+  const p = normProfile(state.profile);
+  state.profile = { ...state.profile, declined: [...new Set([...p.declined, m.card || m.template].filter(Boolean))] };
+  return state;
+}
+// Outras cartas da mesma trilha para trocar.
+export function swapCards(state, m) {
+  const t = trailOf(m);
+  if (!t) return [];
+  const p = normProfile(state.profile);
+  const active = new Set(state.missions.filter((x) => x.status === 'active').map((x) => x.template));
+  return CARDS.filter((c) => c.trail === t && !c.ref && c.id !== m.card && !active.has(c.id) && !p.declined.includes(c.id) && trackOk(p, t));
+}
+
+// ---------------------------------------------------------------- domínio do hábito
+
+export const STAGES = [
+  { name: 'Descobrir', hint: 'Experimentar e achar o seu jeito.' },
+  { name: 'Repetir', hint: 'Fazer nos dias planejados.' },
+  { name: 'Adaptar', hint: 'Levar para outros lugares e para os dias apertados.' },
+  { name: 'Manter', hint: 'Já é seu: sai das prioridades do dia e continua acessível.' },
+];
+// Regras de jogo (não são recomendação de saúde): o que conta para propor a próxima etapa.
+const STAGE_NEED = [{ done: 3, rate: 0.5 }, { planned: 6, rate: 0.7 }, { planned: 10, rate: 0.8, days: 14 }];
+function recentEffort(state, m) {
+  const r = Object.entries(m.reviews || {}).filter(([, v]) => v?.effort).sort((a, b) => (a[0] < b[0] ? 1 : -1))[0];
+  const l = state.logs.filter((x) => x.missionId === m.id && x.meta?.effort).sort((a, b) => b.ts - a.ts)[0];
+  if (r && l) return r[0] >= weekStart(l.day) ? r[1].effort : l.meta.effort;
+  return r?.[1].effort || l?.meta.effort || null;
+}
+export function mastery(state, m, today = dayKey()) {
+  const stage = m.maintenance ? 3 : m.stage || 0;
+  const from = [addDays(today, -21), m.createdDay || today, m.stageSince || ''].sort().pop();
+  let planned = 0, done = 0;
+  for (let d = from; d <= today; d = addDays(d, 1)) {
+    if (completionOf(state, m.id, d)) { planned++; done++; } else if (d < today && isScheduled(state, m, d)) planned++;
+  }
+  const rate = planned ? done / planned : 0;
+  const effort = recentEffort(state, m);
+  const need = STAGE_NEED[stage];
+  const days = diffDays(m.stageSince || m.createdDay || today, today);
+  const ok = !!need && done >= (need.done || 0) && planned >= (need.planned || 0) && rate >= (need.rate || 0) && days >= (need.days || 0) && effort !== 'puxado';
+  const ready = ok && !(m.snooze && m.snooze > today) && m.status === 'active' && !m.impulse && m.kind === 'scheduled';
+  return { stage, name: STAGES[stage].name, planned, done, rate, effort, ready };
+}
+export function masteryOffers(state, today = dayKey()) {
+  return state.missions.filter((m) => m.status === 'active' && m.kind === 'scheduled' && !m.impulse && !m.maintenance)
+    .map((m) => ({ m, x: mastery(state, m, today) })).filter((o) => o.x.ready).sort((a, b) => (b.m.score || 0) - (a.m.score || 0));
+}
+/** Aceitar, manter (pergunta de novo em 2 semanas), adiar (3 dias) ou voltar ao dia a dia. */
+export function applyMastery(state0, mid, decision, today = dayKey(), extra = {}) {
+  const state = clone(state0);
+  const m = findMission(state, mid);
+  if (!m) return state0;
+  if (decision === 'accept') {
+    const st = Math.min(3, (m.stage || 0) + 1);
+    m.stage = st; m.stageSince = today; delete m.snooze;
+    m.stageLog = [...(m.stageLog || []).filter((x) => x.stage !== st), { stage: st, day: today }];
+    if (st === 3) m.maintenance = true;
+  } else if (decision === 'keep') m.snooze = addDays(today, 14);
+  else if (decision === 'later') m.snooze = addDays(today, 3);
+  else if (decision === 'resume') { delete m.maintenance; m.stage = 2; m.stageSince = today; }
+  if (typeof extra.favorite === 'string' && extra.favorite.trim()) m.favorite = extra.favorite.trim().slice(0, 120);
+  return state;
+}
+// Rotas ao dominar uma etapa: levar para outro contexto ou criar a versão para dias apertados.
+export function routeOptions(state, m) {
+  const cs = swapCards(state, m);
+  const ctx = cs.find((c) => c.tags?.includes('contexto'));
+  const fast = cs.find((c) => c.tags?.includes('corrido'));
+  return [ctx && { card: ctx, kind: 'Levar para outro contexto' }, fast && { card: fast, kind: 'Versão para dias apertados' }].filter(Boolean);
+}
+export function chooseRoute(state0, mid, cardId, today = dayKey()) {
+  const m = findMission(state0, mid);
+  if (!m) return state0;
+  return addCard(state0, cardId, today, { score: (m.score || 80) - 1, because: `Rota escolhida ao evoluir em “${m.name}”.` });
+}
+
+// ---------------------------------------------------------------- estratégias contra a vontade
+
+export function rateStrategy(state0, impulse, swapId, verdict) {
+  if (!IMPULSES[impulse] || !IMPULSES[impulse].swaps.some((x) => x.id === swapId)) return state0;
+  const state = clone(state0);
+  state.strategies ||= {};
+  const all = (state.strategies[impulse] ||= {});
+  const x = (all[swapId] ||= { tries: 0, helped: 0 });
+  if (verdict === 'helped') { x.tries++; x.helped++; }
+  else if (verdict === 'not') x.tries++;
+  else if (verdict === 'fav') { for (const v of Object.values(all)) delete v.fav; x.fav = true; }
+  else if (verdict === 'unfav') delete x.fav;
+  return state;
+}
+/** A favorita (marcada por você) ou, sem marcação, a que mais ajudou (2+ vezes). */
+export function favoriteSwap(state, impulse) {
+  const all = state.strategies?.[impulse] || {};
+  const sw = IMPULSES[impulse]?.swaps || [];
+  const fav = Object.entries(all).find(([, v]) => v.fav);
+  if (fav) return sw.find((x) => x.id === fav[0]) || null;
+  const best = Object.entries(all).filter(([, v]) => v.helped >= 2 && v.helped / v.tries >= 0.6).sort((a, b) => b[1].helped - a[1].helped)[0];
+  return best ? sw.find((x) => x.id === best[0]) || null : null;
+}
+const PERIOD_NAME = { manha: 'de manhã', tarde: 'à tarde', noite: 'à noite' };
+/** Observação baseada nos seus registros; com poucos dados, só o que foi registrado. */
+export function strategyInsight(state, impulse) {
+  const all = state.strategies?.[impulse] || {};
+  const sw = IMPULSES[impulse]?.swaps || [];
+  const name = (id) => sw.find((x) => x.id === id)?.name || id;
+  const rated = Object.values(all).reduce((a, v) => a + v.tries, 0);
+  const events = state.logs.filter((l) => l.impulse === impulse && (l.type === 'habit' || l.type === 'relapse'));
+  const wins = events.filter((l) => l.type === 'habit').length;
+  if (rated >= 5 || events.length >= 5) {
+    const lines = [];
+    const best = Object.entries(all).filter(([, v]) => v.tries >= 2).sort((a, b) => b[1].helped / b[1].tries - a[1].helped / a[1].tries)[0];
+    if (best) lines.push(`“${name(best[0])}” ajudou em ${best[1].helped} de ${best[1].tries} vezes que você avaliou.`);
+    if (events.length >= 5) {
+      const c = {};
+      for (const l of events) { const per = periodOf(new Date(l.ts)); c[per] = (c[per] || 0) + 1; }
+      const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+      if (top && top[1] / events.length >= 0.5 && PERIOD_NAME[top[0]]) lines.push(`${top[1]} de ${events.length} vontades registradas foram ${PERIOD_NAME[top[0]]}.`);
+    }
+    if (lines.length) return { kind: 'pattern', lines };
+  }
+  const lines = [];
+  if (wins) lines.push(`${wins} ${wins === 1 ? 'vontade vencida registrada' : 'vontades vencidas registradas'}.`);
+  const tried = Object.entries(all).filter(([, v]) => v.tries);
+  if (tried.length) lines.push(`Avaliadas: ${tried.map(([k, v]) => `${name(k)} (${v.helped}/${v.tries})`).join(', ')}.`);
+  return { kind: 'few', lines: lines.length ? lines : ['Ainda sem registros. Use “Bateu vontade agora” quando ela aparecer.'] };
+}
+
+/**
+ * "Fechar meu dia" no cartão de um dia sem o hábito: passou sem (com ou sem vontade)
+ * conclui o item; "fumei"/"bebi" fecha o dia honestamente, com 0 XP.
+ */
+export function closeDay(state0, mid, outcome, opts = {}) {
+  const m = findMission(state0, mid);
+  if (!m?.quit) return { state: state0, ok: false };
+  const now = opts.now ?? Date.now();
+  const day = opts.day || dayKey(new Date(now));
+  if (outcome !== 'cedi') return logAction(state0, { missionId: mid, day, now, outcome });
+  if (relapsedOn(state0, m.quit, day)) return { state: state0, ok: false, dup: 'id' };
+  const state = clone(state0);
+  const before = snapshot(state);
+  const im = IMPULSES[m.quit];
+  const resist = state.missions.find((x) => x.impulse === m.quit && x.status === 'active');
+  const log = { id: uid('l'), day, ts: now, name: LAPSE_NAME[m.quit] || 'Cedi', w: im.attrs, attr: primaryAttr(im.attrs), xp: 0, type: 'relapse', impulse: m.quit, missionId: resist?.id || m.id, outcome: 'cedi', ...(im.sensitive ? { sensitive: m.quit } : {}) };
+  state.logs.push(log);
+  const dayDone = reconcileDay(state, day, now);
+  const quest = day === dayKey(new Date(now)) ? reconcileQuest(state, day) : null;
+  return { state, ok: true, log, gains: gainsBetween(before, snapshot(state)), dayDone, quest, reward: null };
+}
+
+// ---------------------------------------------------------------- foco de hoje
+
+/** Uma missão principal, até duas secundárias; o resto continua acessível. */
+export function todayFocus(state, now = new Date()) {
+  const day = dayKey(now);
+  const items = dayChecklist(state, day, day);
+  const isQuit = (it) => !!it.m.quit;
+  const pending = items.filter((it) => (it.status === 'pendente' || it.status === 'parcial') && !isQuit(it));
+  const ranked = pending.map((it) => ({ it, s: actionScore(state, it.m, now) })).sort((a, b) => b.s - a.s).map((x) => x.it);
+  const main = ranked[0] || null;
+  const second = ranked.slice(1, 3);
+  const shown = new Set([main, ...second].filter(Boolean).map((it) => it.m.id));
+  const rest = items.filter((it) => !shown.has(it.m.id) && !isQuit(it));
+  const quit = items.filter(isQuit);
+  const upkeep = state.missions.filter((m) => m.maintenance && m.status === 'active').map((m) => ({ m, status: dayStatus(state, { ...m, maintenance: false }, day, day) || (completionOf(state, m.id, day) ? 'concluida' : null) }));
+  return { main, second, rest, quit, upkeep, total: items.length };
+}
+
+// ---------------------------------------------------------------- grimório
+
+const median = (xs) => { const a = [...xs].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : null; };
+const EFFORT_NAME = { tranquilo: 'fácil', ok: 'na medida', puxado: 'pesado' };
+function notesOf(state, mid) {
+  const c = {};
+  for (const l of state.logs) if (l.missionId === mid && typeof l.meta?.note === 'string' && l.meta.note.trim()) { const k = l.meta.note.trim().toLowerCase(); c[k] = (c[k] || 0) + 1; }
+  return Object.entries(c).sort((a, b) => b[1] - a[1]);
+}
+/** O que o app aprendeu sobre você com esta missão (só dos seus registros). */
+export function missionLearned(state, m) {
+  const logs = state.logs.filter((l) => l.missionId === m.id && (l.type === 'complete' || l.type === 'small' || l.type === 'focus'));
+  const out = [];
+  if (m.favorite) out.push(`Sua favorita: ${m.favorite}.`);
+  const notes = notesOf(state, m.id);
+  if (notes.length) out.push(`Suas anotações: ${notes.slice(0, 3).map(([k, n]) => (n > 1 ? `${k} (${n}×)` : k)).join(', ')}.`);
+  if (logs.length >= 3) {
+    const h = median(logs.map((l) => new Date(l.ts).getHours()));
+    out.push(`Em ${logs.length} registros, você costuma fazer por volta das ${h}h.`);
+  }
+  const effs = state.logs.filter((l) => l.missionId === m.id && l.meta?.effort).map((l) => l.meta.effort);
+  for (const r of Object.values(m.reviews || {})) if (r?.effort) effs.push(r.effort);
+  if (effs.length >= 2) {
+    const c = {}; for (const e of effs) c[e] = (c[e] || 0) + 1;
+    const top = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+    out.push(`Esforço que você mais relatou: ${EFFORT_NAME[top[0]] || top[0]}.`);
+  }
+  const rpe = state.logs.filter((l) => l.missionId === m.id && Number.isFinite(l.meta?.rpe)).map((l) => l.meta.rpe);
+  if (rpe.length >= 2) out.push(`Esforço percebido típico: ${median(rpe)} de 10.`);
+  if (!out.length) out.push(logs.length ? `${logs.length} ${logs.length === 1 ? 'registro' : 'registros'} até aqui.` : 'Ainda sem registros suficientes para tirar conclusões.');
+  return out;
+}
+export function grimoire(state) {
+  const out = [];
+  const byId = new Map(state.missions.map((m) => [m.id, m]));
+  for (const s of state.seals || []) {
+    const from = addDays(s.day, -(s.days - 1));
+    const logs = state.logs.filter((l) => l.day >= from && l.day <= s.day && l.xp > 0 && l.missionId && l.type !== 'day');
+    const c = {}; for (const l of logs) c[l.missionId] = (c[l.missionId] || 0) + 1;
+    const top = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => byId.get(id)?.name).filter(Boolean);
+    out.push({ id: s.id, kind: 'selo', icon: 'flame', title: `Selo de ${s.days} dias`, day: s.day, logs: logs.map((l) => l.id),
+      learned: [`Quest diária zerada ${s.days} dias seguidos, de ${from} a ${s.day}.`, ...(top.length ? [`O que mais sustentou a sequência: ${top.join(', ')}.`] : [])] });
+  }
+  for (const m of state.missions) {
+    for (const x of m.stageLog || []) {
+      const logs = state.logs.filter((l) => l.missionId === m.id && l.day <= x.day && l.xp > 0).slice(-10);
+      out.push({ id: `dom:${m.id}:${x.stage}`, kind: 'dominio', icon: m.icon, title: `${STAGES[x.stage].name} · ${m.name}`, day: x.day, missionId: m.id, logs: logs.map((l) => l.id), learned: missionLearned(state, m) });
+    }
+  }
+  for (const imp of Object.keys(state.strategies || {})) {
+    const fav = favoriteSwap(state, imp);
+    if (!fav) continue;
+    const logs = state.logs.filter((l) => l.impulse === imp && l.swap === fav.id);
+    const v = state.strategies[imp][fav.id] || { tries: 0, helped: 0 };
+    out.push({ id: `estr:${imp}`, kind: 'estrategia', icon: fav.icon, title: `${IMPULSES[imp].label}: ${fav.name}`, day: logs.length ? logs[logs.length - 1].day : null, sensitive: !!IMPULSES[imp].sensitive, logs: logs.map((l) => l.id),
+      learned: [v.tries ? `Ajudou em ${v.helped} de ${v.tries} vezes que você avaliou.` : 'Sua estratégia escolhida para a próxima vontade.', ...strategyInsight(state, imp).lines.filter((t) => !t.startsWith('“'))] });
+  }
+  for (const k of state.marcos || []) {
+    const [kind, id] = k.split(':');
+    const x = (kind === 'frame' ? FRAMES : EMBLEMS).find((y) => y.id === id);
+    if (x) out.push({ id: `marco:${k}`, kind: 'marco', icon: kind === 'emblem' ? x.icon : 'star', title: `${kind === 'frame' ? 'Moldura' : 'Emblema'} ${x.name}`, day: null, logs: [], learned: [`Conquistado por: ${reqText(x.req).toLowerCase()}.`] });
+  }
+  return out.sort((a, b) => (b.day || '') .localeCompare(a.day || ''));
+}
+export function setNote(state0, id, text) {
+  const state = clone(state0);
+  state.notes = { ...(state.notes || {}) };
+  const t = String(text || '').trim().slice(0, 280);
+  if (t) state.notes[id] = t; else delete state.notes[id];
+  return state;
 }
 
 // ---------------------------------------------------------------- backup, validação e migração
@@ -1925,6 +2334,7 @@ function cleanLog(l, warn) {
   if (INTENSITY[l.intensity]) out.intensity = l.intensity;
   if (l.bonus) out.bonus = true;
   if (l.partial) out.partial = true;
+  if (['sem-vontade', 'venci', 'cedi'].includes(l.outcome)) out.outcome = l.outcome;
   if (typeof l.swap === 'string') out.swap = l.swap.replace(/[^\w]/g, '').slice(0, 20);
   if (l.link != null) out.link = safeId(l.link);
   if (out.missionId != null) out.missionId = safeId(out.missionId);
@@ -1939,6 +2349,7 @@ function cleanLog(l, warn) {
     if (typeof l.meta.note === 'string') out.meta.note = l.meta.note.slice(0, 300);
     if (typeof l.meta.task === 'string') out.meta.task = l.meta.task.slice(0, 80);
     if (['tranquilo', 'ok', 'puxado'].includes(l.meta.effort)) out.meta.effort = l.meta.effort;
+    if (Number.isInteger(l.meta.rpe) && l.meta.rpe >= 0 && l.meta.rpe <= 10) out.meta.rpe = l.meta.rpe;
   }
   return out;
 }
@@ -2002,7 +2413,7 @@ export function parseBackup(input, today = dayKey()) {
       }
       return cleanLog(l, warnings);
     }).filter(Boolean);
-    st.missions = data.missions.filter((m) => m && m.id).map((m) => makeMission(m));
+    st.missions = data.missions.filter((m) => m && m.id).map((m) => makeMission(restoreHardened(makeMission(m))));
     st.profile = data.profile && typeof data.profile === 'object' ? { ...normProfile(data.profile), onboarded: !!data.profile.onboarded } : null;
     st.dayMarks = data.dayMarks && typeof data.dayMarks === 'object' ? data.dayMarks : {};
     st.challenges = {};
@@ -2020,10 +2431,21 @@ export function parseBackup(input, today = dayKey()) {
     if (Array.isArray(data.seals)) st.seals = data.seals.filter((x) => x && QUEST_LENGTHS.includes(Number(x.days)) && isDayKey(x.day)).map((x) => ({ id: safeId(x.id), days: Number(x.days), day: x.day }));
     const q = data.quest;
     if (q && typeof q === 'object' && QUEST_LENGTHS.includes(Number(q.days)) && isDayKey(q.start)) st.quest = { id: safeId(q.id || 'q'), days: Number(q.days), start: q.start, checked: isDayKey(q.checked) ? q.checked : q.start, attempt: Math.max(1, Number(q.attempt) || 1), best: Number(q.best) || 0, status: ['active', 'done', 'abandoned'].includes(q.status) ? q.status : 'active', since: isDayKey(q.since) ? q.since : q.start, ...(isDayKey(q.doneDay) ? { doneDay: q.doneDay } : {}) };
+    if (data.strategies && typeof data.strategies === 'object') {
+      st.strategies = {};
+      for (const [imp, all] of Object.entries(data.strategies)) {
+        if (!IMPULSES[imp] || !all || typeof all !== 'object') continue;
+        for (const [sid, v] of Object.entries(all)) {
+          if (!IMPULSES[imp].swaps.some((x) => x.id === sid) || !v) continue;
+          (st.strategies[imp] ||= {})[sid] = { tries: Math.max(0, Number(v.tries) || 0), helped: Math.max(0, Number(v.helped) || 0), ...(v.fav ? { fav: true } : {}) };
+        }
+      }
+    }
+    if (data.notes && typeof data.notes === 'object') st.notes = Object.fromEntries(Object.entries(data.notes).filter(([, v]) => typeof v === 'string').map(([k, v]) => [safeId(k), v.slice(0, 280)]));
     if (Array.isArray(data.marcos)) st.marcos = data.marcos.filter((k) => typeof k === 'string' && /^(frame|emblem):[a-z]+$/.test(k));
     if (FRAMES.some((f) => f.id === ds.frame)) st.settings.frame = ds.frame;
     if (EMBLEMS.some((f) => f.id === ds.emblem)) st.settings.emblem = ds.emblem;
-    st.upgraded = 3;
+    st.upgraded = 4;
     return { ok: true, state: dedupeIds(st), kind: 'cronica', warnings };
   }
   if (Array.isArray(data.logs) || Array.isArray(data.missions)) {
@@ -2032,7 +2454,7 @@ export function parseBackup(input, today = dayKey()) {
     const lp = legacyProfile(data.profile);
     if (lp) st.profile = { ...lp, onboarded: false };
     st.migration = { from: 'trilha-v1', at: Date.now(), logs: st.logs.length, missions: st.missions.length };
-    st.upgraded = 3;
+    st.upgraded = 4;
     return { ok: true, state: dedupeIds(st), kind: 'trilha', warnings };
   }
   return { ok: false, errors: ['Não encontrei missões nem registros neste arquivo.'] };
@@ -2062,8 +2484,10 @@ export function mergeState(cur0, inc, opts = {}) {
   if (inc.profile && (!cur.profile || opts.replaceProfile || (!cur.profile.onboarded && inc.profile.onboarded))) cur.profile = inc.profile;
   if (inc.migration && !cur.migration) cur.migration = inc.migration;
   if (inc.penaltiesSince && (!cur.penaltiesSince || inc.penaltiesSince < cur.penaltiesSince)) cur.penaltiesSince = inc.penaltiesSince;
-  if ((inc.tier || 0) > (cur.tier || 0)) { cur.tier = inc.tier; cur.tierHistory = inc.tierHistory || cur.tierHistory; hardenAll(cur); }
+  if ((inc.tier || 0) > (cur.tier || 0)) { cur.tier = inc.tier; cur.tierHistory = inc.tierHistory || cur.tierHistory; }
   cur.marcos = [...new Set([...(cur.marcos || []), ...(inc.marcos || [])])];
+  if (inc.strategies && !cur.strategies) cur.strategies = inc.strategies;
+  if (inc.notes) cur.notes = { ...inc.notes, ...(cur.notes || {}) };
   const sealIds = new Set((cur.seals || []).map((x) => x.id));
   cur.seals = [...(cur.seals || []), ...(inc.seals || []).filter((x) => !sealIds.has(x.id))];
   if (inc.quest && !cur.quest) cur.quest = inc.quest;

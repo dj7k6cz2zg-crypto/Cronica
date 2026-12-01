@@ -1,6 +1,6 @@
 // Service worker do Crônica: guarda o app para uso offline depois do primeiro carregamento.
 // Ao publicar uma nova versão, altere VERSION para renovar o cache.
-const VERSION = 'cronica-2.9.7';
+const VERSION = 'cronica-3.0.0';
 const FILES = [
   './',
   'index.html',
@@ -8,6 +8,7 @@ const FILES = [
   'css/app.css',
   'js/app.js',
   'js/engine.js',
+  'js/cards.js',
   'js/util.js',
   'js/store.js',
   'js/anim.js',
@@ -31,7 +32,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    const old = (await caches.keys()).filter((k) => k.startsWith('cronica-') && k !== VERSION);
+    const old = (await caches.keys()).filter((k) => k.startsWith('cronica-3.0.0') && k !== VERSION);
     await Promise.all(old.map((k) => caches.delete(k)));
     await self.clients.claim();
     // Havia versão anterior: recarrega as telas abertas para ninguém ficar preso no app antigo.

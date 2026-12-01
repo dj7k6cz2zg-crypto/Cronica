@@ -20,7 +20,7 @@ export function load() {
       if (st && st.app === 'cronica' && Array.isArray(st.logs)) return { state: upgradeState({ ...emptyState(), ...st }), fresh: false };
     } catch { /* cai para estado vazio, sem apagar o bruto */ try { localStorage.setItem(activeKey() + '-corrompido-' + Date.now(), raw); } catch {} }
   }
-  let state = { ...emptyState(), upgraded: 3 };
+  let state = { ...emptyState(), upgraded: 4 };
   // Mesmo domínio da Trilha? Migra de verdade, sem apagar a chave antiga.
   if (!isDemo()) {
     const old = safeGet(LEGACY_KEY);
