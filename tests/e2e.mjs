@@ -96,6 +96,10 @@ await step('Conversa inicial: voltar e pular funcionam', async () => {
   assert.ok(await p.locator('.opt:has-text("Aprendizado e estudos")').count() && await p.locator('.opt:has-text("Trabalho e carreira")').count(), 'novas categorias nas prioridades');
   await p.locator('[data-act=onb-back]').click();
   assert.equal(await p.locator('.opt.on[data-v=foco]').count(), 1, 'resposta mantida ao voltar');
+  await p.locator('[data-act=onb-set-goal][data-v=carreira]').click();
+  assert.equal(await p.locator('.opt.on .badge').allInnerTexts().then((t) => t.join(',')), '1,2', 'até 3 objetivos, numerados');
+  await p.locator('[data-act=onb-set-goal][data-v=foco]').click();
+  await p.locator('[data-act=onb-set-goal][data-v=carreira]').click();
   await p.locator('[data-act=onb-back]').click(); // volta ao início
 });
 

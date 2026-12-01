@@ -129,6 +129,11 @@ export const GOALS = {
   carreira: { label: 'Crescer no trabalho', hint: 'A tarefa mais importante primeiro, foco e finanças em dia.', items: ['prioridade', 'planejar', 'foco', 'financas', 'agua'], water: 2000 },
 };
 export const DAY_XP = 20;
+export const goalsOf = (p) => (Array.isArray(p?.goals) && p.goals.length ? p.goals : p?.goal ? [p.goal] : []).filter((k) => GOALS[k]);
+export function goalsLabel(p) {
+  const ls = goalsOf(p).map((k) => GOALS[k].label.toLowerCase());
+  return ls.length > 1 ? `${ls.slice(0, -1).join(', ')} e ${ls[ls.length - 1]}` : ls[0] || GOALS.saude.label.toLowerCase();
+}
 const TRIGGER_XP = 5;
 
 // Vontades que a pessoa pode escolher acompanhar (todas desligadas por padrão).
@@ -1204,7 +1209,8 @@ export function normProfile(p0) {
   for (const k of ['wake', 'sleep', 'workStart', 'workEnd', 'wakeOff', 'sleepOff']) p[k] = okTime(p[k]) || undefined;
   delete p.timeNormal; delete p.timeBusy; delete p.periods; delete p.weekendPeriods; delete p.weekendDifferent;
   if (typeof p.name !== 'string') p.name = ''; else p.name = p.name.slice(0, 30);
-  if (!GOALS[p.goal]) delete p.goal;
+  const gl = (Array.isArray(p.goals) ? p.goals : p.goal ? [p.goal] : []).filter((k, i, a) => GOALS[k] && a.indexOf(k) === i).slice(0, 3);
+  if (gl.length) { p.goals = gl; p.goal = gl[0]; } else { delete p.goals; delete p.goal; }
   p.waterTarget = [1500, 2000, 2500, 3000, 3500].includes(Number(p.waterTarget)) ? Number(p.waterTarget) : undefined;
   delete p.timeBusy; delete p.waterTriggers;
   const tr = { ...(p.training && typeof p.training === 'object' ? p.training : {}) };
@@ -1265,18 +1271,18 @@ export function modalityMission(p, key, cfg = {}) {
 
 // Itens que os objetivos combinam no checklist diário. Cada um tem ação concreta,
 // critério simples e motivo ligado às respostas.
-function itemBuilders(p) {
+function itemBuilders(p, gk) {
   const r = routine(p);
   const days = r.workDays.length ? [...r.workDays] : ALL_DAYS; // tarefas de trabalho só em dias de trabalho
   const per = ['manha'];
   const evening = true;
-  const g = GOALS[p.goal] || GOALS.saude;
+  const g = GOALS[gk] || GOALS[goalsOf(p)[0]] || GOALS.saude;
   // Tempo livre real decide o tamanho do estudo (descontando treino).
   const work = r.workDays.length > 0;
   const freeEve = freeWindows(p, work).filter(([s]) => s >= 14 * 60).reduce((a, [s, e]) => a + e - s, 0) - 45;
   const studyMin = freeEve >= 150 ? 30 : freeEve >= 75 ? 20 : 15;
   const goalTxt = `Para ${g.label.toLowerCase()}`;
-  const water = p.waterTarget || g.water;
+  const water = p.waterTarget || Math.max(...(goalsOf(p).length ? goalsOf(p) : ['saude']).map((k) => GOALS[k].water));
   const tDays = trainingDays(p);
   const restDays = ALL_DAYS.filter((d) => !tDays.includes(d));
   const focusMin = 25;
@@ -1357,8 +1363,8 @@ export function setModality(state0, key, cfg, today = dayKey()) {
 // Plano = checklist diário do objetivo + treinos informados + prioridades não cobertas + vontades.
 export function generatePlan(p0, today = dayKey()) {
   const p = normProfile(p0);
-  const g = GOALS[p.goal] || GOALS.saude;
-  const b = itemBuilders(p);
+  const goals = goalsOf(p).length ? goalsOf(p) : ['saude'];
+  const b = itemBuilders(p, goals[0]);
   const missions = [];
   const seen = new Set();
   const add = (base, score) => {
@@ -1369,21 +1375,28 @@ export function generatePlan(p0, today = dayKey()) {
   // Treino: uma missão por modalidade informada; se o objetivo pede treino e não há nenhuma, propõe uma.
   const mods = Object.entries(p.training.mods || {}).filter(([k, c]) => ACTIVITIES[k] && modalityDays(p, c).length);
   for (const [k, c] of mods) add(modalityMission(p, k, c), 95);
-  g.items.forEach((it, i) => {
-    if (it === 'treino') {
-      if (!mods.length && g.train) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95);
-      return;
-    }
-    add(b[it](), 90 - i * 5);
+  // Até 3 objetivos: os itens se intercalam por importância (1º item de cada objetivo,
+  // depois os 2ºs...), sem repetir; o motivo cita o objetivo que trouxe o item.
+  goals.forEach((gk, r) => {
+    const g = GOALS[gk];
+    const bg = itemBuilders(p, gk);
+    g.items.forEach((it, i) => {
+      if (it === 'treino') {
+        if (!mods.length && g.train && !missions.some((m) => m.area === 'treino' && m.activity !== 'caminhada')) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95 - r);
+        return;
+      }
+      add(bg[it](), 90 - i * 6 - r * 2);
+    });
   });
   // Prioridades e dificuldades que o objetivo ainda não cobre entram em seguida.
   // Suas prioridades explícitas vencem os itens padrão do objetivo no limite de 6.
   for (const a of [...(p.priorities || []), ...(p.hard || [])]) if (AREA_ITEM[a]) add(b[AREA_ITEM[a]](), Math.max(65, areaScore(p, a)));
   if ((p.priorities || []).includes('impulsos') && !TRACKABLE.some((k) => p.track[k])) add(catalog(p).impulsos[0](), 40);
   for (const k of TRACKABLE.filter((x) => p.track[x])) { missions.push(impulseMission(k, p, today)); seen.add(`resist-${k}`); }
-  // Checklist enxuto: no máximo 6 itens marcados por dia (o resto fica de fora até você incluir).
+  // Checklist enxuto: 6 itens por dia, +1 por objetivo extra (máx. 8).
+  const cap = 5 + goals.length;
   const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit').sort((a, c) => c.score - a.score);
-  for (const m of daily.slice(6)) missions.splice(missions.indexOf(m), 1);
+  for (const m of daily.slice(cap)) missions.splice(missions.indexOf(m), 1);
   scheduleTimes(p, missions);
   missions.sort((a, c) => c.score - a.score);
   return { missions, summary: planSummary(p, missions) };
@@ -1391,14 +1404,13 @@ export function generatePlan(p0, today = dayKey()) {
 
 export function planSummary(p0, missions) {
   const p = normProfile(p0);
-  const g = GOALS[p.goal] || GOALS.saude;
   const items = missions.filter((m) => !m.impulse && m.kind !== 'habit');
   const low = (t) => t.charAt(0).toLowerCase() + t.slice(1);
   const daily = items.filter((m) => m.days.length === 7).map((m) => low(m.name));
   const other = items.filter((m) => m.days.length < 7).map((m) => `${low(m.name)} (${fmtDays(m.days)})`);
   const all = [...daily, ...other];
   const list = all.length > 1 ? `${all.slice(0, -1).join(', ')} e ${all[all.length - 1]}` : all[0] || 'registros rápidos';
-  return `Para ${g.label.toLowerCase()}, seu checklist: ${list}.`;
+  return `Para ${goalsLabel(p)}, seu checklist: ${list}.`;
 }
 
 // Aplica um plano novo preservando histórico: missões do plano anterior que

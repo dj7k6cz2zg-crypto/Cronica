@@ -377,3 +377,19 @@ test('vontade com troca: XP de Disciplina + XP da troca nos atributos dela; desf
   const sum = E.weekSummary(r.state, weekStart(MON), MON, { hideSensitive: false });
   assert.ok(sum.lines.some((l) => /segurou a vontade 2 vezes/.test(l.text)), JSON.stringify(sum.lines));
 });
+
+test('até 3 objetivos: checklists se juntam sem repetir, na ordem de importância', () => {
+  const p = { goals: ['massa', 'carreira'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 4, days: [1, 2, 4, 5], minutes: 60 } } } };
+  const r = E.generatePlan(p, MON);
+  const names = r.missions.map((m) => m.name);
+  assert.ok(names.includes('Proteína em 3 refeições') && names.includes('Avance a tarefa mais importante'), names.join(' | '));
+  assert.equal(names.filter((n) => /água/.test(n)).length, 1, 'água uma vez só');
+  assert.ok(names.includes('Beba 2,5 L de água'), 'maior meta de água entre os objetivos');
+  assert.equal(r.missions.filter((m) => !m.impulse && m.kind !== 'habit').length, 7, '6 + 1 por objetivo extra');
+  assert.match(r.summary, /^Para ganhar massa muscular e crescer no trabalho, seu checklist:/);
+  assert.match(r.missions.find((m) => m.template === 'prioridade').reason, /crescer no trabalho/);
+  const three = E.generatePlan({ goals: ['massa', 'carreira', 'sono', 'foco'], workDays: [1, 2, 3, 4, 5] }, MON);
+  assert.deepEqual(E.normProfile({ goals: ['massa', 'carreira', 'sono', 'foco'] }).goals, ['massa', 'carreira', 'sono'], 'no máximo 3');
+  assert.ok(three.missions.filter((m) => !m.impulse && m.kind !== 'habit').length <= 8);
+  assert.deepEqual(E.normProfile({ goal: 'saude' }).goals, ['saude'], 'perfil antigo com 1 objetivo continua valendo');
+});

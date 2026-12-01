@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -188,10 +188,10 @@ function viewHoje() {
     html += `<div class="banner">${ic('download', 'sm')}<span class="grow small">Para usar como app: no Safari, Compartilhar → <b>Adicionar à Tela de Início</b>.</span><button class="icon-btn sm" data-act="hide-install" aria-label="Fechar">${ic('x', 'sm')}</button></div>`;
   }
   if (state.timer) html += timerCard();
-  const goal = E.GOALS[state.profile?.goal];
+  const goal = E.goalsOf(state.profile).length ? E.goalsOf(state.profile).map((k) => E.GOALS[k].label).join(' · ') : null;
   if (!goal) html += `<section class="card ornate"><div class="kicker">Novo</div><p class="mt-s">Escolha seu objetivo e o Crônica monta um checklist diário de missões para ele.</p><button class="btn block mt" data-act="choose-goal">${ic('star')} Escolher objetivo</button></section>`;
   html += `<section class="card ornate daycard ${full ? 'full' : ''}">
-    <div class="row"><div class="grow"><div class="kicker">${goal ? esc(goal.label) : 'Checklist de hoje'}</div>
+    <div class="row"><div class="grow"><div class="kicker">${goal ? esc(goal) : 'Checklist de hoje'}</div>
     <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— dia completo!' : 'feitas'}</div></div>
     <div class="dc-bonus ${full ? 'on' : ''}">${ic('star')}<span>+${E.DAY_XP} XP</span></div></div>
     <div class="bar thick mt-s"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></div>
@@ -1201,10 +1201,11 @@ function renderOnboarding() {
         ${onb.editing ? '<button class="btn block quiet" data-act="onb-cancel">Cancelar</button>' : `<div class="row center-x"><button class="link" data-act="open-demo">Ver demonstração</button><button class="link" data-act="onb-import">Restaurar backup</button></div>`}
       </div><input type="file" id="import-file-onb" accept="application/json,.json,text/plain" hidden></div>`;
     case 'objetivo':
-      q = 'Qual é o seu objetivo principal?';
-      hint = 'O app monta um checklist diário de missões concretas para esse objetivo. Dá para trocar qualquer item depois.';
-      body = `<div class="opt-list">${Object.entries(E.GOALS).map(([k, g]) => `<button class="opt ${p.goal === k ? 'on' : ''}" data-act="onb-set-goal" data-v="${k}"><span><b>${g.label}</b><br><span class="small muted">${g.hint}</span></span>${p.goal === k ? '<span class="badge">✓</span>' : ''}</button>`).join('')}</div>`;
-      canNext = !!p.goal; canSkip = false;
+      q = 'Quais são seus objetivos?';
+      hint = 'Escolha até 3, na ordem de importância. O app junta os checklists sem repetir itens — dá para trocar qualquer item depois.';
+      p.goals ||= p.goal ? [p.goal] : [];
+      body = `<div class="opt-list">${Object.entries(E.GOALS).map(([k, g]) => { const i = p.goals.indexOf(k); return `<button class="opt ${i >= 0 ? 'on' : ''}" data-act="onb-set-goal" data-v="${k}"><span><b>${g.label}</b><br><span class="small muted">${g.hint}</span></span>${i >= 0 ? `<span class="badge">${i + 1}</span>` : ''}</button>`; }).join('')}</div>`;
+      canNext = p.goals.length > 0; canSkip = false;
       break;
     case 'prioridades':
       q = 'Quais são suas três prioridades agora?';
@@ -1262,8 +1263,9 @@ function renderOnboarding() {
       q = 'Só alguns detalhes práticos';
       hint = 'Gatilhos reais funcionam melhor que lembretes genéricos.';
       const s = new Set([...(p.priorities || []), ...(p.hard || [])]);
-      const g = E.GOALS[p.goal] || E.GOALS.saude;
-      if (!p.waterTarget) p.waterTarget = g.water;
+      const gks = (p.goals?.length ? p.goals : [p.goal]).filter((k) => E.GOALS[k]);
+      const g = { items: gks.flatMap((k) => E.GOALS[k].items) };
+      if (!p.waterTarget) p.waterTarget = Math.max(2000, ...gks.map((k) => E.GOALS[k].water));
       body += `<div class="field"><span>Meta de água por dia</span>${chipSet('waterTarget', [1500, 2000, 2500, 3000, 3500], p.waterTarget, (v) => E.fmtAmount(v, 'ml'), false)}
         <p class="tiny muted mt-s">Você toca +250 ml a cada copo; bateu a meta, o item do checklist conclui.</p></div>`;
       if (s.has('alimentacao') || g.items.includes('salada')) {
@@ -1672,7 +1674,16 @@ const handlers = {
     persistOnb(); render(); ui.justMod = null;
   },
   'onb-track': (t) => { onb.p.track = { ...onb.p.track, [t.dataset.k]: !onb.p.track[t.dataset.k] }; persistOnb(); render(); },
-  'onb-set-goal': (t) => { onb.p.goal = t.dataset.v; onb.p.waterTarget = E.GOALS[t.dataset.v].water; persistOnb(); render(); },
+  'onb-set-goal': (t) => {
+    const g = (onb.p.goals ||= onb.p.goal ? [onb.p.goal] : []);
+    const k = t.dataset.v, i = g.indexOf(k);
+    if (i >= 0) g.splice(i, 1);
+    else if (g.length < 3) g.push(k);
+    else { A.shake(t); toastText('No máximo 3 objetivos. Toque em um para tirar.'); return; }
+    onb.p.goal = g[0] || null;
+    onb.p.waterTarget = g.length ? Math.max(...g.map((x) => E.GOALS[x].water)) : null;
+    persistOnb(); render();
+  },
   'onb-swap': (t) => { const a = t.dataset.area; onb.p.variants[a] = (onb.p.variants[a] || 0) + 1; persistOnb(); render(); },
   'onb-remove': (t) => {
     const k = t.dataset.t, r = onb.p.removed, i = r.indexOf(k);
