@@ -343,6 +343,27 @@ await step('Restaurar backup em aparelho novo', async () => {
   await c.close();
 });
 
+await step('Arrastar painel para baixo fecha; arrasto curto volta', async () => {
+  const c = await mkctx(); const q = await c.newPage();
+  const st = await getState(p);
+  await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
+  const cdp = await c.newCDPSession(q);
+  const drag = async (from, to, steps, ms) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: from }] });
+    for (let i = 1; i <= steps; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: from + ((to - from) * i) / steps }] }); await q.waitForTimeout(ms); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await q.waitForTimeout(450);
+  };
+  await q.locator('[data-act=settings]').click(); await q.waitForTimeout(400);
+  const top = await q.locator('.sheet').evaluate((e) => e.getBoundingClientRect().top);
+  await drag(top + 20, top + 70, 10, 40); // curto e lento
+  assert.equal(await q.locator('.sheet').count(), 1, 'arrasto curto não fecha');
+  assert.equal(await q.locator('.sheet').evaluate((e) => e.style.transform), '', 'volta para o lugar');
+  await drag(top + 20, top + 260, 8, 16); // longo
+  assert.equal(await q.locator('#sheet-root .scrim').count(), 0, 'arrasto longo fecha');
+  await c.close();
+});
+
 await step('Sem erros de JavaScript na página', async () => { assert.deepEqual(errors, []); });
 
 await browser.close();

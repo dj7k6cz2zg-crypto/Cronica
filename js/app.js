@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.1.1';
+const VERSION = '2.1.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -436,16 +436,56 @@ function openSheet(html, onMount, onClose) {
   root.innerHTML = `<div class="scrim ${replacing ? 'swap' : ''}" data-act="sheet-scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div><button class="sheet-x" data-act="sheet-close" aria-label="Fechar">${ic('x', 'sm')}</button>${html}</div></div>`;
   // iOS só entrega toques em elementos "clicáveis": escuta direto no fundo.
   root.firstElementChild.addEventListener('click', (e) => { if (e.target === e.currentTarget) closeSheet(); });
+  enableDragToClose(root.firstElementChild);
   sheetOnClose = onClose || null;
   if (onMount) onMount($('.sheet', root));
 }
-function closeSheet() {
+function closeSheet(dragged = false) {
   const root = $('#sheet-root');
   const scrim = root.firstElementChild;
   if (!scrim || scrim.classList.contains('closing')) return;
   if (A.reduced()) root.innerHTML = '';
-  else { scrim.classList.add('closing'); setTimeout(() => { if (root.firstElementChild === scrim) root.innerHTML = ''; }, 200); }
+  else {
+    // Arrastado: continua do ponto onde o dedo soltou até sair da tela.
+    scrim.classList.add('closing', ...(dragged ? ['dragged'] : []));
+    setTimeout(() => { if (root.firstElementChild === scrim) root.innerHTML = ''; }, dragged ? 240 : 200);
+  }
   if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
+}
+
+// Arrastar o painel para baixo fecha (como nos apps do iPhone).
+function enableDragToClose(scrim) {
+  const sheet = scrim.querySelector('.sheet');
+  let y0 = null, t0 = 0, dy = 0, dragging = false;
+  sheet.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || e.target.closest('input, textarea, select')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0; dragging = false;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const d = e.touches[0].clientY - y0;
+    if (!dragging) {
+      if (d > 8 && sheet.scrollTop <= 0) { dragging = true; y0 += d; sheet.classList.add('dragging'); }
+      else if (Math.abs(d) > 8) { y0 = null; return; } // é rolagem normal do conteúdo
+      else return;
+    }
+    e.preventDefault();
+    dy = Math.max(0, e.touches[0].clientY - y0);
+    sheet.style.transform = `translateY(${dy}px)`;
+    scrim.style.backgroundColor = `rgba(4, 8, 5, ${(0.65 * (1 - Math.min(1, dy / 420))).toFixed(3)})`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!dragging) return;
+    dragging = false;
+    sheet.classList.remove('dragging');
+    const speed = dy / Math.max(1, Date.now() - t0);
+    if (dy > 110 || (speed > 0.5 && dy > 40)) closeSheet(true);
+    else { sheet.style.transform = ''; scrim.style.backgroundColor = ''; }
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
 }
 const openSheetEl = () => $('#sheet-root .scrim:not(.closing) .sheet');
 

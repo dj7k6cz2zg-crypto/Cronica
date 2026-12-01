@@ -453,3 +453,11 @@ textarea.input { min-height: 96px; resize: vertical; }
 .sheet { cursor: auto; }
 .sheet-x { position: absolute; top: 10px; right: calc(12px + var(--sar)); width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-soft); background: rgba(11,19,14,.6); color: var(--parch-2); display: grid; place-items: center; z-index: 2; }
 .sheet h1 { padding-right: 44px; }
+
+/* Arrastar para fechar */
+.sheet { transition: transform .28s cubic-bezier(.2,.8,.2,1); overscroll-behavior: contain; touch-action: pan-y; }
+.sheet.dragging { transition: none; }
+.scrim { transition: background-color .25s; }
+.sheet .grab { width: 48px; height: 5px; margin: 0 auto 14px; box-shadow: 0 0 0 10px transparent; }
+.scrim.closing.dragged { animation: fadeOut .24s forwards; }
+.scrim.closing.dragged .sheet { animation: none; transition: transform .24s cubic-bezier(.4,0,1,1); transform: translateY(110%) !important; }
