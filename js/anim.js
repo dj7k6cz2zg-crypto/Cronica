@@ -131,7 +131,7 @@ export function levelUp(title, sub) {
         <g class="core">
           <circle cx="115" cy="115" r="38" fill="url(#g-gold)" stroke="#f6e2a6" stroke-width="2"/>
           <circle cx="115" cy="115" r="31" fill="none" stroke="#6e4520" stroke-width="1.5"/>
-          <text x="115" y="126" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="700" font-size="32" fill="#2a1a08">${Number(sub?.level) || ''}</text>
+          <text x="115" y="126" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="700" font-size="32" fill="#2a1a08">${/^(\d{1,3}|✓)$/.test(String(sub?.level)) ? sub.level : ''}</text>
         </g>
       </svg>
       <div class="msg"></div>

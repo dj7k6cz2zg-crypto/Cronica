@@ -35,6 +35,8 @@ const mkctx = (o = {}) => browser.newContext({ viewport: { width: 375, height: 6
 async function onboard(p, a) {
   const click = async (sel) => { await p.locator(sel).first().click(); await p.waitForTimeout(60); };
   await click('text=Começar');
+  await click(`[data-act=onb-set-goal][data-v=${a.goal}]`);
+  await click('[data-act=onb-next]');
   for (const x of a.prio) await click(`.opt:has-text("${x}")`);
   await click('[data-act=onb-next]');
   for (const x of a.easy) await click(`.opt:has-text("${x}")`);
@@ -66,8 +68,8 @@ const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronic
 const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
 const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
 
-const A = { prio: ['Hidratação', 'Alimentação', 'Sono'], easy: ['Treino'], hard: ['Hidratação'], train: 'musculacao', trainDays: [1, 2, 4, 5], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', track: ['cigarro', 'alcool'] };
-const B = { prio: ['Foco', 'Organização', 'Recuperação'], easy: [], hard: ['Foco'], train: null, days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
+const A = { goal: 'gordura', prio: ['Hidratação', 'Alimentação', 'Sono'], easy: ['Treino'], hard: ['Hidratação'], train: 'musculacao', trainDays: [1, 2, 4, 5], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', track: ['cigarro', 'alcool'] };
+const B = { goal: 'foco', prio: ['Foco', 'Organização', 'Recuperação'], easy: [], hard: ['Foco'], train: null, days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
 
 const ctx = await mkctx();
 const p = await ctx.newPage();
@@ -98,29 +100,32 @@ await step('Perfil B recebe plano diferente', async () => {
   const c2 = await mkctx(); const p2 = await c2.newPage();
   await p2.goto(URL0); planB = await onboard(p2, B);
   assert.notEqual(planA.sentence, planB.sentence);
-  assert.ok(planB.names.some((n) => /foco/i.test(n)) && !planB.names.some((n) => /água/i.test(n)));
-  assert.ok(planA.names.some((n) => /Água/.test(n)) && planA.names.some((n) => /Salada/.test(n)));
+  assert.ok(planB.names.some((n) => /foco/i.test(n)) && !planB.names.some((n) => /salada/i.test(n)));
+  assert.ok(planA.names.some((n) => /água/i.test(n)) && planA.names.some((n) => /salada/i.test(n)) && planA.names.some((n) => /fruta/i.test(n)));
   const st = await getState(p2);
   assert.equal(st.missions.find((m) => m.template === 'organizacao').period, 'noite');
   await c2.close();
 });
 if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-hoje.png' });
 
-await step('Água, salada e escolha de disciplina em um toque cada', async () => {
-  await p.locator('.qbtn:has-text("Bebi água")').click(); await p.waitForTimeout(500);
-  await p.locator('.qbtn:has-text("Salada")').click(); await p.waitForTimeout(500);
+await step('Checklist: copo de água, salada e escolha de disciplina em um toque cada', async () => {
+  assert.match(await p.locator('.daycard').innerText(), /0 de \d+ feitas/);
+  await p.locator('.plus[data-id=tpl-agua]').click(); await p.waitForTimeout(500);
+  assert.match(await p.locator('.check:has(.plus[data-id=tpl-agua])').innerText(), /250 ml \/ 2 L/);
+  await p.locator('.cbox[data-id=tpl-salada]').click(); await p.waitForTimeout(500);
   await p.locator('.qbtn:has-text("Não fumei")').click(); await p.waitForTimeout(500);
   const st = await getState(p);
-  assert.equal(xpOf(st, 'vitalidade'), 15); assert.equal(xpOf(st, 'disciplina'), 15);
+  assert.equal(xpOf(st, 'vitalidade'), 10); assert.equal(xpOf(st, 'disciplina'), 15);
   assert.equal(st.logs.length, 3);
+  assert.match(await p.locator('.daycard').innerText(), /1 de \d+ feitas/);
 });
 
 await step('Toque duplo não duplica XP', async () => {
   const before = await getState(p);
   await p.locator('.qbtn:has-text("Não bebi")').dblclick(); await p.waitForTimeout(500);
-  await p.locator('.qbtn:has-text("Salada")').dblclick(); await p.waitForTimeout(500);
+  await p.locator('.plus[data-id=tpl-agua]').dblclick(); await p.waitForTimeout(500);
   const st = await getState(p);
-  assert.equal(st.logs.length, before.logs.length + 1, 'só um registro novo (não bebi), salada já feita hoje');
+  assert.equal(st.logs.length, before.logs.length + 2, 'um "não bebi" e um copo — o segundo toque rápido é ignorado');
   assert.equal(xpOf(st, 'disciplina'), 15, 'segunda escolha do dia é conquista sem XP');
 });
 
@@ -140,7 +145,7 @@ await step('Subir de nível preserva o excedente e desfazer corrige', async () =
   assert.match(await card.innerText(), /Nível 3[\s\S]*5\/100 · faltam 95/);
   // geral: soma 15 uma vez
   const s2 = await getState(p);
-  assert.equal(xpOf(s2), 15 + 190 + 15);
+  assert.equal(xpOf(s2), 10 + 190 + 15); // salada + base + escolha
   // desfazer pelo histórico
   await p.locator('.tabbar [data-v=historico]').click();
   await p.locator('.log:has-text("não fumei") [data-act=undo-log]').first().click();
@@ -164,7 +169,7 @@ await step('Treino do dia: intensidade define o XP e distribui entre atributos',
   const m = st0.missions.find((x) => x.id === 'tpl-treino');
   assert.ok(m.workouts?.[2]?.name, 'treino salvo na terça');
   if (!m.days.includes(today)) { m.days.push(today); await setState(p, st0); await p.reload(); await p.waitForTimeout(300); }
-  await p.locator('.seal[data-act=complete][data-id=tpl-treino], .next [data-act=complete][data-id=tpl-treino]').first().click();
+  await p.locator('.cbox[data-id=tpl-treino]').click();
   await p.locator('#w-int [data-pick=intensa]').click();
   const prev = await p.locator('#w-prev').innerText();
   assert.match(prev, /Vale 27 XP/);
@@ -239,23 +244,35 @@ await step('Importar o mesmo backup duas vezes não duplica', async () => {
   assert.equal(await p.locator('.attr:has-text("INTELIGÊNCIA")').count(), 1, 'atributo antigo preservado na Ficha');
 });
 
-await step('Dia livre respeita a sequência; "Hoje está corrido" ajusta a missão', async () => {
+await step('Marcar tudo completa o dia (+bônus) e o histórico vira checklist', async () => {
   await p.locator('.tabbar [data-v=hoje]').click();
-  await p.locator('[data-act=busy]').click();
-  await p.locator('.sheet [data-act=toggle-busy]').click(); await p.waitForTimeout(200);
-  await p.locator('[data-act=sheet-close], .scrim').first().click({ position: { x: 5, y: 5 } }).catch(() => {});
-  await p.waitForTimeout(200);
-  assert.ok(await p.locator('text=Celular fora da cama').count() > 0, 'sono mostra versão menor');
+  for (let guardN = 0; guardN < 10; guardN++) {
+    const box = p.locator('.cbox:not(.done)').first();
+    if (!(await box.count())) break;
+    const id = await box.getAttribute('data-id');
+    await box.click(); await p.waitForTimeout(350);
+    if (await p.locator('[data-act=workout-done]').count()) await p.locator('[data-act=workout-done]').click();
+    await p.waitForTimeout(700);
+    if (await p.locator('.levelup').count()) { if (/Dia completo/.test(await p.locator('.levelup .msg').innerText())) break; await p.locator('.levelup').click(); }
+    void id;
+  }
+  await p.locator('.levelup .msg:has-text("Dia completo")').waitFor({ timeout: 6000 });
+  if (SHOTS) { await p.waitForTimeout(1200); await p.screenshot({ path: SHOTS + '/e2e-diacompleto.png' }); }
+  await p.locator('.levelup').click(); await p.waitForTimeout(400);
   const st = await getState(p);
-  const today = st.logs.find((l) => l.type)?.day;
-  assert.ok(st.dayMarks[Object.keys(st.dayMarks)[0]]._busy);
-  await p.locator('[data-act=toggle-free]').last().click(); await p.waitForTimeout(200);
-  assert.ok(await p.locator('text=Dia livre: nenhuma sequência').count());
-  const st2 = await getState(p);
-  const d = Object.keys(st2.dayMarks).find((k) => st2.dayMarks[k]._free);
-  assert.ok(d);
-  await p.locator('.banner [data-act=toggle-free]').click();
-  void today;
+  const day = st.logs.find((l) => l.type === 'day');
+  assert.ok(day); assert.equal(day.xp, 20);
+  assert.match(await p.locator('.daycard').innerText(), /dia completo/);
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-checklist.png', fullPage: true });
+  await p.locator('.tabbar [data-v=historico]').click();
+  assert.ok(await p.locator('.day-h .st:has-text("Dia completo")').count());
+  assert.ok(await p.locator('.hc.ok').count() >= 3);
+  // desmarcar um item tira o bônus
+  await p.locator('.tabbar [data-v=hoje]').click();
+  await p.locator('.cbox.done[data-id=tpl-salada]').click();
+  await p.locator('[data-act=undo-confirm]').click(); await p.waitForTimeout(500);
+  assert.ok(!(await getState(p)).logs.some((l) => l.type === 'day'));
+  assert.equal(await p.locator('[data-act=toggle-free], [data-act=busy]').count(), 0, 'dia livre e dia corrido não existem mais');
 });
 
 await step('Cronômetro sobrevive a fechar/reabrir e completa uma vez', async () => {
@@ -264,7 +281,7 @@ await step('Cronômetro sobrevive a fechar/reabrir e completa uma vez', async ()
   await p.locator('[data-act=catalog]').click();
   await p.locator('[data-act=cat-add][data-t=foco]').click();
   await p.locator('.tabbar [data-v=hoje]').click();
-  await p.locator('.qbtn:has-text("Foco")').click();
+  await p.locator('.cbox[data-id=tpl-foco]').click();
   await p.locator('#f-task').fill('Relatório');
   await p.locator('#f-min .chip[data-pick=\"5\"]').click();
   await p.locator('[data-act=focus-start]').click();

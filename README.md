@@ -12,23 +12,22 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 
 ## O que tem
 
-- **Conversa inicial** com uma pergunta por tela: prioridades (até 3, em ordem), o que é fácil, o que é difícil, frequência atual de treino, dias e períodos, fins de semana, tempo em dia normal e em dia corrido, e acompanhamento privado de cigarro e álcool (desligado por padrão). Dá para voltar, pular e rever tudo depois. O plano muda de fato conforme as respostas e é explicado em uma frase; cada sugestão pode ser trocada ou removida.
-- **Hoje**: a próxima ação recomendada (considera prioridade, período, horário e dia corrido), até 3 prioridades e uma barra de registros rápidos ao alcance do polegar. A tela separa missões agendadas, hábitos registrados quando acontecem, tarefas únicas e o desafio semanal.
-  - *Água na rotina*: gatilhos reais. Cada pausa planejada vale 5 XP de Vitalidade; registros extras ficam no histórico sem XP.
-  - *Salada no almoço*: começa em 2 dias escolhidos e vale 10 XP de Vitalidade.
-  - *Segurei a vontade*: cigarro, álcool, doce, fast food e rolagem no celular, todos independentes. A primeira escolha do dia vale 15 XP; as seguintes ficam como conquistas. O contexto é opcional, e nunca se perde XP.
-  - *Bloco de foco*: tarefa + 5/10/15 min, vale 10 XP de Foco. O tempo é recalculado ao voltar ao app.
-  - *Treino, descanso planejado e recuperação*: uma missão por modalidade, com o treino de cada dia. Concluir pede duração e intensidade, e o app não prescreve carga. Os dias sem treino são descanso e não quebram sequência.
-  - *Sono*: premia começar a desacelerar no horário escolhido.
-  - “Dia corrido”: versão menor, reagendar ou liberar. Com o modo ligado, a próxima ação só sugere o que cabe no tempo que você disse ter num dia corrido. “Dia livre” preserva as sequências.
-- **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. Missões pausadas ou arquivadas não geram XP até serem retomadas. Ao rever as respostas do questionário, missões que você editou ou pausou são mantidas como estão. A aba também tem um catálogo de sugestões, cada uma com ação, critério e motivo.
-- **Ficha**: nível geral, atributos (Força, Vitalidade, Disciplina e Foco, além dos herdados da Trilha), barras e XP restante, o que contribuiu para cada atributo, em que você evoluiu, hábitos que estão funcionando e o desafio que faz sentido agora.
-- **Desafio adaptativo**: nível (XP) é separado de dificuldade. A revisão semanal pergunta como foi, propõe subir só com regularidade e esforço “tranquilo” (por exemplo, salada de 2→3) e oferece outro dia ou outro gatilho quando não deu certo. Água e treino nunca aumentam sozinhos.
-- **Desafio semanal**: Dupla constante, Variedade ou Retomada, com duas ações que você escolhe. Conta o que já foi registrado, sem exigir registro duplo.
-- **Histórico**: linha do tempo por dia com cada missão marcada como concluída, pendente, livre, reagendada, versão menor ou não feita. Inclui resumo semanal com números reais e XP por atributo. Detalhes de cigarro e álcool podem ser ocultados.
-- **Animações**: o selo reage ao toque, o XP sobe da ação e a barra do atributo enche. Ao subir de nível, uma runa de bronze se abre em ouro (“Disciplina alcançou o nível 3”), e o XP excedente vai para o nível seguinte. O ajuste “Reduzir Movimento” do iPhone é respeitado.
-- **Backup** JSON (exportar/importar/colar), com validação campo a campo (um arquivo adulterado não injeta código) e sem duplicar: cada registro tem um id, então importar o mesmo arquivo de novo não soma XP.
-- **Demonstração** em `?demo=1`, com dados de exemplo guardados em uma chave separada (`cronica-demo`).
+- **Conversa inicial**, uma pergunta por tela: **objetivo principal** (ganhar massa, perder gordura, mais saúde e energia, dormir melhor ou mais foco), prioridades, o que é fácil e o que é difícil, atividades físicas com frequência e dias, dias e períodos que funcionam, fins de semana, tempo livre, vontades a acompanhar e detalhes práticos (meta de água, dias da salada, horário de desacelerar). Dá para voltar, pular e rever tudo depois.
+- **Checklist diário**: o objetivo vira missões concretas do dia. Para "perder gordura", por exemplo: *Treine 45 min · Musculação*, *Coma salada*, *Beba 2 L de água*, *Coma pelo menos 1 fruta*, *Caminhe 30 min* e *Desacelere às 22:30*. São no máximo 6 itens por dia, e cada um pode ser trocado ou removido.
+  - A tela **Hoje** é o checklist: mostra "3 de 5 feitas", uma caixa para marcar cada item e o próximo recomendado com a etiqueta **agora**.
+  - **Contadores**: na água você toca **+250 ml** a cada copo, e "Proteína em 3 refeições" conta uma refeição por toque. Quando bate a meta, o item se marca sozinho.
+  - **Treino**: marcar abre o treino do dia (a lista de exercícios para ticar) e pergunta a intensidade.
+  - **Bloco de foco**: marcar abre o cronômetro.
+  - **Dia completo**: todos os itens marcados rendem **+20 XP de bônus**, com uma celebração. Desmarcar um item retira o bônus.
+- **Barra de baixo**: o que não está no checklist, ou seja, as vontades seguradas, as atividades fora do plano e as boas escolhas.
+- **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. Missões pausadas ou arquivadas não geram XP. Ao rever as respostas, missões que você editou ou pausou são mantidas.
+- **Ficha**: nível geral e atributos (Força, Vitalidade, Disciplina e Foco, além dos herdados da Trilha), o que contribuiu para cada um, em que você evoluiu, o que está funcionando e o próximo desafio.
+- **Desafio adaptativo**: a revisão semanal propõe subir só com regularidade e esforço "tranquilo", e oferece outro dia ou gatilho quando não deu. Treino nunca aumenta sozinho.
+- **Desafio semanal**: Dupla constante, Variedade ou Retomada, contando o que já foi registrado.
+- **Histórico**: cada dia aparece como checklist, com ✓ feito, ✗ não feito e → reagendado, e o selo "Dia completo". Tem também o resumo semanal com números reais e a opção de ocultar cigarro e álcool.
+- **Animações**: o selo e a caixa reagem ao toque, há faíscas e contagem de XP, e as barras transbordam ao subir de nível, com a runa de bronze que se abre em ouro. As telas têm transições e os painéis fecham arrastando para baixo. Tudo respeita o "Reduzir Movimento" do iPhone.
+- **Backup** em JSON (exportar, importar ou colar), com validação campo a campo e sem duplicar.
+- **Demonstração** em `?demo=1`, com dados de exemplo guardados separados dos seus.
 
 ## Regras de XP
 
@@ -37,7 +36,8 @@ O XP é sempre decidido pelo app, nunca escolhido pela pessoa. Cada tipo de ativ
 - **um perfil de efeito**: quais atributos desenvolve e em que proporção. Exemplos: Luta = Força 40% · Vitalidade 30% · Foco 20% · Disciplina 10%; Yoga = Vitalidade 40% · Foco 35% · Força 25%; Musculação = Força 70% · Vitalidade 20% · Disciplina 10%;
 - **uma regra de valor**:
   - atividades físicas e mentais: valor proporcional à duração e à intensidade relatada (Leve ×0,75, Moderada ×1, Intensa ×1,3), entre 5 e 40 XP por sessão, com teto diário de 60 XP para exercício e 20 XP para mente;
-  - hábitos: valor fixo. Água 5 XP por gatilho planejado, salada 10, desacelerar 10, bloco de foco 10 (até 4 por dia), organização 8;
+  - hábitos: valor fixo. Meta de água do dia 10 XP, salada/fruta/proteína 10, desacelerar 10, luz natural 8, bloco de foco 10 (até 4 por dia), organização 8. Passar da meta não dá XP extra;
+  - checklist completo no dia: +20 XP de bônus, divididos pelos atributos das missões do dia;
   - vontades seguradas: a primeira do dia vale 15 XP, e as seguintes ficam como conquista, sem XP;
   - boa escolha fora do plano: 5 XP, até 3 por dia, com efeito pela categoria.
 

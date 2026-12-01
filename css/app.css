@@ -461,3 +461,49 @@ textarea.input { min-height: 96px; resize: vertical; }
 .sheet .grab { width: 48px; height: 5px; margin: 0 auto 14px; box-shadow: 0 0 0 10px transparent; }
 .scrim.closing.dragged { animation: fadeOut .24s forwards; }
 .scrim.closing.dragged .sheet { animation: none; transition: transform .24s cubic-bezier(.4,0,1,1); transform: translateY(110%) !important; }
+
+/* ===================== Checklist do dia ===================== */
+.daycard .dc-count { font-family: var(--display); font-size: 22px; color: var(--parch); margin-top: 4px; }
+.daycard .dc-count b { color: var(--gold-hi); font-size: 30px; }
+.dc-bonus { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-family: var(--display); font-size: 12px; padding: 8px 10px; border-radius: 12px; border: 1px dashed var(--line); }
+.dc-bonus.on { color: #1a120a; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); border: 1px solid #f6e2a6; animation: pop .5s cubic-bezier(.3,1.6,.5,1); }
+.daycard.full { box-shadow: inset 0 1px 0 rgba(236,209,140,.15), 0 0 0 1px var(--gold), 0 8px 30px rgba(201,162,74,.18); }
+
+.checklist-card { padding: 4px 12px; }
+.check { display: flex; align-items: center; gap: 12px; padding: 12px 0; transition: opacity .3s; }
+.check + .check { border-top: 1px solid var(--line-soft); }
+.check .body { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; color: inherit; }
+.check .name { font-size: 18px; font-weight: 600; line-height: 1.2; }
+.check .sub { font-size: 14px; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.check.is-done .name { color: var(--parch-2); text-decoration: line-through; text-decoration-color: rgba(201,162,74,.55); text-decoration-thickness: 2px; }
+.check.is-done { opacity: .72; }
+.check.is-next { background: linear-gradient(90deg, rgba(201,162,74,.10), transparent 70%); margin: 0 -12px; padding-left: 12px; padding-right: 12px; border-radius: 12px; }
+.now { font-family: var(--display); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #1a120a; background: var(--gold); border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
+
+.cbox { width: 40px; height: 40px; flex: none; border-radius: 11px; display: grid; place-items: center; color: transparent;
+  background: rgba(8,13,10,.7); border: 2px solid var(--bronze); box-shadow: inset 0 0 0 2px rgba(11,19,14,.9), 0 0 0 1px rgba(201,162,74,.2); }
+.cbox svg { width: 24px; height: 24px; stroke-width: 2.6; }
+.cbox:active { transform: scale(.9); }
+.cbox.done { color: #1a120a; background: linear-gradient(180deg, var(--gold-hi), var(--gold) 60%, var(--bronze)); border-color: #f6e2a6; }
+.cbox.stamped { animation: stamp .45s cubic-bezier(.3,1.6,.5,1); }
+.cbox.done.just svg { animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
+.cbox.done.just svg path { stroke-dasharray: 24; animation: draw .4s .05s ease-out both; }
+
+.plus { flex: none; min-width: 72px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-family: var(--display); font-weight: 600; font-size: 14px; color: var(--gold-hi);
+  background: linear-gradient(180deg, rgba(43,72,53,.8), rgba(21,38,28,.9)); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgba(236,209,140,.12); }
+.plus:active { transform: scale(.94); }
+.plus.stamped { animation: stamp .4s cubic-bezier(.3,1.6,.5,1); }
+.gbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.gbar .bar { flex: 1; }
+.gbar span { color: var(--parch-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gbar.big { margin: 4px 0 4px; }
+
+/* Histórico como checklist */
+.hist-check { display: grid; gap: 6px; margin-bottom: 4px; }
+.hc { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.hc-box { width: 24px; height: 24px; flex: none; border-radius: 7px; display: grid; place-items: center; border: 1.5px solid var(--line); }
+.hc.ok .hc-box { background: var(--gold); border-color: var(--gold-hi); color: #1a120a; }
+.hc.ok span.grow { color: var(--parch-2); }
+.hc.miss .hc-box { border-color: rgba(184,96,63,.6); color: var(--rust); }
+.hc.miss span.grow { color: var(--muted); }
+.hc.moved .hc-box { border-style: dashed; color: var(--parch-2); }

@@ -84,7 +84,8 @@ export const ACTIVITIES = {
   mobilidade: { name: 'Mobilidade', icon: 'flame', group: 'exercicio', rate: 0.25, minutes: 10, attrs: { vitalidade: 0.7, forca: 0.3 }, why: 'Recuperação ativa: amplitude de movimento e menos rigidez.' },
   meditacao: { name: 'Meditação', icon: 'mind', group: 'mente', rate: 0.5, minutes: 10, attrs: { foco: 0.6, vitalidade: 0.4 }, why: 'Treina atenção e reduz a carga de estresse.' },
   leitura: { name: 'Leitura', icon: 'book', group: 'mente', rate: 0.3, minutes: 20, attrs: { foco: 0.7, disciplina: 0.3 }, why: 'Atenção sustentada longe de telas.' },
-  hidratacao: { name: 'Hidratação', icon: 'drop', xp: 5, attrs: { vitalidade: 1 }, why: 'Água no momento combinado.' },
+  hidratacao: { name: 'Hidratação', icon: 'drop', xp: 10, attrs: { vitalidade: 1 }, why: 'Bater a meta de água do dia sustenta energia, treino e foco.' },
+  luz: { name: 'Luz natural', icon: 'sun', xp: 8, attrs: { vitalidade: 0.6, foco: 0.4 }, why: 'Luz da manhã ajusta o relógio biológico e melhora o sono à noite.' },
   alimentacao: { name: 'Alimentação', icon: 'leaf', xp: 10, attrs: { vitalidade: 1 }, why: 'Escolha alimentar concreta em uma refeição.' },
   sono: { name: 'Sono', icon: 'moon', xp: 10, attrs: { vitalidade: 0.7, disciplina: 0.3 }, why: 'Começar a desacelerar no horário depende de você e melhora o sono.' },
   foco: { name: 'Bloco de foco', icon: 'hourglass', xp: 10, attrs: { foco: 1 }, why: 'Atenção protegida por um tempo definido.' },
@@ -109,6 +110,17 @@ export function activityXP(key, minutes, intensity = 'moderada') {
   const f = INTENSITY[intensity]?.f ?? 1;
   return Math.max(5, Math.min(40, Math.round(m * a.rate * f)));
 }
+
+// Objetivos: cada um propõe um checklist diário de missões concretas.
+export const GOALS = {
+  massa: { label: 'Ganhar massa muscular', hint: 'Treino com constância, proteína, água e sono.', items: ['treino', 'proteina', 'agua', 'fruta', 'sono'], water: 2500, train: 'musculacao' },
+  gordura: { label: 'Perder gordura', hint: 'Treino, comida de verdade, água e movimento diário.', items: ['treino', 'salada', 'agua', 'fruta', 'caminhada'], water: 2000, train: 'funcional' },
+  saude: { label: 'Mais saúde e energia', hint: 'Movimento, água, vegetais e boas noites de sono.', items: ['caminhada', 'agua', 'salada', 'fruta', 'sono'], water: 2000 },
+  sono: { label: 'Dormir melhor', hint: 'Luz pela manhã, cafeína cedo e rotina de desaceleração.', items: ['luz', 'cafeina', 'sono', 'agua', 'caminhada'], water: 2000 },
+  foco: { label: 'Mais foco e produtividade', hint: 'Planejar, proteger blocos de foco e pausas ativas.', items: ['planejar', 'foco', 'agua', 'caminhada', 'leitura'], water: 2000 },
+};
+export const DAY_XP = 20;
+const TRIGGER_XP = 5;
 
 // Vontades que a pessoa pode escolher acompanhar (todas desligadas por padrão).
 export const IMPULSES = {
@@ -215,30 +227,35 @@ function inferImpulse(o) {
 
 export function missionXP(m, minutes) {
   if (m.impulse) return IMPULSE_XP;
+  if (m.triggers?.length) return TRIGGER_XP;
   if (m.activity) return activityXP(m.activity, minutes ?? m.minutes);
   return clampXP(m.xp);
 }
-export function smallMinutes(m) {
-  return m.small?.minutes || Math.max(10, Math.round((m.minutes || 30) / 3 / 5) * 5);
-}
-export function smallXP(m) {
-  if (!m.small) return 0;
-  if (m.activity && isTimed(m.activity)) return activityXP(m.activity, smallMinutes(m));
-  if (m.activity) return Math.max(2, Math.round(missionXP(m) / 2));
-  return clampXP(m.small.xp ?? Math.round(m.xp / 2));
-}
-
 const str = (v, max = 120) => (typeof v === 'string' ? v.slice(0, max) : v == null ? '' : String(v).slice(0, max));
 const safeId = (v) => String(v).replace(/[^\w:.-]/g, '_').slice(0, 80);
 const okTime = (t) => (typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : null);
 const oneOf = (v, list, def) => (list.includes(v) ? v : def);
-const ICONS = new Set(['drop', 'leaf', 'blade', 'moon', 'flame', 'hourglass', 'scroll', 'shield', 'star', 'book', 'dumbbell', 'fist', 'lotus', 'run', 'wave', 'bike', 'walk', 'pulse', 'spine', 'ball', 'mind', 'candy', 'phone']);
+const ICONS = new Set(['sun', 'drop', 'leaf', 'blade', 'moon', 'flame', 'hourglass', 'scroll', 'shield', 'star', 'book', 'dumbbell', 'fist', 'lotus', 'run', 'wave', 'bike', 'walk', 'pulse', 'spine', 'ball', 'mind', 'candy', 'phone']);
 
 function cleanWorkouts(w) {
   if (!w || typeof w !== 'object') return null;
   const out = {};
   for (const [d, v] of Object.entries(w)) if (/^[0-6]$/.test(d) && v && typeof v === 'object' && (v.name || v.items)) out[d] = { name: str(v.name, 50), items: str(v.items, 600) };
   return Object.keys(out).length ? out : null;
+}
+
+function cleanGoal(g) {
+  if (!g || typeof g !== 'object') return null;
+  const unit = g.unit === 'ml' ? 'ml' : 'x';
+  const target = Math.round(Number(g.target));
+  const step = Math.round(Number(g.step)) || (unit === 'ml' ? 250 : 1);
+  if (!(target > (unit === 'ml' ? 0 : 1)) || target > (unit === 'ml' ? 6000 : 20)) return null;
+  return { target, step: Math.min(step, target), unit };
+}
+
+export function fmtAmount(v, unit) {
+  if (unit === 'ml') return v >= 1000 || v === 0 ? `${(v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} L` : `${v} ml`;
+  return String(v);
 }
 
 export function makeMission(o) {
@@ -262,8 +279,8 @@ export function makeMission(o) {
     time: okTime(o.time),
     weekendTime: okTime(o.weekendTime),
     minutes: Math.max(0, Math.min(240, Number(o.minutes) || (activity && isTimed(activity) ? ACTIVITIES[activity].minutes : 0))),
-    small: o.small && typeof o.small === 'object' && o.small.name ? { name: str(o.small.name, 60), ...(Number(o.small.minutes) > 0 ? { minutes: Number(o.small.minutes) } : {}), ...(o.small.xp != null && !activity ? { xp: Number(o.small.xp) || 0 } : {}) } : null,
     triggers: triggers.length ? triggers : null,
+    goal: cleanGoal(o.goal), // meta diária com contador: { target, step, unit: 'ml' | 'x' }
     workouts: cleanWorkouts(o.workouts), // { diaDaSemana: { name, items } }
     rule: null,
     focusTimer: !!o.focusTimer || activity === 'foco',
@@ -283,8 +300,9 @@ export function makeMission(o) {
   m.attr = primaryAttr(weightsOf(m));
   if (m.impulse) m.rule = { group: 'impulso', xp: IMPULSE_XP, cap: 1 };
   else if (m.focusTimer) m.rule = { group: 'foco', xp: m.xp, cap: 4 };
-  else if (m.kind === 'habit' && !m.triggers?.length) m.rule = { group: 'h:' + m.id, xp: m.xp, cap: 1 };
+  else if (m.kind === 'habit' && !m.triggers?.length && !m.goal) m.rule = { group: 'h:' + m.id, xp: m.xp, cap: 1 };
   else m.rule = null;
+  if (m.goal && m.kind === 'habit') m.kind = 'scheduled';
   return m;
 }
 
@@ -317,11 +335,18 @@ export function isScheduled(state, m, day) {
 }
 
 export function hasCompletion(state, mid, day) {
-  return state.logs.some((l) => l.missionId === mid && l.day === day && l.type !== 'extra');
+  return state.logs.some((l) => l.missionId === mid && l.day === day && l.type !== 'extra' && l.type !== 'progress');
 }
 
 export function completionOf(state, mid, day) {
-  return state.logs.find((l) => l.missionId === mid && l.day === day && (l.type === 'complete' || l.type === 'small'));
+  return state.logs.find((l) => l.missionId === mid && l.day === day && (l.type === 'complete' || l.type === 'small' || l.type === 'focus'));
+}
+
+// Quanto da meta diária já foi registrado (ex.: 1250 de 2000 ml).
+export function goalProgress(state, m, day) {
+  if (!m.goal) return null;
+  const v = state.logs.filter((l) => l.missionId === m.id && l.day === day && l.type === 'progress').reduce((a, l) => a + (l.amount || 0), 0);
+  return { value: v, target: m.goal.target, pct: Math.min(1, v / m.goal.target), unit: m.goal.unit, step: m.goal.step };
 }
 
 export function onceDone(state, m) {
@@ -340,7 +365,6 @@ export function dayStatus(state, m, day, today = dayKey()) {
     const sched = isScheduled(state, m, day) || mk?.type === 'rescheduled';
     if (!sched) return null;
     const done = m.triggers.filter((_, i) => triggerDone(state, m.id, day, i)).length;
-    if (marks._free || mk?.type === 'free') return done ? 'concluida' : 'livre';
     if (mk?.type === 'rescheduled') return 'reagendada';
     if (done >= m.triggers.length) return 'concluida';
     if (done > 0) return 'parcial';
@@ -350,26 +374,26 @@ export function dayStatus(state, m, day, today = dayKey()) {
   if (c) return c.type === 'small' ? 'menor' : 'concluida';
   if (mk?.type === 'rescheduled') return 'reagendada';
   if (!isScheduled(state, m, day)) return null;
-  if (marks._free || mk?.type === 'free') return 'livre';
+  if (m.goal && goalProgress(state, m, day).value > 0) return 'parcial';
   if (day < today) return 'perdida';
   if (day === today) return 'pendente';
   return 'planejada';
 }
 
 export const STATUS_LABEL = {
-  concluida: 'Concluída', menor: 'Versão menor', livre: 'Dia livre', reagendada: 'Reagendada',
+  concluida: 'Concluída', menor: 'Concluída', reagendada: 'Reagendada',
   pendente: 'Pendente', perdida: 'Não feita', planejada: 'Planejada', parcial: 'Em andamento',
 };
 
-// Dias livres, reagendados ou sem missão não quebram a sequência; hoje pendente também não.
+// Dias sem a missão marcada ou reagendados não quebram a sequência; hoje pendente também não.
 export function streak(state, m, today = dayKey()) {
   let n = 0;
   for (let i = 0; i < 400; i++) {
     const d = addDays(today, -i);
     if (d < m.createdDay) break;
     const s = dayStatus(state, m, d, today);
-    if (s === 'concluida' || s === 'menor' || s === 'parcial') { n++; continue; }
-    if (s === null || s === 'livre' || s === 'reagendada' || s === 'pendente' || s === 'planejada') continue;
+    if (s === 'concluida' || s === 'menor' || (s === 'parcial' && !m.goal)) { n++; continue; }
+    if (s === null || s === 'reagendada' || s === 'pendente' || s === 'planejada' || (s === 'parcial' && d === today)) continue;
     break;
   }
   return n;
@@ -427,7 +451,7 @@ function budgetRule(activity, base) {
 }
 
 /**
- * Registra uma ação. opts: { missionId, day, now, variant:'small', minutes,
+ * Registra uma ação. opts: { missionId, day, now, minutes, intensity, amount, complete,
  * triggerIndex, timerId, meta, free:{name, cat}, activity:{key, minutes} }
  * Retorna { state, ok, dup, log, gains, reward }.
  */
@@ -464,7 +488,8 @@ export function logAction(state0, opts) {
     const m = findMission(state, opts.missionId);
     if (!m) return { state: state0, ok: false, dup: 'missing' };
     if (m.status !== 'active') return { state: state0, ok: false, dup: 'inactive' };
-    if (!opts.timerId && opts.triggerIndex == null && state.logs.some((l) => l.missionId === m.id && l.day === day && Math.abs(now - l.ts) < RAPID_TAP_MS)) {
+    const win = m.goal && !opts.complete ? 450 : RAPID_TAP_MS; // contador aceita toques seguidos, mas não toque duplo
+    if (!opts.timerId && opts.triggerIndex == null && state.logs.some((l) => l.missionId === m.id && l.day === day && l.type !== 'complete' && Math.abs(now - l.ts) < win)) {
       return { state: state0, ok: false, dup: 'rapid' };
     }
     const w = weightsOf(m);
@@ -473,7 +498,15 @@ export function logAction(state0, opts) {
     if (m.impulse) { base.impulse = m.impulse; if (IMPULSES[m.impulse].sensitive) base.sensitive = m.impulse; }
     if (m.activity) base.activity = m.activity;
 
-    if (m.focusTimer) {
+    if (m.goal) {
+      // Meta com contador (ex.: água em copos): cada toque soma; ao bater a meta, a missão conclui.
+      const gp = goalProgress(state, m, day);
+      if (completionOf(state, m.id, day) && opts.complete) return { state: state0, ok: false, dup: 'id' };
+      const amount = opts.complete ? Math.max(m.goal.step, gp.target - gp.value) : Math.max(1, Math.round(Number(opts.amount) || m.goal.step));
+      log = { ...base, id: uid('l'), type: 'progress', amount, xp: 0, name: `${m.name} · +${fmtAmount(amount, m.goal.unit)}` };
+      state.logs.push(log);
+      reconcileGoal(state, m, day, now);
+    } else if (m.focusTimer) {
       if (!opts.timerId) return { state: state0, ok: false, dup: 'needs-timer' };
       const id = `f:${opts.timerId}`;
       if (state.logs.some((l) => l.id === id)) return { state: state0, ok: false, dup: 'id' };
@@ -501,12 +534,11 @@ export function logAction(state0, opts) {
     } else {
       const id = m.kind === 'once' ? `c:${m.id}` : `c:${m.id}:${day}`;
       if (state.logs.some((l) => l.id === id)) return { state: state0, ok: false, dup: 'id' };
-      const small = opts.variant === 'small' && m.small;
       const timed = m.activity && isTimed(m.activity);
-      const minutes = timed ? (opts.minutes || (small ? smallMinutes(m) : m.minutes)) : undefined;
-      const xp = timed ? activityXP(m.activity, minutes, opts.intensity) : small ? smallXP(m) : missionXP(m);
+      const minutes = timed ? (opts.minutes || m.minutes) : undefined;
+      const xp = timed ? activityXP(m.activity, minutes, opts.intensity) : missionXP(m);
       const wk = workoutFor(state, m, day);
-      log = { ...base, id, type: small ? 'small' : 'complete', name: small ? m.small.name : wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
+      log = { ...base, id, type: 'complete', name: wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
       if (timed) { log.minutes = minutes; if (opts.intensity) log.intensity = opts.intensity; const r = budgetRule(m.activity, xp); if (r) log.rule = r; }
       if (!isScheduled(state, m, day) && m.kind === 'scheduled') log.bonus = true;
       state.logs.push(log);
@@ -514,10 +546,43 @@ export function logAction(state0, opts) {
     }
   }
 
+  const dayDone = reconcileDay(state, day, now);
   const reward = reconcileChallenges(state, day);
   const after = snapshot(state);
   const finalLog = state.logs.find((l) => l.id === log.id);
-  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward };
+  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone };
+}
+
+// Mantém a conclusão de uma meta com contador coerente com o total registrado.
+function reconcileGoal(state, m, day, now = Date.now()) {
+  const gp = goalProgress(state, m, day);
+  const id = `c:${m.id}:${day}`;
+  const has = state.logs.some((l) => l.id === id);
+  if (gp.value >= gp.target && !has) {
+    const w = weightsOf(m);
+    state.logs.push({ id, day, ts: now + 1, name: m.name, attr: primaryAttr(w), w, missionId: m.id, type: 'complete', xp: missionXP(m), ...(m.activity ? { activity: m.activity } : {}) });
+  } else if (gp.value < gp.target && has) state.logs = state.logs.filter((l) => l.id !== id);
+}
+
+// Dia completo: todos os itens do checklist marcados rendem um bônus, dividido
+// pelos atributos das missões do dia. Desfazer qualquer item retira o bônus.
+export function dayChecklist(state, day, today = dayKey()) {
+  return agenda(state, day, today).filter((it) => it.m.kind !== 'once' || it.m.date === day);
+}
+function reconcileDay(state, day, now = Date.now()) {
+  const id = `dia:${day}`;
+  const items = dayChecklist(state, day, day);
+  const has = state.logs.some((l) => l.id === id);
+  const complete = items.length >= 2 && items.every((it) => it.status === 'concluida' || it.status === 'menor');
+  if (complete && !has) {
+    const w = {};
+    for (const { m } of items) for (const [k, v] of Object.entries(weightsOf(m))) w[k] = (w[k] || 0) + v / items.length;
+    const log = { id, day, ts: now + 2, name: 'Dia completo', w, attr: primaryAttr(w), xp: DAY_XP, type: 'day', missionId: null };
+    state.logs.push(log);
+    return { granted: log };
+  }
+  if (!complete && has) { state.logs = state.logs.filter((l) => l.id !== id); return { revoked: id }; }
+  return null;
 }
 
 export function undoLog(state0, id, today = dayKey()) {
@@ -527,6 +592,13 @@ export function undoLog(state0, id, today = dayKey()) {
   const before = snapshot(state);
   const [log] = state.logs.splice(i, 1);
   if (log.rule) rebalance(state, log.day, log.rule.group);
+  const gm = log.type === 'progress' && findMission(state, log.missionId);
+  if (gm?.goal) reconcileGoal(state, gm, log.day);
+  if (log.type === 'complete' && findMission(state, log.missionId)?.goal) {
+    // Desmarcar uma meta com contador zera o progresso do dia.
+    state.logs = state.logs.filter((l) => !(l.missionId === log.missionId && l.day === log.day && l.type === 'progress'));
+  }
+  if (log.type !== 'day') reconcileDay(state, log.day);
   const reward = reconcileChallenges(state, log.type === 'challenge' ? today : log.day);
   const after = snapshot(state);
   return { state, ok: true, log, gains: gainsBetween(before, after), reward };
@@ -540,19 +612,6 @@ export function updateLogMeta(state0, id, meta) {
 }
 
 // ---------------------------------------------------------------- marcações do dia
-
-export function setFreeDay(state0, day, on = true) {
-  const state = clone(state0);
-  state.dayMarks[day] = { ...(state.dayMarks[day] || {}) };
-  if (on) state.dayMarks[day]._free = true; else delete state.dayMarks[day]._free;
-  return state;
-}
-
-export function markMissionFree(state0, mid, day) {
-  const state = clone(state0);
-  state.dayMarks[day] = { ...(state.dayMarks[day] || {}), [mid]: { type: 'free' } };
-  return state;
-}
 
 export function reschedule(state0, mid, from, to) {
   if (to <= from) return state0;
@@ -571,15 +630,6 @@ export function clearMark(state0, mid, day) {
   if (mk.type === 'moved-in' && state.dayMarks[mk.from]) delete state.dayMarks[mk.from][mid];
   return state;
 }
-
-export function setBusy(state0, day, on) {
-  const state = clone(state0);
-  state.dayMarks[day] = { ...(state.dayMarks[day] || {}) };
-  if (on) state.dayMarks[day]._busy = true; else delete state.dayMarks[day]._busy;
-  return state;
-}
-export const isBusy = (state, day) => !!state.dayMarks[day]?._busy;
-export const isFree = (state, day) => !!state.dayMarks[day]?._free;
 
 export function rescheduleOptions(state, m, from) {
   const out = [];
@@ -635,27 +685,15 @@ export function missionTime(m, day) {
   return m.time;
 }
 
-// Minutos que a missão pede num dia corrido (versão menor quando houver).
-export function busyCost(m) {
-  if (m.activity && isTimed(m.activity)) return m.small ? smallMinutes(m) : m.minutes;
-  if (m.focusTimer) return 5;
-  return m.minutes && !m.small ? m.minutes : 1;
-}
-
-// Próxima ação recomendada: prioridade + período atual + horário + dia corrido.
+// Próxima ação recomendada: prioridade + período atual + horário.
 export function nextAction(state, now = new Date()) {
   const day = dayKey(now);
-  if (isFree(state, day)) return null;
   const cur = periodOf(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  const busy = isBusy(state, day);
   const pr = state.profile?.priorities || [];
-  const busyMin = Math.max(2, state.profile?.timeBusy || 5);
   const cands = [];
   for (const { m, status } of agenda(state, day, day)) {
     if (!(status === 'pendente' || status === 'parcial')) continue;
-    // Dia corrido: só sugere o que cabe no tempo que você disse ter.
-    if (busy && busyCost(m) > busyMin) continue;
     let s = m.score || 0;
     const rank = pr.indexOf(m.area);
     if (rank >= 0) s += 30 - rank * 8;
@@ -669,7 +707,7 @@ export function nextAction(state, now = new Date()) {
       if (d >= -45 && d <= 90) s += 80; else if (d < -45) s -= 40;
     }
     const trig = m.triggers?.length ? m.triggers.findIndex((_, i) => !triggerDone(state, m.id, day, i)) : null;
-    cands.push({ m, score: s, trigger: trig, small: busy && !!m.small });
+    cands.push({ m, score: s, trigger: trig });
   }
   cands.sort((a, b) => b.score - a.score);
   return cands[0] || null;
@@ -682,7 +720,7 @@ export function weekDays(ws) {
 }
 
 export function weekStats(state, m, ws, today = dayKey()) {
-  let planned = 0, done = 0, extra = 0, free = 0, moved = 0;
+  let planned = 0, done = 0, extra = 0, moved = 0;
   for (const d of weekDays(ws)) {
     if (d > today) break;
     const st = dayStatus(state, m, d, today);
@@ -691,18 +729,16 @@ export function weekStats(state, m, ws, today = dayKey()) {
       if (!st) continue;
       if (st === 'reagendada') { moved++; continue; }
       const n = m.triggers.filter((_, i) => triggerDone(state, m.id, d, i)).length;
-      if (state.dayMarks[d]?._free || state.dayMarks[d]?.[m.id]?.type === 'free') { free++; done += n; planned += n; continue; }
       done += n;
       planned += d === today && st !== 'concluida' ? n : m.triggers.length; // hoje: só conta o que já foi feito
       continue;
     }
-    if (st === 'livre') { free++; continue; }
     if (st === 'reagendada') { moved++; continue; }
     const sched = isScheduled(state, m, d);
     if (st === 'concluida' || st === 'menor') { if (sched) { planned++; done++; } else extra++; }
     else if (st === 'perdida') planned++;
   }
-  return { planned, done, extra, free, moved };
+  return { planned, done, extra, moved };
 }
 
 function lastEffort(state, m, ws) {
@@ -821,7 +857,7 @@ export function challengeWeights(state, c) {
 
 function doneDays(state, mid, days) {
   const s = new Set();
-  for (const l of state.logs) if (l.missionId === mid && days.has(l.day) && l.type !== 'extra') s.add(l.day);
+  for (const l of state.logs) if (l.missionId === mid && days.has(l.day) && l.type !== 'extra' && l.type !== 'progress') s.add(l.day);
   return s;
 }
 
@@ -840,7 +876,7 @@ export function challengeProgress(state, c, ws) {
   for (const mid of [c.a, c.b]) {
     const m = findMission(state, mid);
     if (!m) continue;
-    const all = [...new Set(state.logs.filter((l) => l.missionId === mid && l.type !== 'extra').map((l) => l.day))].sort();
+    const all = [...new Set(state.logs.filter((l) => l.missionId === mid && l.type !== 'extra' && l.type !== 'progress').map((l) => l.day))].sort();
     for (const d of days) {
       if (!all.includes(d)) continue;
       const missedY = dayStatus(state, m, addDays(d, -1), d) === 'perdida';
@@ -921,7 +957,6 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
         let t = `${m.name}: ${s.done} de ${s.planned} planejada${s.planned === 1 ? '' : 's'}`;
         if (s.extra) t += `, +${s.extra} fora do plano`;
         if (s.moved) t += `, ${s.moved} reagendada${s.moved > 1 ? 's' : ''}`;
-        if (s.free) t += `, ${s.free} em dia livre`;
         lines.push({ text: t + '.' });
       }
     } else if (m.focusTimer) {
@@ -952,8 +987,8 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
     if (hiddenN) parts.push(`${hiddenN} privada${hiddenN > 1 ? 's' : ''}`);
     lines.push({ text: `Você segurou a vontade ${imp.length} vez${imp.length > 1 ? 'es' : ''} (${parts.join(', ')}).` });
   }
-  const freeDays = [...days].filter((d) => state.dayMarks[d]?._free).length;
-  if (freeDays) lines.push({ text: `${freeDays} dia${freeDays > 1 ? 's' : ''} livre${freeDays > 1 ? 's' : ''} — sequências preservadas.` });
+  const full = [...days].filter((d) => logs.some((l) => l.id === `dia:${d}`)).length;
+  if (full) lines.unshift({ text: `${full} dia${full > 1 ? 's' : ''} com o checklist completo.` });
   const xpBy = {};
   let xp = 0;
   for (const l of logs) { xp += l.xp || 0; for (const [k, v] of Object.entries(logSplit(l))) xpBy[k] = (xpBy[k] || 0) + v; }
@@ -1011,9 +1046,11 @@ export function normProfile(p0) {
   for (const k of ['priorities', 'easy', 'hard']) p[k] = Array.isArray(p[k]) ? p[k].filter((a) => AREAS[a]) : [];
   for (const k of ['workDays', 'saladDays']) if (p[k] != null) p[k] = Array.isArray(p[k]) ? p[k].map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
   for (const k of ['periods', 'weekendPeriods']) p[k] = Array.isArray(p[k]) ? p[k].filter((x) => ['manha', 'tarde', 'noite'].includes(x)) : [];
-  if (p.waterTriggers != null) p.waterTriggers = Array.isArray(p.waterTriggers) ? p.waterTriggers.filter((t) => typeof t === 'string').map((t) => t.slice(0, 80)) : null;
   p.windDown = okTime(p.windDown) || undefined; p.windDownWeekend = okTime(p.windDownWeekend) || undefined;
   if (typeof p.name !== 'string') p.name = ''; else p.name = p.name.slice(0, 30);
+  if (!GOALS[p.goal]) delete p.goal;
+  p.waterTarget = [1500, 2000, 2500, 3000, 3500].includes(Number(p.waterTarget)) ? Number(p.waterTarget) : undefined;
+  delete p.timeBusy; delete p.waterTriggers;
   const tr = { ...(p.training && typeof p.training === 'object' ? p.training : {}) };
   delete tr.level;
   if (tr.mods && typeof tr.mods === 'object') {
@@ -1050,25 +1087,6 @@ export function areaScore(p, a) {
   return s;
 }
 
-export function defaultWaterTriggers(p) {
-  const per = p.periods?.length ? p.periods : ['manha', 'tarde'];
-  const t = [];
-  if (per.includes('manha')) t.push('Na primeira pausa do expediente');
-  if (per.includes('tarde')) t.push('Ao voltar do almoço');
-  if (per.includes('noite') || !t.length) t.push('Ao chegar em casa');
-  return t;
-}
-
-function why(p, a, extra = '') {
-  const bits = [];
-  const r = (p.priorities || []).indexOf(a);
-  if (r >= 0) bits.push(`você escolheu ${AREAS[a].label.toLowerCase()} como prioridade ${r + 1}`);
-  if (p.hard?.includes(a)) bits.push('disse que é difícil de manter');
-  if (p.easy?.includes(a)) bits.push('disse que já faz com facilidade');
-  const s = bits.length ? bits.join(' e ') : 'complementa seu plano';
-  return s.charAt(0).toUpperCase() + s.slice(1) + (extra ? `. ${extra}` : '.');
-}
-
 export function modalityDays(p, cfg = {}) {
   if (cfg.days?.length) return [...cfg.days].sort(byWeekOrder);
   const n = Number(cfg.perWeek) || 0;
@@ -1079,76 +1097,70 @@ export function modalityMission(p, key, cfg = {}) {
   const a = ACTIVITIES[key];
   const minutes = cfg.minutes || a.minutes;
   const days = modalityDays(p, cfg);
-  const sm = Math.max(10, Math.round(minutes / 3 / 5) * 5);
-  const easy = p.easy?.includes('treino');
   return {
     id: key === 'musculacao' ? 'tpl-treino' : `tpl-mod-${key}`,
     template: key === 'musculacao' ? 'treino' : `mod-${key}`,
-    area: 'treino', kind: 'scheduled', activity: key, name: a.name, minutes, days,
+    area: 'treino', kind: 'scheduled', activity: key, name: `Treine ${minutes} min · ${a.name}`, minutes, days,
     period: p.training?.period || p.periods?.[0] || 'qualquer', adaptive: 'adjust', quick: false, workouts: cfg.plan || null,
-    small: key === 'mobilidade' ? null : { name: `${a.name} curta (${sm} min)`, minutes: sm },
-    criterion: `Concluir a sessão (~${minutes} min) e dizer a intensidade. O app não prescreve carga.`,
-    reason: why(p, 'treino', `${a.why} Rotina confirmada por você: ${days.length}×/semana.${easy ? ' Como já é ponto forte, fica como registro rápido.' : ''}`),
+    criterion: `Concluir a sessão e dizer a intensidade. O app não prescreve carga.`,
+    reason: `${a.why} ${days.length}× por semana (${fmtDays(days)}), como você informou.`,
   };
 }
 
-// Catálogo: cada área tem variações (a primeira é a sugestão padrão).
+// Itens que os objetivos combinam no checklist diário. Cada um tem ação concreta,
+// critério simples e motivo ligado às respostas.
+function itemBuilders(p) {
+  const days = p.workDays?.length ? [...p.workDays] : [1, 2, 3, 4, 5];
+  const per = p.periods?.length ? p.periods : ['manha'];
+  const evening = per.includes('noite');
+  const g = GOALS[p.goal] || GOALS.saude;
+  const goalTxt = `Para ${g.label.toLowerCase()}`;
+  const water = p.waterTarget || g.water;
+  const tDays = trainingDays(p);
+  const restDays = ALL_DAYS.filter((d) => !tDays.includes(d));
+  const focusMin = p.timeNormal >= 30 ? 25 : p.timeNormal >= 15 ? 15 : 10;
+  return {
+    agua: () => ({ template: 'agua', area: 'hidratacao', name: `Beba ${fmtAmount(water, 'ml')} de água`, activity: 'hidratacao', days: ALL_DAYS, period: 'qualquer',
+      goal: { target: water, step: 250, unit: 'ml' }, criterion: 'Toque em +250 ml a cada copo. Bateu a meta, a missão conclui.',
+      reason: `${goalTxt}, água suficiente sustenta energia e desempenho. Meta de ${fmtAmount(water, 'ml')} por dia.` }),
+    salada: () => ({ template: 'salada', area: 'alimentacao', name: 'Coma salada', activity: 'alimentacao', days: p.saladDays?.length ? p.saladDays : days, period: 'tarde', adaptive: 'up',
+      criterion: 'Uma porção de salada ou vegetais numa refeição.', reason: `${goalTxt}, vegetais dão saciedade e micronutrientes com poucas calorias.` }),
+    fruta: () => ({ template: 'fruta', area: 'alimentacao', name: 'Coma pelo menos 1 fruta', activity: 'alimentacao', days: ALL_DAYS, period: 'qualquer',
+      criterion: 'Uma fruta inteira em qualquer momento do dia.', reason: `${goalTxt}, fruta é um lanche prático com fibras e vitaminas.` }),
+    proteina: () => ({ template: 'proteina', area: 'alimentacao', name: 'Proteína em 3 refeições', activity: 'alimentacao', days: ALL_DAYS, period: 'qualquer',
+      goal: { target: 3, step: 1, unit: 'x' }, criterion: 'Toque a cada refeição com uma boa fonte de proteína.', reason: `${goalTxt}, distribuir proteína no dia ajuda a construir músculo.` }),
+    caminhada: () => ({ template: 'caminhada', area: 'treino', name: 'Caminhe 30 min', activity: 'caminhada', minutes: 30, days: restDays.length ? restDays : ALL_DAYS, period: per[0],
+      criterion: 'Uma caminhada de 30 min, de uma vez ou em partes.', reason: `${goalTxt}, movimento diário soma muito${tDays.length ? ' — fica nos dias sem treino' : ''}.` }),
+    sono: () => ({ template: 'sono', area: 'sono', name: `Desacelere às ${p.windDown || '22:30'}`, activity: 'sono', days: ALL_DAYS, period: 'noite',
+      time: p.windDown || '22:30', weekendTime: p.weekendDifferent ? (p.windDownWeekend || null) : null, adaptive: 'adjust',
+      criterion: 'No horário, baixar as luzes e largar as telas.', reason: `${goalTxt}, dormir bem é quando o corpo se recupera. Vale começar a rotina — isso depende de você.` }),
+    cafeina: () => ({ template: 'cafeina', area: 'sono', name: 'Sem cafeína depois das 16h', activity: 'sono', days: ALL_DAYS, period: 'noite',
+      criterion: 'Marque à noite se o último café ou energético foi antes das 16h.', reason: `${goalTxt}: a cafeína fica horas no corpo e atrapalha o sono profundo.` }),
+    luz: () => ({ template: 'luz', area: 'sono', name: 'Pegue 10 min de luz natural', activity: 'luz', days: ALL_DAYS, period: 'manha',
+      criterion: 'Dez minutos ao ar livre ou na janela, de preferência pela manhã.', reason: `${goalTxt}: luz da manhã acerta o relógio do corpo.` }),
+    planejar: () => ({ template: 'organizacao', area: 'organizacao', name: evening ? 'Planeje o dia seguinte' : 'Planeje o dia', activity: 'organizacao', days, period: evening ? 'noite' : 'manha', minutes: 5, adaptive: 'adjust',
+      criterion: 'Em 5 min, anote as 3 tarefas mais importantes e a primeira ação de cada.', reason: `${goalTxt}, decidir antes evita perder a manhã escolhendo o que fazer.` }),
+    foco: () => ({ template: 'foco', area: 'foco', kind: 'scheduled', name: `Faça um bloco de foco de ${focusMin} min`, activity: 'foco', minutes: focusMin, days, period: per[0],
+      criterion: 'Escolha uma tarefa e inicie o cronômetro. Concluir o bloco marca o item.', reason: `${goalTxt}: um bloco protegido por dia já muda a semana. Cabe nos ${p.timeNormal || 20} min que você tem.` }),
+    leitura: () => ({ template: 'leitura', area: 'foco', name: 'Leia 20 min', activity: 'leitura', minutes: 20, days: ALL_DAYS, period: 'noite',
+      criterion: 'Vinte minutos de leitura longe do celular.', reason: `${goalTxt}: leitura treina atenção sustentada.` }),
+    recuperacao: () => ({ template: 'recuperacao', area: 'recuperacao', name: 'Alongue 10 min', activity: 'mobilidade', minutes: 10, days: restDays.length ? restDays : days, period: evening ? 'noite' : per[0],
+      criterion: 'Mobilidade ou alongamento leve.', reason: 'Recuperação ativa nos dias sem treino.' }),
+  };
+}
+
+// Itens extras ligados às prioridades e dificuldades (quando o objetivo não cobre).
+const AREA_ITEM = { hidratacao: 'agua', alimentacao: 'salada', sono: 'sono', recuperacao: 'recuperacao', foco: 'foco', organizacao: 'planejar' };
+
+// Catálogo para "Sugestões": todos os itens possíveis.
 export function catalog(p0) {
   const p = normProfile(p0);
-  const days = p.workDays?.length ? [...p.workDays] : [1, 2, 3, 4, 5];
-  const weekdays = days.filter((d) => d >= 1 && d <= 5);
-  const per = p.periods?.length ? p.periods : ['manha'];
-  const mainPer = per[0];
-  const tDays = trainingDays(p);
-  const restDays = days.filter((d) => !tDays.includes(d));
-  const isPri = (a) => (p.priorities || []).includes(a);
-  const focusMin = p.timeNormal >= 30 ? 15 : p.timeNormal >= 15 ? 10 : 5;
-  const evening = per.includes('noite');
-  const firstOrHard = (p.priorities || [])[0] === 'hidratacao' || p.hard?.includes('hidratacao');
-  const wTriggers = p.waterTriggers?.length ? p.waterTriggers : defaultWaterTriggers(p).slice(0, isPri('hidratacao') && firstOrHard ? 2 : 1);
-  const saladDays = p.saladDays?.length ? p.saladDays : spreadDays(weekdays.length >= 2 ? weekdays : days, 2);
-
-  return {
-    hidratacao: [
-      () => ({ template: 'agua', area: 'hidratacao', kind: 'habit', name: 'Água na rotina', activity: 'hidratacao', triggers: wTriggers, days, quick: true, period: mainPer,
-        criterion: 'Beber um copo de água no momento combinado. Um toque registra.',
-        reason: why(p, 'hidratacao', 'Um gatilho fixo resolve o “esqueço de beber”, sem meta de volume.') }),
-      () => ({ template: 'agua-garrafa', area: 'hidratacao', kind: 'scheduled', name: 'Garrafa cheia na mesa', activity: 'hidratacao', days: weekdays.length ? weekdays : days, period: 'manha',
-        criterion: 'Encher a garrafa e deixá-la à vista ao começar o dia.', reason: why(p, 'hidratacao', 'Deixa a água visível em vez de depender de lembrar.') }),
-    ],
-    alimentacao: [
-      () => ({ template: 'salada', area: 'alimentacao', kind: 'scheduled', name: 'Salada no almoço', activity: 'alimentacao', days: saladDays, period: 'tarde', adaptive: 'up', quick: true,
-        criterion: 'Incluir salada no prato do almoço. Um toque registra.', reason: why(p, 'alimentacao', `Começa com ${saladDays.length} almoços por semana; o app propõe subir só se ficar tranquilo.`) }),
-      () => ({ template: 'proteina-cafe', area: 'alimentacao', kind: 'scheduled', name: 'Proteína no café da manhã', activity: 'alimentacao', days: spreadDays(days, 3), period: 'manha', adaptive: 'up',
-        criterion: 'Ovos, iogurte ou outra fonte de proteína no café.', reason: why(p, 'alimentacao') }),
-      () => ({ template: 'fruta', area: 'alimentacao', kind: 'scheduled', name: 'Fruta no lanche da tarde', activity: 'alimentacao', days: spreadDays(days, 3), period: 'tarde', adaptive: 'up',
-        criterion: 'Trocar o lanche por uma fruta.', reason: why(p, 'alimentacao') }),
-    ],
-    treino: EXERCISES.filter((k) => k !== 'mobilidade').map((k) => () => modalityMission(p, k, { days: spreadDays(days, 2) })),
-    sono: [
-      () => ({ template: 'sono', area: 'sono', kind: 'scheduled', name: `Desacelerar às ${p.windDown || '22:30'}`, activity: 'sono', days: ALL_DAYS, period: 'noite',
-        time: p.windDown || '22:30', weekendTime: p.weekendDifferent ? (p.windDownWeekend || null) : null, small: { name: 'Celular fora da cama' }, adaptive: 'adjust',
-        criterion: 'No horário, baixar as luzes e largar as telas. Vale o início da rotina, não as horas dormidas.', reason: why(p, 'sono', 'Premia o que depende de você: começar a desacelerar.') }),
-    ],
-    recuperacao: [
-      () => ({ template: 'recuperacao', area: 'recuperacao', kind: 'scheduled', name: 'Recuperação reservada', activity: 'mobilidade', days: restDays.length ? restDays : days,
-        period: evening ? 'noite' : mainPer, minutes: p.timeNormal >= 20 ? 10 : 5, adaptive: 'adjust', small: { name: 'Alongamento rápido', minutes: 5 },
-        criterion: 'Reservar alguns minutos para mobilidade, alongamento ou caminhada leve.', reason: why(p, 'recuperacao', tDays.length ? 'Fica nos dias sem treino para não competir com a sessão.' : '') }),
-    ],
-    foco: [
-      () => ({ template: 'foco', area: 'foco', kind: 'habit', name: 'Bloco de foco', activity: 'foco', minutes: focusMin, quick: true, period: mainPer,
-        criterion: `Escolher uma tarefa e proteger ${focusMin} min.`, reason: why(p, 'foco', `Blocos de ${focusMin} min cabem nos ${p.timeNormal || 20} min de um dia normal.`) }),
-    ],
-    organizacao: [
-      () => ({ template: 'organizacao', area: 'organizacao', kind: 'scheduled', name: evening ? 'Planejar amanhã' : 'Planejar o dia', activity: 'organizacao', days: weekdays.length ? weekdays : days,
-        period: evening ? 'noite' : 'manha', minutes: 5, adaptive: 'adjust', small: { name: 'Escolher só a tarefa nº 1' },
-        criterion: 'Em 5 min, anotar as 3 tarefas mais importantes e a primeira ação de cada.', reason: why(p, 'organizacao') }),
-    ],
-    impulsos: [
-      () => ({ template: 'impulso', area: 'impulsos', kind: 'habit', impulse: 'outro', name: IMPULSES.outro.name, quick: true,
-        criterion: 'Tive vontade e escolhi diferente. Um toque registra.', reason: why(p, 'impulsos', 'A primeira escolha do dia vale 15 XP; as outras ficam como conquista.') }),
-    ],
-  };
+  const b = itemBuilders(p);
+  const byArea = {};
+  for (const [k, f] of Object.entries(b)) { const x = f(); (byArea[x.area] ||= []).push(f); }
+  byArea.impulsos = [() => ({ template: 'impulso', area: 'impulsos', kind: 'habit', impulse: 'outro', name: IMPULSES.outro.name, quick: true,
+    criterion: 'Tive vontade e escolhi diferente. Um toque registra.', reason: 'A primeira escolha do dia vale 15 XP; as outras ficam como conquista.' })];
+  return byArea;
 }
 
 export function impulseMission(key, p = {}, today = dayKey()) {
@@ -1168,73 +1180,54 @@ export function setModality(state0, key, cfg, today = dayKey()) {
   const id = key === 'musculacao' ? 'tpl-treino' : `tpl-mod-${key}`;
   const old = findMission(state, id);
   if (!cfg || !modalityDays(p, cfg).length) { if (old) old.status = 'archived'; return state; }
-  const nm = makeMission({ ...modalityMission(p, key, cfg), score: areaScore(p, 'treino'), createdDay: old?.createdDay || today, reviews: old?.reviews });
+  const nm = makeMission({ ...modalityMission(p, key, cfg), score: 90, createdDay: old?.createdDay || today, reviews: old?.reviews });
   if (old) Object.assign(old, nm, { status: 'active' }); else state.missions.push(nm);
   return state;
 }
 
+// Plano = checklist diário do objetivo + treinos informados + prioridades não cobertas + vontades.
 export function generatePlan(p0, today = dayKey()) {
   const p = normProfile(p0);
-  const cat = catalog(p);
-  const chosen = new Set([...(p.priorities || []), ...(p.hard || [])]);
+  const g = GOALS[p.goal] || GOALS.saude;
+  const b = itemBuilders(p);
   const missions = [];
-  const add = (base, area) => missions.push(makeMission({ ...base, id: base.id || `tpl-${base.template}`, score: areaScore(p, area), createdDay: today }));
-
-  for (const a of chosen) {
-    if (a === 'treino') continue;
-    const opts = cat[a];
-    if (opts) add(opts[(p.variants?.[a] || 0) % opts.length](), a);
-  }
-  // Treino: uma missão por modalidade, nos dias que a pessoa confirmou.
+  const seen = new Set();
+  const add = (base, score) => {
+    if (seen.has(base.template)) return;
+    seen.add(base.template);
+    missions.push(makeMission({ ...base, id: base.id || `tpl-${base.template}`, score, createdDay: today }));
+  };
+  // Treino: uma missão por modalidade informada; se o objetivo pede treino e não há nenhuma, propõe uma.
   const mods = Object.entries(p.training.mods || {}).filter(([k, c]) => ACTIVITIES[k] && modalityDays(p, c).length);
-  for (const [k, c] of mods) add(modalityMission(p, k, c), 'treino');
-  if (!mods.length && chosen.has('treino')) {
-    add({ ...modalityMission(p, 'caminhada', { days: spreadDays(p.workDays?.length ? p.workDays : ALL_DAYS, 2), minutes: 15 }), adaptive: 'up', reason: why(p, 'treino', 'Hoje você não treina; começa com 2 caminhadas curtas por semana.') }, 'treino');
-  }
-  // Vontades acompanhadas (todas opcionais e desligadas por padrão).
-  const tracked = TRACKABLE.filter((k) => p.track[k]);
-  for (const k of tracked) missions.push(impulseMission(k, p, today));
-  if (tracked.length) { const i = missions.findIndex((m) => m.template === 'impulso'); if (i >= 0) missions.splice(i, 1); }
-  // Recuperação nos dias sem treino quando o treino é frequente.
-  if (trainingDays(p).length >= 3 && (chosen.has('recuperacao') || chosen.has('sono')) && !missions.some((m) => m.area === 'recuperacao')) {
-    missions.push(makeMission({ ...cat.recuperacao[0](), id: 'tpl-recuperacao', score: areaScore(p, 'recuperacao') + 10, createdDay: today }));
-  }
-  // Orçamento de tempo de um dia normal (treino não conta: já faz parte da rotina).
-  const budget = p.timeNormal || 20;
-  const costly = () => missions.filter((m) => m.area !== 'treino' && (m.kind === 'scheduled' || m.focusTimer));
-  const cost = () => costly().reduce((s, m) => s + (m.minutes || 0), 0);
-  for (const m of costly().sort((a, b) => a.score - b.score)) {
-    if (cost() <= budget) break;
-    if (m.minutes > 5) { m.minutes = 5; if (m.focusTimer) m.criterion = 'Escolher uma tarefa e proteger 5 min.'; m.xp = missionXP(m); }
-  }
-  for (const m of costly().sort((a, b) => a.score - b.score)) {
-    if (cost() <= budget) break;
-    if (m.minutes && m.score < 60) missions.splice(missions.indexOf(m), 1);
-  }
-  missions.sort((a, b) => b.score - a.score);
+  for (const [k, c] of mods) add(modalityMission(p, k, c), 95);
+  g.items.forEach((it, i) => {
+    if (it === 'treino') {
+      if (!mods.length && g.train) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95);
+      return;
+    }
+    add(b[it](), 90 - i * 5);
+  });
+  // Prioridades e dificuldades que o objetivo ainda não cobre entram em seguida.
+  for (const a of [...(p.priorities || []), ...(p.hard || [])]) if (AREA_ITEM[a]) add(b[AREA_ITEM[a]](), areaScore(p, a) / 2);
+  if ((p.priorities || []).includes('impulsos') && !TRACKABLE.some((k) => p.track[k])) add(catalog(p).impulsos[0](), 40);
+  for (const k of TRACKABLE.filter((x) => p.track[x])) { missions.push(impulseMission(k, p, today)); seen.add(`resist-${k}`); }
+  // Checklist enxuto: no máximo 6 itens marcados por dia (o resto fica de fora até você incluir).
+  const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit').sort((a, c) => c.score - a.score);
+  for (const m of daily.slice(6)) missions.splice(missions.indexOf(m), 1);
+  missions.sort((a, c) => c.score - a.score);
   return { missions, summary: planSummary(p, missions) };
-}
-
-function shortOf(m) {
-  switch (m.template) {
-    case 'agua': return `beber água ${m.triggers[0].toLowerCase()} (${fmtDays(m.days)})`;
-    case 'salada': return `salada no almoço de ${fmtDays(m.days)}`;
-    case 'sono': return `começar a desacelerar às ${m.time}`;
-    case 'foco': return `um bloco de foco de ${m.minutes} min`;
-    case 'recuperacao': return 'recuperação curta nos dias sem treino';
-    case 'impulso': return 'registrar cada impulso que você segurar';
-    default: return m.activity && ACTIVITIES[m.activity]?.group === 'exercicio' ? `${m.name.toLowerCase()} ${fmtDays(m.days)}` : m.name.toLowerCase();
-  }
 }
 
 export function planSummary(p0, missions) {
   const p = normProfile(p0);
-  const main = missions.filter((m) => !m.impulse || m.template === 'impulso');
-  const top = main.filter((m) => m.area !== 'treino' || (p.priorities || []).includes('treino')).filter((m) => m.score >= 60 || (p.priorities || []).includes(m.area)).slice(0, 3);
-  const train = main.filter((m) => m.area === 'treino' && !top.includes(m));
-  let s = top.length > 1 ? `Seu primeiro plano: ${top.slice(0, -1).map(shortOf).join(', ')} e ${shortOf(top[top.length - 1])}` : top.length ? `Seu primeiro plano: ${shortOf(top[0])}` : 'Seu primeiro plano começa com registros rápidos';
-  if (train.length) s += `; ${train.map((m) => m.name.toLowerCase()).join(' e ')} ${train.length > 1 ? 'seguem' : 'segue'} como registro${p.easy?.includes('treino') ? ', porque já é um ponto forte' : ''}`;
-  return s + '.';
+  const g = GOALS[p.goal] || GOALS.saude;
+  const items = missions.filter((m) => !m.impulse && m.kind !== 'habit');
+  const low = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+  const daily = items.filter((m) => m.days.length === 7).map((m) => low(m.name));
+  const other = items.filter((m) => m.days.length < 7).map((m) => `${low(m.name)} (${fmtDays(m.days)})`);
+  const all = [...daily, ...other];
+  const list = all.length > 1 ? `${all.slice(0, -1).join(', ')} e ${all[all.length - 1]}` : all[0] || 'registros rápidos';
+  return `Para ${g.label.toLowerCase()}, seu checklist: ${list}.`;
 }
 
 // Aplica um plano novo preservando histórico: missões do plano anterior que
@@ -1269,7 +1262,7 @@ export function upgradeState(st) {
 
 // ---------------------------------------------------------------- backup, validação e migração
 
-const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity']);
+const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day']);
 
 function cleanLog(l, warn) {
   if (!l || typeof l !== 'object') return null;
@@ -1295,6 +1288,7 @@ function cleanLog(l, warn) {
   if (l.bonus) out.bonus = true;
   if (out.missionId != null) out.missionId = safeId(out.missionId);
   if (Number(l.minutes) > 0) out.minutes = Number(l.minutes);
+  if (Number(l.amount) > 0) out.amount = Math.min(10000, Math.round(Number(l.amount)));
   if (l.rule && typeof l.rule === 'object') {
     out.rule = l.rule.budget != null ? { group: String(l.rule.group), base: Number(l.rule.base) || 0, budget: Number(l.rule.budget) || 0 } : { group: String(l.rule.group), xp: Number(l.rule.xp) || 0, cap: Number(l.rule.cap) || 0 };
   }
