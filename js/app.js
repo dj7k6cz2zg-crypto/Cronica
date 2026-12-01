@@ -767,7 +767,7 @@ function missionEditor(id) {
 
 function saveMission(id, sh) {
   const name = $('#ed-name', sh).value.trim();
-  if (!name) { A.shake($('#ed-name', sh)); $('#ed-name', sh).focus(); return; }
+  if (!name) { A.shake($('#ed-name', sh)); $('#ed-name', sh).focus(); toastText('Dê um nome para a missão.'); return; }
   const old = id ? E.findMission(state, id) : null;
   const next = clone(state);
   const crit = $('#ed-crit', sh).value.trim();
@@ -1408,7 +1408,7 @@ const handlers = {
   'free-save': () => {
     const sh = openSheetEl();
     const name = $('#fl-name', sh).value.trim();
-    if (!name) { A.shake($('#fl-name', sh)); return; }
+    if (!name) { A.shake($('#fl-name', sh)); $('#fl-name', sh).focus(); toastText('Descreva o que você fez ou toque em uma sugestão.'); return; }
     const cat = picked($('#fl-cat', sh));
     closeSheet();
     doLog({ free: { name, cat } }, $('[data-act="free-log"]'));
