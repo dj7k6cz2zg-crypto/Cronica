@@ -415,3 +415,16 @@ test('objetivo parar com um hábito ruim: item diário por hábito, sequência d
   // sem o objetivo, não há item diário
   assert.ok(!E.generatePlan({ goals: ['saude'], track: { cigarro: true } }, MON).missions.some((x) => x.quit));
 });
+
+test('folga com horário que varia: itens da noite e da manhã ficam sem hora fixa nesses dias', () => {
+  const p = { goals: ['sono', 'parar'], track: { cigarro: true }, workDays: [1, 2, 3, 4, 5], wake: '06:45', sleep: '22:00', workStart: '08:00', workEnd: '18:00', offSleepVaries: true, offWakeVaries: true };
+  const ms = E.generatePlan(p, MON).missions;
+  const by = (t) => ms.find((m) => m.template === t);
+  assert.equal(by('sono').time, '21:30'); assert.equal(by('sono').offTime, null);
+  assert.equal(by('limpo-cigarro').offTime, null); assert.equal(by('limpo-cigarro').anchor, 'antes de dormir');
+  assert.equal(by('luz').time, '07:00'); assert.equal(by('luz').offTime, null);
+  assert.equal(by('cafeina').offTime, '16:00', 'itens com hora própria continuam com hora');
+  const s = E.applyPlan(E.emptyState(), { missions: ms }, p);
+  assert.equal(E.missionTime(by('sono'), '2026-12-05', s.profile), null, 'sábado: sem hora fixa');
+  assert.equal(E.toTime(E.toMin('05:23')), '05:23', 'horário exibido como digitado');
+});

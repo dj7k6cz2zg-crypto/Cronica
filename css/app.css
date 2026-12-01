@@ -533,3 +533,11 @@ svg.i.xs { width: 15px; height: 15px; stroke-width: 1.9; }
 .swap-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
 .btn.pulse { animation: pulseGlow 1.2s ease-in-out infinite; }
 @keyframes pulseGlow { 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 0 0 2px var(--ink), 0 0 0 3px var(--bronze-dk), 0 0 24px 6px rgba(236,209,140,.55); } }
+
+/* Campos de horário: sem o visual nativo do iPhone, que estourava a coluna */
+.tgrid > * { min-width: 0; }
+input[type="time"].input { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; text-align: center; line-height: 1.2; }
+input[type="time"].input::-webkit-date-and-time-value { text-align: center; }
+.input.varia { display: grid; place-items: center; color: var(--gold-hi); font-family: var(--display); letter-spacing: .08em; border-style: dashed; }
+.varia-toggle { margin-top: 6px; background: none; border: 0; padding: 6px 2px; color: var(--gold); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.warn { color: #e0a283; }

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.7.1';
+const VERSION = '2.7.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -144,6 +144,7 @@ function missionSub(m, d, status) {
   if (wk?.name) bits.push(`<span>${esc(wk.name)}</span>`);
   const t = E.missionTime(m, d, state.profile);
   if (t) bits.push(`<span>${ic('clock', 'sm')} ${t}</span>`);
+  else if (m.anchor) bits.push(`<span>${ic('clock', 'sm')} ${m.anchor}</span>`);
   bits.push(xpChips(m));
   const s = E.streak(state, m, d);
   if (s >= 2) bits.push(`<span>${ic('flame', 'sm')} ${s}</span>`);
@@ -199,7 +200,7 @@ function viewHoje() {
   </section>`;
   if (items.length) {
     // Agenda do dia: pendentes em ordem de horário (sem horário = ao longo do dia, no fim), feitas por último.
-    const tm = (it) => { const t = E.missionTime(it.m, d, state.profile); return t ? E.toMin(t) : 9999; };
+    const tm = (it) => { const t = E.missionTime(it.m, d, state.profile); return t ? E.toMin(t) : it.m.anchor === 'ao acordar' ? -1 : it.m.anchor === 'antes de dormir' ? 9000 : 9999; };
     const order = [...items].sort((a, b) => {
       const da = a.status === 'concluida' || a.status === 'menor', db = b.status === 'concluida' || b.status === 'menor';
       if (da !== db) return da ? 1 : -1;
@@ -1179,9 +1180,13 @@ function setPath(o, path, v) { const ks = path.split('.'); let t = o; for (const
 function freeSummaryHTML(p) {
   const fmt = (wins) => { const tot = E.freeTotal(wins); return `${E.fmtWindows(wins)} <b>(${Math.floor(tot / 60)}h${tot % 60 ? String(tot % 60).padStart(2, '0') : ''})</b>`; };
   const work = (p.workDays || []).length;
+  const r = E.routine(p);
+  const awake = (w, s) => { let a = E.toMin(s) - E.toMin(w); if (a <= 0) a += 1440; return a; };
+  const odd = [awake(r.wake, r.sleep), awake(r.wakeOff, r.sleepOff)].some((a) => a > 20 * 60 || a < 12 * 60);
   return `<div class="kicker">Seu tempo livre</div>
     ${work ? `<p class="small mt-s">Dia de trabalho: ${fmt(E.freeWindows(p, true))}</p>` : ''}
-    <p class="small mt-s">Dia de folga: ${fmt(E.freeWindows(p, false))}</p>`;
+    <p class="small mt-s">Dia de folga: ${r.offWakeVaries || r.offSleepVaries ? 'horário variável, ' : ''}${fmt(E.freeWindows(p, false))}${r.offWakeVaries || r.offSleepVaries ? ' <span class="muted">(estimativa)</span>' : ''}</p>
+    ${odd ? '<p class="small warn mt-s">Confira os horários de acordar e dormir: a conta deu menos de 12h ou mais de 20h acordado.</p>' : ''}`;
 }
 
 function onbRelevant() {
@@ -1248,11 +1253,17 @@ function renderOnboarding() {
       q = 'Como é a sua rotina?';
       hint = 'O app calcula seu tempo livre e encaixa cada missão num horário. Criar hábito é encaixar na vida real — sem dia de folga das metas.';
       const t = (k, label) => `<label class="tfield"><span>${label}</span><input class="input" type="time" data-onb-input="${k}" value="${esc(p[k] || '')}"></label>`;
+      // Folga: cada horário pode ser "Varia".
+      const tv = (k, flag, label) => `<div class="tfield"><span>${label}</span>${p[flag]
+        ? `<button class="input varia on" data-act="onb-varia" data-k="${flag}">Varia</button>`
+        : `<input class="input" type="time" data-onb-input="${k}" value="${esc(p[k] || '')}" placeholder="igual">`}
+        <button class="varia-toggle ${p[flag] ? 'on' : ''}" data-act="onb-varia" data-k="${flag}">${p[flag] ? 'Definir horário' : 'Varia'}</button></div>`;
       body = `<div class="field"><span>Dias de trabalho</span>${chipSet('workDays', WEEK, p.workDays, WD_SHORT)}
           <p class="tiny muted mt-s">${p.workDays.length ? 'Toque para tirar ou pôr dias.' : 'Nenhum dia marcado: todos os dias contam como livres.'}</p></div>
         ${p.workDays.length ? `<div class="field"><span>Horário de trabalho</span><div class="tgrid">${t('workStart', 'Começo')}${t('workEnd', 'Fim')}</div></div>` : ''}
         <div class="field"><span>Sono</span><div class="tgrid">${t('wake', 'Acordo às')}${t('sleep', 'Durmo às')}</div></div>
-        <div class="field"><span>Nos dias de folga (se for diferente)</span><div class="tgrid">${t('wakeOff', 'Acordo às')}${t('sleepOff', 'Durmo às')}</div></div>
+        <div class="field"><span>Nos dias de folga</span><div class="tgrid">${tv('wakeOff', 'offWakeVaries', 'Acordo às')}${tv('sleepOff', 'offSleepVaries', 'Durmo às')}</div>
+          <p class="tiny muted mt-s">Deixe em branco se for igual aos dias de trabalho. “Varia”: os itens da noite ficam como “antes de dormir”, sem hora fixa.</p></div>
         <div class="freebox" id="free-sum">${freeSummaryHTML(p)}</div>`;
       canNext = !!(p.wake && p.sleep && (!p.workDays.length || (p.workStart && p.workEnd)));
       break;
@@ -1303,7 +1314,7 @@ function renderOnboarding() {
           const swappable = m.area && m.area !== 'treino' && cat[m.area]?.length > 1 && !m.impulse;
           return `<div class="mission ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
             <div class="name">${esc(m.name)}</div>
-            <div class="sub">${m.time ? `<span>${ic('clock', 'sm')} ${m.time}${m.offTime && m.offTime !== m.time ? ` · folga ${m.offTime}` : ''}</span>` : !m.time && m.offTime ? `<span>${ic('clock', 'sm')} ${m.offTime}</span>` : ''}<span>${kindLabel(m)}</span>${xpChips(m)}</div>
+            <div class="sub">${m.time ? `<span>${ic('clock', 'sm')} ${m.time}${m.offTime && m.offTime !== m.time ? ` · folga ${m.offTime}` : !m.offTime && m.anchor && m.days.some((x) => !(onb?.p.workDays || []).includes(x)) ? ` · folga ${m.anchor}` : ''}</span>` : !m.time && m.offTime ? `<span>${ic('clock', 'sm')} ${m.offTime}</span>` : ''}<span>${kindLabel(m)}</span>${xpChips(m)}</div>
             <p class="small mt-s">${esc(m.criterion)}</p><p class="tiny muted">${esc(m.reason)}</p>
             <div class="row mt-s">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-area="${m.area}">Trocar</button>` : ''}
             <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Remover'}</button></div></div></div>`;
@@ -1684,6 +1695,7 @@ const handlers = {
     persistOnb(); render(); ui.justMod = null;
   },
   'onb-track': (t) => { onb.p.track = { ...onb.p.track, [t.dataset.k]: !onb.p.track[t.dataset.k] }; persistOnb(); render(); },
+  'onb-varia': (t) => { const k = t.dataset.k; onb.p[k] = !onb.p[k]; if (onb.p[k]) onb.p[k === 'offWakeVaries' ? 'wakeOff' : 'sleepOff'] = ''; persistOnb(); render(); },
   'onb-set-goal': (t) => {
     const g = (onb.p.goals ||= onb.p.goal ? [onb.p.goal] : []);
     const k = t.dataset.v, i = g.indexOf(k);

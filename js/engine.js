@@ -337,6 +337,7 @@ export function makeMission(o) {
     time: okTime(o.time),
     weekendTime: okTime(o.weekendTime),
     offTime: okTime(o.offTime),
+    anchor: ['ao acordar', 'antes de dormir'].includes(o.anchor) ? o.anchor : null,
     minutes: Math.max(0, Math.min(240, Number(o.minutes) || (activity && isTimed(activity) ? ACTIVITIES[activity].minutes : 0))),
     triggers: triggers.length ? triggers : null,
     goal: cleanGoal(o.goal), // meta diária com contador: { target, step, unit: 'ml' | 'x' }
@@ -753,7 +754,11 @@ export function workoutFor(state, m, day) {
 export function missionTime(m, day, profile) {
   const wd = weekday(day);
   const workDays = Array.isArray(profile?.workDays) ? profile.workDays : [1, 2, 3, 4, 5];
-  if (!workDays.includes(wd) && m.offTime) return m.offTime;
+  if (!workDays.includes(wd)) {
+    if (m.offTime) return m.offTime;
+    // Folga com horário variável: o item fica "ao acordar" / "antes de dormir", sem hora.
+    if ((m.anchor === 'ao acordar' && profile?.offWakeVaries) || (m.anchor === 'antes de dormir' && profile?.offSleepVaries)) return null;
+  }
   if ((wd === 0 || wd === 6) && m.weekendTime) return m.weekendTime;
   return m.time;
 }
@@ -761,14 +766,17 @@ export function missionTime(m, day, profile) {
 // ---------------------------------------------------------------- rotina e tempo livre
 
 export const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
-export const toTime = (n) => { const v = (((Math.round(n / 5) * 5) % 1440) + 1440) % 1440; return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`; };
+export const toTime = (n) => { const v = ((Math.round(n) % 1440) + 1440) % 1440; return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`; };
 
 export function routine(p0) {
   const p = p0 || {};
   return {
     wake: okTime(p.wake) || '07:00', sleep: okTime(p.sleep) || '23:00',
     workStart: okTime(p.workStart) || '09:00', workEnd: okTime(p.workEnd) || '18:00',
-    wakeOff: okTime(p.wakeOff) || okTime(p.wake) || '07:00', sleepOff: okTime(p.sleepOff) || okTime(p.sleep) || '23:00',
+    // Folga com horário que varia: usa uma estimativa para o tempo livre, sem hora fixa nos itens.
+    wakeOff: p.offWakeVaries ? '09:00' : okTime(p.wakeOff) || okTime(p.wake) || '07:00',
+    sleepOff: p.offSleepVaries ? '23:30' : okTime(p.sleepOff) || okTime(p.sleep) || '23:00',
+    offWakeVaries: !!p.offWakeVaries, offSleepVaries: !!p.offSleepVaries,
     workDays: Array.isArray(p.workDays) ? p.workDays : [1, 2, 3, 4, 5],
   };
 }
@@ -846,6 +854,11 @@ function scheduleTimes(p, missions) {
     for (const m of missions.filter((x) => x.area === 'treino' && x.activity && ACTIVITIES[x.activity]?.group === 'exercicio' && applies(x))) alloc(m, m.template === 'caminhada' ? 'evening' : pref);
     for (const t of ['recuperacao', 'estudo', 'idioma']) for (const m of byT(t)) alloc(m, 'evening');
     for (const m of byT('leitura')) alloc(m, 'end');
+  }
+  // Folga com horário variável: itens presos ao acordar/dormir ficam sem hora fixa nesses dias.
+  for (const m of missions) {
+    if (r.offWakeVaries && m.anchor === 'ao acordar') m.offTime = null;
+    if (r.offSleepVaries && m.anchor === 'antes de dormir') m.offTime = null;
   }
   for (const m of missions) if (m.time || m.offTime) { const h = toMin(m.time || m.offTime) / 60; m.period = h < 12 ? 'manha' : h < 18 ? 'tarde' : 'noite'; }
 }
@@ -1212,6 +1225,7 @@ export function normProfile(p0) {
   for (const k of ['workDays', 'saladDays']) if (p[k] != null) p[k] = Array.isArray(p[k]) ? p[k].map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
   p.windDown = okTime(p.windDown) || undefined; p.windDownWeekend = okTime(p.windDownWeekend) || undefined;
   for (const k of ['wake', 'sleep', 'workStart', 'workEnd', 'wakeOff', 'sleepOff']) p[k] = okTime(p[k]) || undefined;
+  p.offWakeVaries = !!p.offWakeVaries; p.offSleepVaries = !!p.offSleepVaries;
   delete p.timeNormal; delete p.timeBusy; delete p.periods; delete p.weekendPeriods; delete p.weekendDifferent;
   if (typeof p.name !== 'string') p.name = ''; else p.name = p.name.slice(0, 30);
   const gl = (Array.isArray(p.goals) ? p.goals : p.goal ? [p.goal] : []).filter((k, i, a) => GOALS[k] && a.indexOf(k) === i).slice(0, 3);
@@ -1303,12 +1317,12 @@ function itemBuilders(p, gk) {
       goal: { target: 3, step: 1, unit: 'x' }, criterion: 'Toque a cada refeição com uma boa fonte de proteína.', reason: `${goalTxt}, distribuir proteína no dia ajuda a construir músculo.` }),
     caminhada: () => ({ template: 'caminhada', area: 'treino', name: 'Caminhe 30 min', activity: 'caminhada', minutes: 30, days: restDays.length ? restDays : ALL_DAYS, period: per[0],
       criterion: 'Uma caminhada de 30 min, de uma vez ou em partes.', reason: `${goalTxt}, movimento diário soma muito${tDays.length ? ' — fica nos dias sem treino' : ''}.` }),
-    sono: () => ({ template: 'sono', area: 'sono', name: `Desacelere às ${p.windDown || '22:30'}`, activity: 'sono', days: ALL_DAYS, period: 'noite',
+    sono: () => ({ template: 'sono', area: 'sono', name: `Desacelere às ${p.windDown || '22:30'}`, activity: 'sono', days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
       time: p.windDown || '22:30', weekendTime: p.weekendDifferent ? (p.windDownWeekend || null) : null, adaptive: 'adjust',
       criterion: 'No horário, baixar as luzes e largar as telas.', reason: `${goalTxt}, dormir bem é quando o corpo se recupera. Vale começar a rotina — isso depende de você.` }),
     cafeina: () => ({ template: 'cafeina', area: 'sono', name: 'Sem cafeína depois das 16h', activity: 'cafeina', days: ALL_DAYS, period: 'noite',
       criterion: 'Marque à noite se o último café ou energético foi antes das 16h.', reason: `${goalTxt}: a cafeína fica horas no corpo e atrapalha o sono profundo.` }),
-    luz: () => ({ template: 'luz', area: 'sono', name: 'Pegue 10 min de luz natural', activity: 'luz', days: ALL_DAYS, period: 'manha',
+    luz: () => ({ template: 'luz', area: 'sono', name: 'Pegue 10 min de luz natural', activity: 'luz', days: ALL_DAYS, period: 'manha', anchor: 'ao acordar',
       criterion: 'Dez minutos ao ar livre ou na janela, de preferência pela manhã.', reason: `${goalTxt}: luz da manhã acerta o relógio do corpo.` }),
     planejar: () => ({ template: 'organizacao', area: 'organizacao', name: evening ? 'Planeje o dia seguinte' : 'Planeje o dia', activity: 'organizacao', days, period: evening ? 'noite' : 'manha', minutes: 5, adaptive: 'adjust',
       criterion: 'Em 5 min, anote as 3 tarefas mais importantes e a primeira ação de cada.', reason: `${goalTxt}, decidir antes evita perder a manhã escolhendo o que fazer.` }),
@@ -1320,9 +1334,9 @@ function itemBuilders(p, gk) {
       criterion: 'Aula, app, conversa ou série sem legenda — 15 minutos de prática.', reason: 'Idioma é constância: poucos minutos diários.' }),
     prioridade: () => ({ template: 'prioridade', area: 'trabalho', name: 'Avance a tarefa mais importante', activity: 'carreira', days, period: 'manha',
       criterion: 'Uma ação concreta na tarefa nº 1 do dia antes de abrir e-mails e mensagens.', reason: `${goalTxt}, o que move a carreira raramente é o que está gritando na caixa de entrada.` }),
-    financas: () => ({ template: 'financas', area: 'financas', name: 'Anote os gastos do dia', activity: 'financas', days: ALL_DAYS, period: 'noite',
+    financas: () => ({ template: 'financas', area: 'financas', name: 'Anote os gastos do dia', activity: 'financas', days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
       criterion: 'Registrar tudo que gastou hoje, em qualquer app ou caderno.', reason: 'Saber para onde vai o dinheiro é o primeiro passo para ele render.' }),
-    leitura: () => ({ template: 'leitura', area: 'aprendizado', name: 'Leia 20 min', activity: 'leitura', minutes: 20, days: ALL_DAYS, period: 'noite',
+    leitura: () => ({ template: 'leitura', area: 'aprendizado', anchor: 'antes de dormir', name: 'Leia 20 min', activity: 'leitura', minutes: 20, days: ALL_DAYS, period: 'noite',
       criterion: 'Vinte minutos de leitura longe do celular.', reason: `${goalTxt}: leitura treina atenção sustentada.` }),
     recuperacao: () => ({ template: 'recuperacao', area: 'recuperacao', name: 'Alongue 10 min', activity: 'mobilidade', minutes: 10, days: restDays.length ? restDays : days, period: evening ? 'noite' : per[0],
       criterion: 'Mobilidade ou alongamento leve.', reason: 'Recuperação ativa nos dias sem treino.' }),
@@ -1346,7 +1360,7 @@ export function catalog(p0) {
 // Objetivo "parar": um item diário por hábito, marcado no fim do dia.
 export function quitMission(key, p = {}, today = dayKey(), score = 92) {
   const i = IMPULSES[key];
-  return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: ALL_DAYS, period: 'noite',
+  return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
     criterion: 'Marque à noite se passou o dia sem. Se escorregar, só não marque — nada é descontado e amanhã é outro dia.',
     reason: `Para parar com ${i.label.toLowerCase()}, um dia de cada vez. Quando a vontade bater, use o botão “${i.want}” para receber uma troca.`, score, createdDay: today });
 }
