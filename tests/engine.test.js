@@ -428,3 +428,18 @@ test('folga com horário que varia: itens da noite e da manhã ficam sem hora fi
   assert.equal(E.missionTime(by('sono'), '2026-12-05', s.profile), null, 'sábado: sem hora fixa');
   assert.equal(E.toTime(E.toMin('05:23')), '05:23', 'horário exibido como digitado');
 });
+
+test('plano de ação: projeção de XP por dia e de quando cada atributo sobe', () => {
+  const p = { goals: ['massa', 'carreira'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 4, days: [1, 2, 4, 5], minutes: 60 } } } };
+  const ms = E.generatePlan(p, MON).missions;
+  const pr = E.planProjection(ms, { total: 0 });
+  assert.ok(pr.perDay > E.DAY_XP && pr.perDay < 120, String(pr.perDay));
+  assert.equal(pr.overall.level, 2);
+  assert.equal(pr.overall.days, Math.ceil(100 / pr.perDay));
+  const forca = pr.attrs.find((a) => a.attr === 'forca'), pros = pr.attrs.find((a) => a.attr === 'prosperidade');
+  assert.ok(forca && pros, 'massa → Força, trabalho → Prosperidade');
+  assert.ok(forca.days >= 1 && pros.days >= 1);
+  // quem já tem XP chega antes ao próximo nível
+  const pr2 = E.planProjection(ms, { forca: 95, total: 95 });
+  assert.equal(pr2.attrs.find((a) => a.attr === 'forca').days, 1);
+});

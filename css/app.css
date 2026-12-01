@@ -541,3 +541,25 @@ input[type="time"].input::-webkit-date-and-time-value { text-align: center; }
 .input.varia { display: grid; place-items: center; color: var(--gold-hi); font-family: var(--display); letter-spacing: .08em; border-style: dashed; }
 .varia-toggle { margin-top: 6px; background: none; border: 0; padding: 6px 2px; color: var(--gold); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 .warn { color: #e0a283; }
+
+/* Plano de ação */
+.lvcard .lv-big { font-family: var(--display); font-size: 24px; color: var(--parch); margin-top: 6px; }
+.lvcard .lv-big b { color: var(--gold-hi); }
+.lv-rows { margin-top: 12px; display: grid; gap: 6px; }
+.lv-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(11,19,14,.5); border: 1px solid var(--line-soft); font-size: 16px; }
+.lv-row svg { color: var(--gold-hi); }
+.lv-row b { color: var(--gold-hi); font-weight: 600; white-space: nowrap; }
+.lv-row.lv-all { border-color: var(--line); background: rgba(201,162,74,.10); }
+.timeline { padding: 6px 14px; }
+.tl-row { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.tl-row:last-child { border-bottom: 0; }
+.tl-time { font-family: var(--display); font-size: 14px; color: var(--gold); grid-row: span 2; font-variant-numeric: tabular-nums; }
+.tl-name { font-size: 17px; font-weight: 600; line-height: 1.2; }
+.tl-row .axs { grid-column: 2; }
+.freedet { border: 1px solid var(--line-soft); border-radius: 12px; padding: 10px 14px; background: rgba(201,162,74,.05); }
+.freedet summary { font-family: var(--display); font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); cursor: pointer; }
+.mission.adj { align-items: flex-start; }
+.mission.adj .body { flex: 1; min-width: 0; }
+.adj-btns { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.adj-btns .btn { min-height: 36px; padding: 0 12px; font-size: 12px; }
+.tl-time { text-transform: none; }

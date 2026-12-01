@@ -1433,6 +1433,29 @@ export function generatePlan(p0, today = dayKey()) {
   return { missions, summary: planSummary(p, missions) };
 }
 
+// Projeção de nível: XP médio por dia cumprindo o checklist (com bônus de dia
+// completo) e em quantos dias cada atributo e o nível geral sobem.
+export function planProjection(missions, current = {}) {
+  const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit' && m.status !== 'archived');
+  const perAttr = {};
+  let perDay = 0;
+  const bonusW = {};
+  for (const m of daily) {
+    const f = m.days.length / 7;
+    for (const [k, v] of Object.entries(distribute(m.xp, weightsOf(m)))) perAttr[k] = (perAttr[k] || 0) + v * f;
+    perDay += m.xp * f;
+    for (const [k, v] of Object.entries(weightsOf(m))) bonusW[k] = (bonusW[k] || 0) + v;
+  }
+  if (daily.length >= 2) {
+    perDay += DAY_XP;
+    for (const [k, v] of Object.entries(distribute(DAY_XP, bonusW))) perAttr[k] = (perAttr[k] || 0) + v;
+  }
+  const daysTo = (have, rate) => (rate > 0 ? Math.max(1, Math.ceil((levelInfo(have).remaining) / rate)) : null);
+  const attrs = Object.entries(perAttr).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => ({ attr: k, perDay: v, level: levelInfo(current[k] || 0).level + 1, days: daysTo(current[k] || 0, v) }));
+  return { perDay: Math.round(perDay), attrs, overall: { level: levelInfo(current.total || 0).level + 1, days: daysTo(current.total || 0, perDay) } };
+}
+
 export function planSummary(p0, missions) {
   const p = normProfile(p0);
   const items = missions.filter((m) => !m.impulse && m.kind !== 'habit');

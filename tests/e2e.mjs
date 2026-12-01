@@ -55,7 +55,8 @@ async function onboard(p, a) {
   for (const k of a.track || []) await click(`[data-act=onb-track][data-k=${k}]`);
   await click('[data-act=onb-next]');
   if (await p.locator('.q:has-text("detalhes práticos")').count()) await click('[data-act=onb-next]');
-  const sentence = await p.locator('.plan-sentence').innerText();
+  const sentence = await p.locator('.timeline').innerText();
+  assert.match(await p.locator('.lvcard').innerText(), /XP por dia[\s\S]*Nível geral 2/);
   const names = await p.locator('.onb .mission .name').allInnerTexts();
   await click('[data-act=onb-next]');
   await p.waitForTimeout(300);

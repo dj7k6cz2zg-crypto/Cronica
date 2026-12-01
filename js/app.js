@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.7.2';
+const VERSION = '2.8.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -1302,22 +1302,50 @@ function renderOnboarding() {
     }
     case 'plano': {
       const plan = planFromDraft();
-      q = 'Seu checklist diário';
+      const dp = draftProfile();
+      q = 'Seu plano de ação';
       canSkip = false;
       next = onb.editing ? 'Salvar plano' : 'Começar minha Crônica';
-      const cat = E.catalog(draftProfile());
-      body = `<p class="plan-sentence">${esc(plan.summary)}</p>
-        <div class="freebox mt">${freeSummaryHTML(draftProfile())}</div>
-        <p class="small muted mt-s">Troque ou remova qualquer item. Completar o checklist do dia vale +${E.DAY_XP} XP de bônus.</p>
-        <section class="card list mt">${plan.all.map((m) => {
+      const cat = E.catalog(dp);
+      const t = E.totals(state);
+      const proj = E.planProjection(plan.missions, { ...t.byAttr, total: t.total });
+      const goals = E.goalsOf(dp).map((k) => E.GOALS[k].label);
+      // Um dia típico de trabalho (ou de folga, se não trabalha) como linha do tempo.
+      const r = E.routine(dp);
+      const wd = r.workDays.length ? r.workDays[0] : 6;
+      const dayKeyFor = (w) => { let d = today(); while (weekday(d) !== w) d = addDays(d, 1); return d; };
+      const dTyp = dayKeyFor(wd);
+      const daily = plan.missions.filter((m) => !m.impulse && m.kind !== 'habit');
+      const onTyp = daily.filter((m) => m.days.includes(wd));
+      const other = daily.filter((m) => !m.days.includes(wd));
+      const tm = (m) => { const x = E.missionTime(m, dTyp, dp); return x ? E.toMin(x) : m.anchor === 'ao acordar' ? -1 : 9999; };
+      const row = (m) => { const x = E.missionTime(m, dTyp, dp) || (m.anchor || 'ao longo do dia');
+        return `<div class="tl-row"><span class="tl-time">${esc(x)}</span><span class="tl-name">${esc(m.name)}</span>${xpChips(m)}</div>`; };
+      const workOnly = daily.filter((m) => m.days.every((d) => r.workDays.includes(d)));
+      body = `${goals.length ? `<div class="chips">${goals.map((g, i) => `<span class="tag gold">${i + 1}. ${esc(g)}</span>`).join('')}</div>` : ''}
+        <section class="card ornate lvcard mt">
+          <div class="kicker">Para subir de nível</div>
+          <div class="lv-big"><b>~${proj.perDay} XP</b> por dia</div>
+          <p class="small muted">cumprindo o checklist, já com +${E.DAY_XP} XP do dia completo</p>
+          <div class="lv-rows">
+            <div class="lv-row lv-all">${ic('star', 'sm')}<span class="grow">Nível geral ${proj.overall.level}</span><b>${proj.overall.days === 1 ? 'amanhã' : `em ~${proj.overall.days} dias`}</b></div>
+            ${proj.attrs.map((a) => `<div class="lv-row">${gl(a.attr, 'sm')}<span class="grow">${esc(E.attrName(a.attr, state))} ${a.level}</span><b>${a.days === 1 ? 'amanhã' : `em ~${a.days} dias`}</b></div>`).join('')}
+          </div>
+        </section>
+        <div class="section-title"><h2>${r.workDays.length ? 'Seu dia de trabalho' : 'Seu dia'}</h2></div>
+        <section class="card timeline">${[...onTyp].sort((a, b) => tm(a) - tm(b)).map(row).join('')}</section>
+        ${other.length ? `<p class="small mt-s"><b class="gold">Em outros dias:</b> ${other.map((m) => `${esc(m.name)} (${fmtDays(m.days)})`).join(' · ')}</p>` : ''}
+        ${r.workDays.length && workOnly.length ? `<p class="small mt-s"><b class="gold">Na folga ficam de fora:</b> ${workOnly.map((m) => esc(m.name)).join(' · ')}.</p>` : ''}
+        <details class="freedet mt"><summary>Seu tempo livre</summary>${freeSummaryHTML(dp).replace('<div class="kicker">Seu tempo livre</div>', '')}</details>
+        <div class="section-title"><h2>Ajustar itens</h2></div>
+        <section class="card list">${plan.all.map((m) => {
           const removed = p.removed.includes(m.template);
           const swappable = m.area && m.area !== 'treino' && cat[m.area]?.length > 1 && !m.impulse;
-          return `<div class="mission ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
+          return `<div class="mission adj ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
             <div class="name">${esc(m.name)}</div>
-            <div class="sub">${m.time ? `<span>${ic('clock', 'sm')} ${m.time}${m.offTime && m.offTime !== m.time ? ` · folga ${m.offTime}` : !m.offTime && m.anchor && m.days.some((x) => !(onb?.p.workDays || []).includes(x)) ? ` · folga ${m.anchor}` : ''}</span>` : !m.time && m.offTime ? `<span>${ic('clock', 'sm')} ${m.offTime}</span>` : ''}<span>${kindLabel(m)}</span>${xpChips(m)}</div>
-            <p class="small mt-s">${esc(m.criterion)}</p><p class="tiny muted">${esc(m.reason)}</p>
-            <div class="row mt-s">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-area="${m.area}">Trocar</button>` : ''}
-            <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Remover'}</button></div></div></div>`;
+            <p class="tiny muted">${esc(m.reason)}</p></div>
+            <div class="adj-btns">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-area="${m.area}">Trocar</button>` : ''}
+            <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Tirar'}</button></div></div>`;
         }).join('')}</section>`;
       break;
     }
