@@ -469,3 +469,59 @@ test('frentes de trabalho escolhidas não somem pelo limite do checklist', () =>
   const ms = E.generatePlan({ goals: ['carreira'], workFocus: ['importante', 'demorada', 'simples', 'comunicacao', 'pessoas', 'aprender'], workDays: [1, 2, 3, 4, 5] }, MON).missions.map((m) => m.template);
   for (const t of ['prioridade', 'demorada', 'simples', 'comunicacao', 'contatos', 'capacitacao', 'agua']) assert.ok(ms.includes(t), t);
 });
+
+test('revisão 2: correções de agenda, bônus, trocas e privacidade', () => {
+  // item reagendado não bloqueia o dia completo
+  let s = E.emptyState();
+  for (const id of ['a', 'b', 'c']) s.missions.push(E.makeMission({ id, activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: MON }));
+  s = E.reschedule(s, 'c', MON, addDays(MON, 1));
+  s = E.logAction(s, { missionId: 'a', day: MON, now: at(MON, 9) }).state;
+  assert.ok(E.logAction(s, { missionId: 'b', day: MON, now: at(MON, 10) }).dayDone?.granted, 'bônus com o reagendado fora');
+
+  // dormir depois da meia-noite não apaga o tempo livre; nome do sono com a hora do dia de trabalho
+  const late = E.generatePlan({ goals: ['aprender', 'sono'], workDays: [1, 2, 3, 4, 5], wake: '08:00', sleep: '01:00', workStart: '09:00', workEnd: '18:00', windDown: '00:30', sleepOff: '02:00' }, MON).missions;
+  assert.ok(late.find((m) => m.template === 'estudo').time, 'estudo continua com horário');
+  assert.equal(late.find((m) => m.template === 'sono').name, 'Desacelere às 00:30');
+
+  // turno 06:00–12:00: tudo do trabalho dentro do expediente
+  const shift = E.generatePlan({ goals: ['carreira'], workFocus: ['importante', 'simples', 'comunicacao', 'pessoas'], workDays: [1, 2, 3, 4, 5], workStart: '06:00', workEnd: '12:00', wake: '05:00' }, MON).missions;
+  for (const m of shift.filter((x) => x.area === 'trabalho' && x.time)) assert.ok(E.toMin(m.time) >= 360 && E.toMin(m.time) < 720, `${m.name} ${m.time}`);
+  // sem dias de trabalho, itens de trabalho ainda ganham horário
+  const nowork = E.generatePlan({ goals: ['carreira'], workDays: [] }, MON).missions;
+  assert.ok(nowork.filter((m) => m.area === 'trabalho').every((m) => m.offTime), 'horário na folga');
+
+  // itens da noite não se sobrepõem
+  const night = E.generatePlan({ goals: ['parar', 'aprender'], track: { cigarro: true }, priorities: ['financas'], workDays: [1, 2, 3, 4, 5], wake: '06:00', sleep: '23:00', workStart: '07:00', workEnd: '16:00' }, MON).missions;
+  const slots = night.filter((m) => m.time && ['limpo-cigarro', 'financas', 'leitura', 'sono'].includes(m.template)).map((m) => [E.toMin(m.time), E.toMin(m.time) + (m.template === 'leitura' ? 20 : m.template === 'financas' ? 10 : m.template === 'sono' ? 30 : 5)]).sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < slots.length; i++) assert.ok(slots[i][0] >= slots[i - 1][1], JSON.stringify(slots));
+
+  // "Bati a meta" logo depois de um copo funciona
+  let w = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
+  w = E.logAction(w, { missionId: 'tpl-agua', day: MON, now: at(MON, 9) }).state;
+  assert.ok(E.logAction(w, { missionId: 'tpl-agua', day: MON, now: at(MON, 9) + 300, complete: true }).ok);
+
+  // troca respeitada também pelas prioridades (sem salada voltar)
+  const g = E.generatePlan({ goals: ['gordura'], priorities: ['alimentacao'], variants: { salada: 1 }, workDays: [1, 2, 3, 4, 5] }, MON).missions.map((m) => m.template);
+  assert.ok(!g.includes('salada') && g.includes('proteina'), g.join(','));
+  assert.equal(E.generatePlan({ goals: ['gordura'], variants: { salada: 1 } }, MON).missions.find((m) => m.template === 'proteina').variantOf, 'salada');
+
+  // contador incompleto em dia passado conta como planejado e não feito
+  let c = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, addDays(MON, -14)), { goals: ['saude'] });
+  const ws = addDays(weekStart(MON), -7);
+  c = E.logAction(c, { missionId: 'tpl-agua', day: ws, now: at(ws) }).state;
+  const st = E.weekStats(c, E.findMission(c, 'tpl-agua'), ws, MON);
+  assert.equal(st.planned, 7); assert.equal(st.done, 0);
+
+  // "Rever respostas" mantém o que você adicionou pelas Sugestões; perfil antigo não perde padrões
+  let k = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
+  k.missions.push(E.makeMission({ id: 'tpl-idioma', template: 'idioma', activity: 'idioma', edited: true, createdDay: MON }));
+  k = E.applyPlan(k, E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
+  assert.equal(E.findMission(k, 'tpl-idioma').status, 'active');
+  const old = E.normProfile({ goal: 'saude', periods: ['manha'], timeNormal: 20 });
+  assert.ok(!('wake' in old) && !('workStart' in old) && !('timeNormal' in old), 'sem chaves vazias');
+
+  // "Um dia sem fumar" some do resumo com a privacidade ligada
+  let q = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['parar'], track: { cigarro: true } }, addDays(MON, -7)), { goals: ['parar'], track: { cigarro: true } });
+  q = E.logAction(q, { missionId: 'tpl-limpo-cigarro', day: MON, now: at(MON, 22) }).state;
+  assert.ok(!E.weekSummary(q, weekStart(MON), MON, { hideSensitive: true }).lines.some((l) => /fumar/.test(l.text)));
+});

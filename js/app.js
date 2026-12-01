@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.0';
+const VERSION = '2.9.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -17,13 +17,13 @@ const plural = (n, s, p) => `${n} ${n === 1 ? s : (p || s + 's')}`;
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const DURATIONS = [10, 15, 20, 30, 45, 60, 75, 90];
 const isExercise = (m) => !!m?.activity && E.ACTIVITIES[m.activity]?.group === 'exercicio';
-const modKey = (m) => (m.area === 'treino' && m.id.startsWith('tpl-') && isExercise(m) ? m.activity : null);
+const modKey = (m) => ((m.id === 'tpl-treino' || m.id.startsWith('tpl-mod-')) && isExercise(m) ? m.activity : null);
 
 let state;
 let view = 'hoje';
 let lastView = null;
 let onb = null;
-const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, showMore: false, justDone: null };
+const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null };
 const tapGuard = {};
 
 // ------------------------------------------------------------------ início
@@ -196,7 +196,7 @@ function viewHoje() {
     <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— dia completo!' : 'feitas'}</div></div>
     <div class="dc-bonus ${full ? 'on' : ''}">${ic('star')}<span>+${E.DAY_XP} XP</span></div></div>
     <div class="bar thick mt-s"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></div>
-    <p class="tiny muted mt-s">${full ? 'Bônus de dia completo garantido.' : `Complete todos os itens para ganhar +${E.DAY_XP} XP de bônus.`}</p>
+    <p class="tiny muted mt-s">${full ? 'Bônus de dia completo garantido.' : items.length >= 2 ? `Complete todos os itens para ganhar +${E.DAY_XP} XP de bônus.` : `Com 2 ou mais itens no dia, completar todos vale +${E.DAY_XP} XP de bônus.`}</p>
   </section>`;
   if (items.length) {
     // Agenda do dia: pendentes em ordem de horário (sem horário = ao longo do dia, no fim), feitas por último.
@@ -396,7 +396,8 @@ function undo(id) {
 
 function isHiddenLog(l) {
   if (!state.settings.hideSensitive || ui.revealSensitive) return false;
-  const k = l.sensitive || l.impulse || E.findMission(state, l.missionId)?.impulse;
+  const m = E.findMission(state, l.missionId);
+  const k = l.sensitive || l.impulse || m?.impulse || m?.quit;
   return !!E.IMPULSES[k]?.sensitive;
 }
 
@@ -564,7 +565,7 @@ function swapSheet(id, swapId) {
     <p class="small muted mt-s">${esc(sw.why)}</p>
     ${sw.minutes ? `<div class="ring mt"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#0a110c" stroke-width="7"/><circle id="sw-arc" cx="50" cy="50" r="44" fill="none" stroke="url(#g-gold)" stroke-width="7" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="276.5"/></svg><div class="clock" id="sw-clock">${String(sw.minutes).padStart(2, '0')}:00</div></div>
       <button class="btn block ghost" id="sw-start">${ic('play')} Começar ${sw.minutes} min</button>` : ''}
-    <p class="preview mt">Vencer a vontade: Disciplina (+15 na primeira do dia) e mais +${E.SWAP_XP} XP da troca: ${swapChips(sw)}</p>
+    <p class="preview mt">Vencer a vontade: +15 XP na primeira vontade vencida do dia (${esc(weightText(im.attrs))}) e mais +${E.SWAP_XP} XP da troca: ${swapChips(sw)}</p>
     <button class="btn block mt" data-act="swap-done" data-id="${m.id}" data-swap="${sw.id}">${ic('check')} A vontade passou</button>
     <div class="btn-row mt"><button class="btn quiet" data-act="craving" data-id="${m.id}">Outra troca</button><button class="btn quiet" data-act="gave-in">Cedi desta vez</button></div>`, (sh) => {
     const start = $('#sw-start', sh);
@@ -779,7 +780,11 @@ function viewMissoes() {
 }
 
 function activityOptions(sel) {
-  const groups = [['Exercício', E.EXERCISES], ['Mente', ['meditacao', 'leitura', 'estudo', 'idioma']], ['Trabalho', ['carreira', 'financas', 'organizacao', 'tarefa']], ['Hábitos', ['hidratacao', 'alimentacao', 'fruta', 'proteina', 'sono', 'cafeina', 'luz']]];
+  const groups = [['Exercício', E.EXERCISES], ['Mente', ['meditacao', 'leitura', 'estudo', 'idioma', 'capacitacao']],
+    ['Trabalho', ['carreira', 'projeto', 'rapidas', 'comunicacao', 'contatos', 'organizacao', 'financas', 'tarefa']],
+    ['Hábitos', ['hidratacao', 'alimentacao', 'fruta', 'proteina', 'sono', 'cafeina', 'luz']]];
+  const listed = new Set(groups.flatMap(([, ks]) => ks));
+  if (sel && !listed.has(sel) && E.ACTIVITIES[sel]) groups.push(['Atual', [sel]]); // nunca cai no primeiro da lista por engano
   return `${sel ? '' : '<option value="">Escolha o tipo…</option>'}${groups.map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${E.ACTIVITIES[k].name}</option>`).join('')}</optgroup>`).join('')}`;
 }
 
@@ -789,7 +794,7 @@ function missionEditor(id) {
   const water = d.goal?.unit === 'ml';
   const goalOpts = water ? [1500, 2000, 2500, 3000, 3500] : [1, 2, 3, 4, 5, 6];
   const goalSel = water ? d.goal.target : d.goal?.target || 1;
-  const locked = m && (m.impulse || m.focusTimer);
+  const locked = m && (m.impulse || m.focusTimer || m.quit);
   openSheet(`<h1>${m ? 'Editar missão' : 'Nova missão'}</h1>
     <label class="field"><span>Nome</span><input class="input" id="ed-name" maxlength="60" value="${esc(d.name)}" placeholder="Ex.: Alongar depois do treino"></label>
     ${locked ? '' : `<label class="field"><span>Tipo de atividade</span><select class="input" id="ed-act">${activityOptions(d.activity)}</select></label>
@@ -829,7 +834,7 @@ function saveMission(id, sh) {
   const old = id ? E.findMission(state, id) : null;
   const next = clone(state);
   const crit = $('#ed-crit', sh).value.trim();
-  if (old && (old.impulse || old.focusTimer)) {
+  if (old && (old.impulse || old.focusTimer || old.quit)) {
     Object.assign(E.findMission(next, id), { name, criterion: crit, edited: true });
     closeSheet(); commit(next); toastText('Missão atualizada.'); return;
   }
@@ -849,6 +854,8 @@ function saveMission(id, sh) {
     triggers: kind === 'habit' && triggers.length ? triggers : null,
     edited: true,
   };
+  // Mudou o horário: vale para todos os dias (a hora da folga gerada pelo plano sai).
+  if (old && fields.time !== (old.time || null)) { fields.offTime = null; fields.weekendTime = null; if (!fields.time) fields.anchor = null; }
   // Nomes com número acompanham a edição ("Desacelere às 22:30", "Beba 2 L de água").
   if (old?.template === 'sono' && fields.time && /^Desacelere às \d\d:\d\d$/.test(name)) fields.name = `Desacelere às ${fields.time}`;
   if (old?.template === 'agua' && goal && /^Beba .+ de água$/.test(name)) fields.name = `Beba ${E.fmtAmount(goal.target, 'ml')} de água`;
@@ -887,7 +894,7 @@ function addFromCatalog(area, template) {
   const id = `tpl-${template}`;
   const old = E.findMission(next, id);
   if (old) old.status = 'active';
-  else next.missions.push(E.makeMission({ ...x, id, score: E.areaScore(state.profile || {}, area), createdDay: today() }));
+  else next.missions.push(...E.scheduleMissions(next.profile, [E.makeMission({ ...x, id, score: E.areaScore(state.profile || {}, area), createdDay: today(), edited: true })]));
   closeSheet(); commit(next);
   toastText(`“${x.name}” adicionada.`);
 }
@@ -901,7 +908,7 @@ function setTracking(key, on) {
   else if (m) m.status = 'archived';
   // Com o objetivo "parar", o hábito também tem o item diário "Um dia sem…".
   const q = E.findMission(next, `tpl-limpo-${key}`);
-  if (on && E.goalsOf(next.profile).includes('parar')) { if (q) q.status = 'active'; else next.missions.push(E.quitMission(key, next.profile, today())); }
+  if (on && E.goalsOf(next.profile).includes('parar')) { if (q) q.status = 'active'; else next.missions.push(...E.scheduleMissions(next.profile, [E.quitMission(key, next.profile, today())])); }
   else if (!on && q) q.status = 'archived';
   commit(next);
 }
@@ -972,7 +979,7 @@ function viewFicha() {
   const sug = E.suggestChallenge(state, today());
   html += `<div class="section-title"><h2>Próximo desafio</h2></div><section class="card ornate">`;
   if (rv) html += `<p><b>${esc(rv.m.name)}</b>: ${rv.stats.done}/${rv.stats.planned} e tranquilo. Proposta: ${rv.to}× por semana.</p><button class="btn small mt" data-act="tab" data-v="hoje">Ver proposta</button>`;
-  else if (ins.struggling[0]) html += `<p><b>Retomada:</b> “${esc(ins.struggling[0].m.name)}” está em ${ins.struggling[0].done}/${ins.struggling[0].planned}. Outro dia, um gatilho mais fácil ou a versão menor por uma semana?</p><button class="btn small mt" data-act="mission-menu" data-id="${ins.struggling[0].m.id}">Ajustar</button>`;
+  else if (ins.struggling[0]) html += `<p><b>Retomada:</b> “${esc(ins.struggling[0].m.name)}” está em ${ins.struggling[0].done}/${ins.struggling[0].planned}. Que tal outro dia ou um horário mais fácil por uma semana?</p><button class="btn small mt" data-act="mission-menu" data-id="${ins.struggling[0].m.id}">Ajustar</button>`;
   else if (state.challenges?.[weekStart(today())]) {
     const c = state.challenges[weekStart(today())];
     const pr = E.challengeProgress(state, c, weekStart(today()));
@@ -1026,7 +1033,7 @@ function viewHistorico() {
   for (let i = 6; i >= 0; i--) {
     const day = addDays(ws, i);
     if (day > d) continue;
-    const ag = E.agenda(state, day, d).filter((it) => it.m.kind !== 'once');
+    const ag = E.dayChecklist(state, day, d);
     const logs = state.logs.filter((l) => l.day === day).sort((a, b) => b.ts - a.ts);
     const label = day === d ? 'Hoje' : day === addDays(d, -1) ? 'Ontem' : fmtDayLong(day);
     if (!ag.length && !logs.length) { html += `<div class="day-h"><span>${label}</span><span class="tiny muted">sem missão</span></div>`; continue; }
@@ -1247,6 +1254,7 @@ function renderOnboarding() {
             <div class="lbl">Duração típica</div>${chipSet(`training.mods.${k}.minutes`, [...new Set([30, 45, 60, 75, 90, E.ACTIVITIES[k].minutes])].sort((a, b) => a - b), c.minutes, (v) => `${v} min`, false)}
           </div>` : ''}</div>`;
       }).join('')}</div>`;
+      if (Object.keys(mods).length) body += `<div class="field"><span>Quando prefere treinar?</span>${chipSet('training.period', ['manha', 'noite'], p.training.period || 'noite', { manha: 'Antes do trabalho', noite: 'Depois do trabalho' }, false)}</div>`;
       next = Object.keys(mods).length ? 'Continuar' : 'Não pratico agora';
       break;
     }
@@ -1271,7 +1279,7 @@ function renderOnboarding() {
     }
     case 'trabalho': {
       q = 'No trabalho, o que você quer melhorar?';
-      hint = 'Cada frente vira uma missão diária no horário do expediente. Escolha as que fazem diferença para você.';
+      hint = 'Cada frente vira uma missão no seu checklist, encaixada no expediente (contatos 2× por semana; aprender da área no tempo livre).';
       p.workFocus ||= [...E.WORK_DEFAULT];
       body = `<div class="opt-list">${Object.entries(E.WORK_FOCUS).map(([k, w]) => { const on = p.workFocus.includes(k); return `<button class="opt ${on ? 'on' : ''}" data-act="onb-work" data-v="${k}"><span><b>${w.label}</b><br><span class="small muted">${w.hint}</span></span>${on ? '<span class="badge">✓</span>' : ''}</button>`; }).join('')}</div>`;
       canNext = p.workFocus.length > 0; canSkip = false;
@@ -1291,7 +1299,7 @@ function renderOnboarding() {
     }
     case 'ajustes': {
       q = 'Só alguns detalhes práticos';
-      hint = 'Gatilhos reais funcionam melhor que lembretes genéricos.';
+      hint = 'Ajustes finos do plano. Dá para mudar tudo depois.';
       const s = new Set([...(p.priorities || []), ...(p.hard || [])]);
       const gks = (p.goals?.length ? p.goals : [p.goal]).filter((k) => E.GOALS[k]);
       const g = { items: gks.flatMap((k) => E.GOALS[k].items) };
@@ -1326,7 +1334,7 @@ function renderOnboarding() {
       const daily = plan.missions.filter((m) => !m.impulse && m.kind !== 'habit');
       const onTyp = daily.filter((m) => m.days.includes(wd));
       const other = daily.filter((m) => !m.days.includes(wd));
-      const tm = (m) => { const x = E.missionTime(m, dTyp, dp); return x ? E.toMin(x) : m.anchor === 'ao acordar' ? -1 : 9999; };
+      const tm = (m) => { const x = E.missionTime(m, dTyp, dp); return x ? E.toMin(x) : m.anchor === 'ao acordar' ? -1 : m.anchor === 'antes de dormir' ? 9000 : 9999; };
       const row = (m) => { const x = E.missionTime(m, dTyp, dp) || (m.anchor || 'ao longo do dia');
         return `<div class="tl-row"><span class="tl-time">${esc(x)}</span><span class="tl-name">${esc(m.name)}</span>${xpChips(m)}</div>`; };
       const workOnly = daily.filter((m) => m.days.every((d) => r.workDays.includes(d)));
@@ -1348,19 +1356,21 @@ function renderOnboarding() {
         <div class="section-title"><h2>Ajustar itens</h2></div>
         <section class="card list">${plan.all.map((m) => {
           const removed = p.removed.includes(m.template);
-          const key = E.itemKeyOf(m.template);
-          const swappable = !m.impulse && !m.quit && E.swapOptions(dp, key).length > 1;
+          const key = m.variantOf || E.itemKeyOf(m.template);
+          const inPlan = new Set(plan.all.map((x) => E.itemKeyOf(x.template)));
+          const swappable = !m.impulse && !m.quit && E.swapOptions(dp, key).filter((k) => k === key || k === E.itemKeyOf(m.template) || !inPlan.has(k)).length > 1;
+          const fixed = m.impulse || m.quit; // ligadas/desligadas na pergunta das vontades
           return `<div class="mission adj ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
             <div class="name">${esc(m.name)}</div>
             <p class="tiny muted">${esc(m.reason)}</p></div>
             <div class="adj-btns">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-k="${esc(key)}">Trocar</button>` : ''}
-            <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Tirar'}</button></div></div>`;
+            ${fixed ? '' : `<button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Tirar'}</button>`}</div></div>`;
         }).join('')}</section>`;
       break;
     }
   }
   return `<div class="onb ${onb.anim ? 'enter' : ''}">
-    <div class="progress" aria-label="Passo ${onb.step} de ${STEPS.length - 1}">${STEPS.slice(1).map((_, i) => `<i class="${i < onb.step ? 'on' : ''}"></i>`).join('')}</div>
+    ${(() => { const vis = STEPS.slice(1).filter((st) => onbRelevant(st)); const at = vis.indexOf(STEPS[onb.step]); return `<div class="progress" aria-label="Passo ${at + 1} de ${vis.length}">${vis.map((_, i) => `<i class="${i <= at ? 'on' : ''}"></i>`).join('')}</div>`; })()}
     <div class="content"><div class="q">${q}</div>${hint ? `<p class="hint">${hint}</p>` : ''}${body}</div>
     <div class="nav">
       <button class="btn quiet narrow" data-act="onb-back" aria-label="Voltar">${ic('left')}</button>
@@ -1469,7 +1479,6 @@ const handlers = {
     view = t.dataset.v; render(); window.scrollTo(0, 0);
   },
   settings: () => settingsSheet(),
-  more: () => { ui.showMore = !ui.showMore; render(); },
   'hide-install': () => commit({ ...state, settings: { ...state.settings, hideInstall: true } }),
 
   complete: completeAction,
@@ -1710,6 +1719,7 @@ const handlers = {
   },
   'onb-chip': (t) => {
     const k = t.dataset.k, multi = t.dataset.multi === '1';
+    if (k === 'waterTarget') onb.p.waterTargetSet = true;
     const v = t.dataset.num === '1' ? Number(t.dataset.v) : t.dataset.v;
     if (multi) {
       const arr = getPath(onb.p, k) || [];
@@ -1746,14 +1756,12 @@ const handlers = {
     else if (g.length < 3) g.push(k);
     else { A.shake(t); toastText('No máximo 3 objetivos. Toque em um para tirar.'); return; }
     onb.p.goal = g[0] || null;
-    onb.p.waterTarget = g.length ? Math.max(...g.map((x) => E.GOALS[x].water)) : null;
+    if (!onb.p.waterTargetSet) onb.p.waterTarget = g.length ? Math.max(...g.map((x) => E.GOALS[x].water)) : null; // não desfaz escolha manual
     persistOnb(); render();
   },
   'onb-swap': (t) => {
-    // Guarda a troca pela chave do item original (a missão nova já vem com outra chave).
-    const k = t.dataset.k;
-    const orig = Object.keys(onb.p.variants).find((o) => o !== k && E.swapOptions(draftProfile(), o).includes(k) && onb.p.variants[o]) || k;
-    onb.p.variants[orig] = (onb.p.variants[orig] || 0) + 1;
+    const k = t.dataset.k; // chave do item original do plano (a missão trocada lembra de onde veio)
+    onb.p.variants[k] = (onb.p.variants[k] || 0) + 1;
     persistOnb(); render();
   },
   'onb-remove': (t) => {

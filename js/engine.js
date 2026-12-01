@@ -370,6 +370,7 @@ export function makeMission(o) {
     score: Number(o.score) || 0,
   };
   if (o.edited) m.edited = true;
+  if (o.variantOf) m.variantOf = safeId(o.variantOf);
   if (o.legacy) m.legacy = o.legacy;
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
   m.xp = missionXP({ ...m, xp: m.xp ?? o.xp });
@@ -390,13 +391,8 @@ function marksOf(state, day) {
   return state.dayMarks[day] || {};
 }
 
-// Período efetivo: fim de semana pode ter períodos diferentes.
-export function missionPeriod(state, m, day) {
-  const p = state.profile;
-  const wd = weekday(day);
-  if ((wd === 0 || wd === 6) && p?.weekendDifferent && p.weekendPeriods?.length && m.period !== 'qualquer' && !p.weekendPeriods.includes(m.period)) {
-    return p.weekendPeriods[0];
-  }
+// Período da missão (manhã, tarde, noite ou qualquer hora).
+export function missionPeriod(state, m) {
   return m.period;
 }
 
@@ -564,8 +560,8 @@ export function logAction(state0, opts) {
     const m = findMission(state, opts.missionId);
     if (!m) return { state: state0, ok: false, dup: 'missing' };
     if (m.status !== 'active') return { state: state0, ok: false, dup: 'inactive' };
-    const win = m.goal && !opts.complete ? 450 : RAPID_TAP_MS; // contador aceita toques seguidos, mas não toque duplo
-    if (!opts.timerId && opts.triggerIndex == null && state.logs.some((l) => l.missionId === m.id && l.day === day && l.type !== 'complete' && Math.abs(now - l.ts) < win)) {
+    const win = m.goal ? 450 : RAPID_TAP_MS; // contador aceita toques seguidos, mas não toque duplo
+    if (!opts.timerId && !opts.complete && opts.triggerIndex == null && state.logs.some((l) => l.missionId === m.id && l.day === day && l.type !== 'complete' && Math.abs(now - l.ts) < win)) {
       return { state: state0, ok: false, dup: 'rapid' };
     }
     const w = weightsOf(m);
@@ -651,7 +647,7 @@ function reconcileGoal(state, m, day, now = Date.now()) {
 // Dia completo: todos os itens do checklist marcados rendem um bônus, dividido
 // pelos atributos das missões do dia. Desfazer qualquer item retira o bônus.
 export function dayChecklist(state, day, today = dayKey()) {
-  return agenda(state, day, today).filter((it) => it.m.kind !== 'once' || it.m.date === day);
+  return agenda(state, day, today).filter((it) => (it.m.kind !== 'once' || it.m.date === day) && it.status !== 'reagendada');
 }
 function reconcileDay(state, day, now = Date.now()) {
   const id = `dia:${day}`;
@@ -829,28 +825,38 @@ function scheduleTimes(p, missions) {
     const reserve = (a, b) => { for (let i = wins.length - 1; i >= 0; i--) { const [s, e] = wins[i]; if (b <= s || a >= e) continue; wins.splice(i, 1, ...[[s, a], [b, e]].filter(([x, y]) => y - x >= 10)); } };
     const applies = (m) => m.days.some((d) => r.workDays.includes(d) === work);
     const set = (m, min) => { m[key] = toTime(min); };
-    const wd = p.windDown && work ? toMin(p.windDown) : p.windDownWeekend && !work ? toMin(p.windDownWeekend) : sleep - 30;
+    let wd = p.windDown && (work || !r.workDays.length) ? toMin(p.windDown) : sleep - 30;
+    if (wd < wake) wd += 1440; // desacelerar depois da meia-noite
+    if (wd >= sleep) wd = sleep - 30;
     const byT = (t) => missions.filter((m) => m.template === t && applies(m));
     reserve(wd, sleep); // a última meia hora é para desacelerar, com ou sem a missão de sono
-    for (const m of byT('sono')) { set(m, wd); m.name = `Desacelere às ${toTime(wd)}`; }
+    // O nome leva o horário do dia de trabalho (ou o único horário, se não trabalha).
+    for (const m of byT('sono')) { set(m, wd); if (work || !r.workDays.length) m.name = `Desacelere às ${toTime(wd)}`; }
     for (const m of byT('luz')) { set(m, wake + 15); reserve(wake, wake + 30); }
     for (const m of byT('salada')) set(m, 12 * 60 + 30);
     for (const m of byT('fruta')) set(m, 15 * 60 + 30);
     for (const m of byT('cafeina')) set(m, 16 * 60);
-    if (work) {
-      // Expediente em sequência: importante → demorada → bloco de foco; depois do almoço, rápidas; mensagens às 11:30 e contato às 16:00.
-      let cur = toMin(r.workStart);
-      for (const [t, dur] of [['prioridade', 30], ['demorada', 45], ['foco', 25]]) for (const m of byT(t)) { set(m, cur); cur += dur + 15; }
-      for (const m of byT('comunicacao')) set(m, Math.max(cur, 11 * 60 + 30));
-      for (const m of byT('simples')) set(m, 13 * 60 + 30);
-      for (const m of byT('contatos')) set(m, 16 * 60);
+    // Bloco de trabalho: no expediente (dia de trabalho) ou numa manhã livre (quem não tem dias de trabalho).
+    const ws = work ? toMin(r.workStart) : 9 * 60;
+    let we = work ? toMin(r.workEnd) : 18 * 60; if (we <= ws) we += 1440;
+    if (work || !r.workDays.length) {
+      // Em sequência: importante → demorada → bloco de foco; mensagens, rápidas e contato espalhados, sempre dentro do expediente.
+      const inWork = (t, dur = 15) => Math.max(ws, Math.min(t, we - dur));
+      let cur = ws;
+      for (const [t, dur] of [['prioridade', 30], ['demorada', 45], ['foco', 25]]) for (const m of byT(t)) { set(m, inWork(cur, dur)); cur += dur + 15; }
+      for (const m of byT('comunicacao')) set(m, inWork(Math.max(cur, ws + (we - ws) * 0.35)));
+      for (const m of byT('simples')) set(m, inWork(Math.max(cur + 30, ws + (we - ws) * 0.55)));
+      for (const m of byT('contatos')) set(m, inWork(ws + (we - ws) * 0.8));
     }
-    for (const m of byT('financas')) { set(m, wd - 15); }
-    for (const m of missions.filter((x) => x.quit && applies(x))) set(m, wd - 5);
+    // Fim do dia, de trás para frente a partir do desacelerar, sem sobrepor.
+    let night = wd;
+    const atNight = (m, dur) => { night -= dur; set(m, night); reserve(night, night + dur); };
+    for (const m of missions.filter((x) => x.quit && applies(x))) atNight(m, 5);
+    for (const m of byT('financas')) atNight(m, 10);
     for (const m of byT('organizacao')) {
       const morning = wins.find(([s, e]) => s < (work ? toMin(r.workStart) : 12 * 60) && e - s >= 45);
       if (morning) { set(m, morning[1] - 15); m.name = 'Planeje o dia'; }
-      else { set(m, wd - 20); m.name = 'Planeje o dia seguinte'; }
+      else { atNight(m, 10); m.name = 'Planeje o dia seguinte'; }
     }
     // Atividades com duração ocupam as janelas livres; só disputam horário
     // missões que caem em algum mesmo dia da semana.
@@ -937,6 +943,7 @@ export function weekStats(state, m, ws, today = dayKey()) {
     if (st === 'reagendada') { moved++; continue; }
     const sched = isScheduled(state, m, d);
     if (st === 'concluida' || st === 'menor') { if (sched) { planned++; done++; } else extra++; }
+    else if (st === 'parcial' && d < today) planned++; // meta com contador que não chegou lá
     else if (st === 'perdida') planned++;
   }
   return { planned, done, extra, moved };
@@ -1145,6 +1152,7 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
   const lines = [];
   for (const m of state.missions) {
     if (m.impulse) continue;
+    if (hide && m.quit && IMPULSES[m.quit]?.sensitive) continue;
     if (m.status === 'archived' && !logs.some((l) => l.missionId === m.id)) continue;
     if (m.triggers?.length) {
       const s = weekStats(state, m, ws, today);
@@ -1207,8 +1215,8 @@ export function insights(state, today = dayKey()) {
       const d = addDays(from, i);
       if (d > today) break;
       const s = dayStatus(state, m, d, today);
-      if (s === 'concluida' || s === 'menor' || s === 'parcial') { planned++; done++; }
-      else if (s === 'perdida') planned++;
+      if (s === 'concluida' || s === 'menor' || (s === 'parcial' && !m.goal)) { planned++; done++; }
+      else if (s === 'perdida' || (s === 'parcial' && m.goal && d < today)) planned++;
     }
     if (planned >= 3) {
       const rate = done / planned;
@@ -1246,10 +1254,11 @@ export function normProfile(p0) {
   const p = { ...(p0 && typeof p0 === 'object' ? p0 : {}) };
   for (const k of ['priorities', 'easy', 'hard']) p[k] = Array.isArray(p[k]) ? p[k].filter((a) => AREAS[a]) : [];
   for (const k of ['workDays', 'saladDays']) if (p[k] != null) p[k] = Array.isArray(p[k]) ? p[k].map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
-  p.windDown = okTime(p.windDown) || undefined; p.windDownWeekend = okTime(p.windDownWeekend) || undefined;
-  for (const k of ['wake', 'sleep', 'workStart', 'workEnd', 'wakeOff', 'sleepOff']) p[k] = okTime(p[k]) || undefined;
+  for (const k of ['windDown', 'wake', 'sleep', 'workStart', 'workEnd', 'wakeOff', 'sleepOff']) { if (okTime(p[k])) p[k] = okTime(p[k]); else delete p[k]; }
+  delete p.windDownWeekend;
   p.offWakeVaries = !!p.offWakeVaries; p.offSleepVaries = !!p.offSleepVaries;
-  if (p.workFocus != null) p.workFocus = Array.isArray(p.workFocus) ? p.workFocus.filter((k, i, a) => WORK_FOCUS[k] && a.indexOf(k) === i) : undefined;
+  if (Array.isArray(p.workFocus)) p.workFocus = p.workFocus.filter((k, i, a) => WORK_FOCUS[k] && a.indexOf(k) === i); else delete p.workFocus;
+  if (p.waterTarget === undefined) delete p.waterTarget;
   if (p.variants && typeof p.variants === 'object') p.variants = Object.fromEntries(Object.entries(p.variants).filter(([, v]) => Number.isInteger(v) && v >= 0 && v < 20)); else delete p.variants;
   delete p.timeNormal; delete p.timeBusy; delete p.periods; delete p.weekendPeriods; delete p.weekendDifferent;
   if (typeof p.name !== 'string') p.name = ''; else p.name = p.name.slice(0, 30);
@@ -1307,7 +1316,7 @@ export function modalityMission(p, key, cfg = {}) {
     id: key === 'musculacao' ? 'tpl-treino' : `tpl-mod-${key}`,
     template: key === 'musculacao' ? 'treino' : `mod-${key}`,
     area: 'treino', kind: 'scheduled', activity: key, name: `Treine ${minutes} min · ${a.name}`, minutes, days,
-    period: p.training?.period || p.periods?.[0] || 'qualquer', adaptive: 'adjust', quick: false, workouts: cfg.plan || null,
+    period: p.training?.period || 'qualquer', adaptive: 'adjust', quick: false, workouts: cfg.plan || null,
     criterion: `Concluir a sessão e dizer a intensidade. O app não prescreve carga.`,
     reason: `${a.why} ${days.length}× por semana (${fmtDays(days)}), como você informou.`,
   };
@@ -1343,7 +1352,7 @@ function itemBuilders(p, gk) {
     caminhada: () => ({ template: 'caminhada', area: 'treino', name: 'Caminhe 30 min', activity: 'caminhada', minutes: 30, days: restDays.length ? restDays : ALL_DAYS, period: per[0],
       criterion: 'Uma caminhada de 30 min, de uma vez ou em partes.', reason: `${goalTxt}, movimento diário soma muito${tDays.length ? ' — fica nos dias sem treino' : ''}.` }),
     sono: () => ({ template: 'sono', area: 'sono', name: `Desacelere às ${p.windDown || '22:30'}`, activity: 'sono', days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
-      time: p.windDown || '22:30', weekendTime: p.weekendDifferent ? (p.windDownWeekend || null) : null, adaptive: 'adjust',
+      time: p.windDown || '22:30', adaptive: 'adjust',
       criterion: 'No horário, baixar as luzes e largar as telas.', reason: `${goalTxt}, dormir bem é quando o corpo se recupera. Vale começar a rotina — isso depende de você.` }),
     cafeina: () => ({ template: 'cafeina', area: 'sono', name: 'Sem cafeína depois das 16h', activity: 'cafeina', days: ALL_DAYS, period: 'noite',
       criterion: 'Marque à noite se o último café ou energético foi antes das 16h.', reason: `${goalTxt}: a cafeína fica horas no corpo e atrapalha o sono profundo.` }),
@@ -1365,7 +1374,7 @@ function itemBuilders(p, gk) {
       goal: { target: 3, step: 1, unit: 'x' }, criterion: 'Coisas de até 5 min: responder, agendar, pagar, enviar. Toque a cada uma.', reason: `${goalTxt}, pequenas pendências acumuladas pesam mais do que parecem.` }),
     comunicacao: () => ({ template: 'comunicacao', area: 'trabalho', name: 'Responda mensagens em 2 blocos', activity: 'comunicacao', days, period: 'tarde',
       goal: { target: 2, step: 1, unit: 'x' }, criterion: 'E-mail e mensagens em horários definidos, não o dia todo. Toque a cada bloco.', reason: `${goalTxt}, checar mensagens o tempo todo quebra o foco do que importa.` }),
-    contatos: () => ({ template: 'contatos', area: 'trabalho', name: 'Faça um contato profissional', activity: 'contatos', days: days.length >= 4 ? [days[1], days[3]] : days.slice(0, 2), period: 'tarde',
+    contatos: () => ({ template: 'contatos', area: 'trabalho', name: 'Faça um contato profissional', activity: 'contatos', days: spreadDays(days, 2), period: 'tarde',
       criterion: 'Uma mensagem para colega, cliente ou mentor: agradecer, pedir feedback, oferecer ajuda.', reason: `${goalTxt}, relacionamento é o que transforma bom trabalho em oportunidade.` }),
     capacitacao: () => ({ template: 'capacitacao', area: 'trabalho', name: 'Aprenda algo da sua área 20 min', activity: 'capacitacao', minutes: 20, days, period: 'noite',
       criterion: 'Curso, artigo, vídeo técnico ou livro da sua profissão.', reason: `${goalTxt}, ficar melhor no que faz é o caminho mais direto para crescer.` }),
@@ -1439,11 +1448,12 @@ export function generatePlan(p0, today = dayKey()) {
   const b = itemBuilders(p, goals[0]);
   const missions = [];
   const seen = new Set();
-  const add = (base, score) => {
+  const add = (base, score, variantOf) => {
     if (seen.has(base.template)) return;
     seen.add(base.template);
-    missions.push(makeMission({ ...base, id: base.id || `tpl-${base.template}`, score, createdDay: today }));
+    missions.push(makeMission({ ...base, id: base.id || `tpl-${base.template}`, score, createdDay: today, variantOf }));
   };
+  const addKey = (bg, pickFn, key, score) => { const k = pickFn(key); add(bg[k](), score, k !== key ? key : undefined); };
   // Treino: uma missão por modalidade informada; se o objetivo pede treino e não há nenhuma, propõe uma.
   const mods = Object.entries(p.training.mods || {}).filter(([k, c]) => ACTIVITIES[k] && modalityDays(p, c).length);
   for (const [k, c] of mods) add(modalityMission(p, k, c), 95);
@@ -1466,7 +1476,7 @@ export function generatePlan(p0, today = dayKey()) {
     g.items.forEach((it, i) => {
       if (it === 'trabalho') {
         const wf = (p.workFocus?.length ? p.workFocus : WORK_DEFAULT).filter((k) => WORK_FOCUS[k]);
-        wf.forEach((k, j) => add(bg[pick(WORK_FOCUS[k].item)](), 90 - j * 4 - r * 2));
+        wf.forEach((k, j) => addKey(bg, pick, WORK_FOCUS[k].item, 90 - j * 4 - r * 2));
         return;
       }
       if (it === 'limpo') {
@@ -1477,12 +1487,23 @@ export function generatePlan(p0, today = dayKey()) {
         if (!mods.length && g.train && !missions.some((m) => m.area === 'treino' && m.activity !== 'caminhada')) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95 - r);
         return;
       }
-      add(bg[pick(it)](), 90 - i * 6 - r * 2);
+      addKey(bg, pick, it, 90 - i * 6 - r * 2);
     });
   });
   // Prioridades e dificuldades que o objetivo ainda não cobre entram em seguida.
   // Suas prioridades explícitas vencem os itens padrão do objetivo no limite de 6.
-  for (const a of [...(p.priorities || []), ...(p.hard || [])]) if (AREA_ITEM[a]) add(b[AREA_ITEM[a]](), Math.max(65, areaScore(p, a)));
+  const pickP = (key) => {
+    const n = p.variants?.[key] || 0;
+    if (!n) return key;
+    const free = swapOptions(p, key).filter((k) => k === key || !seen.has(b[k]().template));
+    return free[(free.indexOf(key) + n) % free.length];
+  };
+  for (const a of [...(p.priorities || []), ...(p.hard || [])]) {
+    const key = AREA_ITEM[a];
+    if (!key || seen.has(b[key]().template)) continue; // já está no plano (ou foi trocado lá)
+    if (p.variants?.[key] && missions.some((m) => m.variantOf === key)) continue;
+    addKey(b, pickP, key, Math.max(65, areaScore(p, a)));
+  }
   if ((p.priorities || []).includes('impulsos') && !TRACKABLE.some((k) => p.track[k])) add(catalog(p).impulsos[0](), 40);
   for (const k of TRACKABLE.filter((x) => p.track[x])) { missions.push(impulseMission(k, p, today)); seen.add(`resist-${k}`); }
   // Checklist enxuto: 6 itens por dia, +1 por objetivo extra e por frente de trabalho além de 4.
@@ -1493,6 +1514,9 @@ export function generatePlan(p0, today = dayKey()) {
   missions.sort((a, c) => c.score - a.score);
   return { missions, summary: planSummary(p, missions) };
 }
+
+// Dá horário a missões avulsas (Sugestões, vontades ligadas depois).
+export function scheduleMissions(p, missions) { scheduleTimes(normProfile(p), missions); return missions; }
 
 // Projeção de nível: XP médio por dia cumprindo o checklist (com bônus de dia
 // completo) e em quantos dias cada atributo e o nível geral sobem.
@@ -1534,7 +1558,11 @@ export function applyPlan(state0, plan, profile) {
   const state = clone(state0);
   state.profile = { ...normProfile(profile), onboarded: true, updatedAt: Date.now() };
   const ids = new Set(plan.missions.map((m) => m.id));
-  for (const m of state.missions) if (m.id.startsWith('tpl-') && !ids.has(m.id) && m.status === 'active') m.status = 'archived';
+  const removed = new Set(profile?.removedTemplates || []);
+  for (const m of state.missions) {
+    if (!m.id.startsWith('tpl-') || ids.has(m.id) || m.status !== 'active') continue;
+    if (!m.edited || removed.has(m.template)) m.status = 'archived'; // adicionadas/editadas por você ficam
+  }
   for (const nm of plan.missions) {
     const old = state.missions.find((m) => m.id === nm.id);
     if (old) {
@@ -1635,10 +1663,7 @@ function legacyMissions(arr, today) {
 
 function legacyProfile(p) {
   if (!p || typeof p !== 'object') return null;
-  const per = stripAccents(String(p.periodo || p.period || '').toLowerCase());
-  const periods = ['manha', 'tarde', 'noite'].filter((k) => per.includes(k));
-  const t = parseInt(p.tempo || p.time || p.minutes, 10);
-  return { legacy: p, periods: periods.length ? periods : undefined, timeNormal: Number.isFinite(t) ? t : undefined };
+  return { legacy: p };
 }
 
 // Aceita: backup do Crônica, estado v2 bruto ou estado antigo "trilha-v1".
