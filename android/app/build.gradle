@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'br.cronica.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'br.cronica.app'
+        minSdk 24
+        targetSdk 34
+        // Número sempre crescente (vem do GitHub Actions): cada APK novo instala por cima do anterior.
+        versionCode((System.getenv('VERSION_CODE') ?: '1') as int)
+        versionName '1.' + (System.getenv('VERSION_CODE') ?: '0')
+    }
+
+    signingConfigs {
+        release {
+            // Chave fixa do Crônica: as atualizações do APK precisam da mesma assinatura
+            // para instalar por cima sem apagar os dados.
+            storeFile file('cronica.keystore')
+            storePassword 'cronica-app'
+            keyAlias 'cronica'
+            keyPassword 'cronica-app'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

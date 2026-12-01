@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.2';
+const VERSION = '2.9.3';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -196,7 +196,7 @@ function viewHoje() {
   const full = items.length >= 2 && done === items.length;
   let html = '';
   if (!isStandalone() && !state.settings.hideInstall) {
-    html += `<div class="banner">${ic('download', 'sm')}<span class="grow small">Para usar como app: no Safari, Compartilhar → <b>Adicionar à Tela de Início</b>.</span><button class="icon-btn sm" data-act="hide-install" aria-label="Fechar">${ic('x', 'sm')}</button></div>`;
+    html += `<div class="banner">${ic('download', 'sm')}<span class="grow small">Para usar como app: ${installHow()}.</span><button class="icon-btn sm" data-act="hide-install" aria-label="Fechar">${ic('x', 'sm')}</button></div>`;
   }
   if (state.timer) html += timerCard();
   const goal = E.goalsOf(state.profile).length ? E.goalsOf(state.profile).map((k) => E.GOALS[k].label).join(' · ') : null;
@@ -1070,8 +1070,11 @@ function viewHistorico() {
 // ------------------------------------------------------------------ Ajustes, backup e migração
 
 function isStandalone() {
-  return window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  return !!window.CronicaAndroid || window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 }
+const isAndroid = () => /Android/i.test(navigator.userAgent);
+// Como instalar, conforme o aparelho.
+const installHow = () => (isAndroid() ? 'no Chrome, toque em ⋮ → <b>Instalar app</b> (ou baixe o APK nos Ajustes)' : 'no Safari, Compartilhar → <b>Adicionar à Tela de Início</b>');
 
 function settingsSheet() {
   const p = E.normProfile(state.profile);
@@ -1109,7 +1112,8 @@ function settingsSheet() {
     <div class="section-title"><h2>Mais</h2></div>
     <button class="btn block quiet" data-act="${S.isDemo() ? 'exit-demo' : 'open-demo'}">${S.isDemo() ? 'Sair da demonstração' : 'Abrir demonstração'}</button>
     <button class="btn block danger mt" data-act="wipe">Apagar dados deste aparelho</button>
-    <p class="tiny muted center mt">Crônica ${VERSION} · ${isStandalone() ? 'instalado · funciona offline' : 'no Safari: Compartilhar → Adicionar à Tela de Início'}</p>`, (sh) => {
+    <p class="tiny muted center mt">Crônica ${VERSION} · ${isStandalone() ? 'instalado · funciona offline' : installHow().replace(/<\/?b>/g, '')}</p>
+    ${isAndroid() && !window.CronicaAndroid ? `<a class="btn block quiet mt" href="https://github.com/dj7k6cz2zg-crypto/Cronica/releases/latest/download/cronica.apk">${ic('download')} Baixar o APK para Android</a>` : ''}`, (sh) => {
     $('#import-file', sh).addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) handleImport(await f.text()); });
   });
 }
@@ -1117,6 +1121,8 @@ function settingsSheet() {
 async function exportBackup() {
   const json = JSON.stringify(E.makeBackup(state), null, 1);
   const name = `cronica-backup-${today()}.json`;
+  // Dentro do APK: o Android pergunta onde salvar o arquivo.
+  if (window.CronicaAndroid?.saveBackup) { window.CronicaAndroid.saveBackup(name, json); return; }
   let file = null;
   try { file = new File([json], name, { type: 'application/json' }); } catch {}
   if (file && navigator.canShare?.({ files: [file] })) {

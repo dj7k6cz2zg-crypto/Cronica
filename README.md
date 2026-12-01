@@ -10,6 +10,14 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 
 > O app instalado na Tela de Início tem um armazenamento separado do Safari. Use sempre o ícone e exporte backups de vez em quando em **Ajustes → Backup → Exportar**. A cópia pode ficar no app Arquivos ou no iCloud Drive.
 
+## Instalar no Android
+
+- **Pelo Chrome:** abra o mesmo link no Chrome e toque em ⋮ → **Instalar app**.
+- **Pelo APK:** baixe https://github.com/dj7k6cz2zg-crypto/Cronica/releases/latest/download/cronica.apk, abra o arquivo e permita "instalar apps desta fonte".
+  - O APK abre o app publicado em tela cheia, então as atualizações chegam sozinhas, como no iPhone.
+  - O backup é salvo num arquivo que você escolhe.
+  - O APK é gerado pelo GitHub Actions (`.github/workflows/android.yml`) a cada mudança em `android/`. Ele é sempre assinado com a mesma chave (`android/app/cronica.keystore`), para que versões novas instalem por cima sem apagar os dados.
+
 ## O que tem
 
 - **Conversa inicial**, uma pergunta por tela: **até 3 objetivos**, em ordem de importância (ganhar massa, perder gordura, mais saúde e energia, dormir melhor, mais foco, aprender algo novo, **parar com um hábito ruim** ou crescer no trabalho), prioridades, o que é fácil e o que é difícil, atividades físicas com frequência e dias, **rotina** (dias e horário de trabalho, a que horas acorda e dorme, e a folga, se for diferente; na folga, cada horário pode ser **"Varia"**, e aí os itens presos ao acordar ou ao dormir aparecem como "ao acordar" ou "antes de dormir", sem hora fixa), vontades a acompanhar e detalhes práticos (meta de água, dias da salada, horário de desacelerar). Não existe opção de "dia corrido": o objetivo é criar hábito encaixando as missões no tempo livre real. Dá para voltar, pular e rever tudo depois.

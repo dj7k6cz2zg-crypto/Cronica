@@ -1,0 +1,48 @@
+# Gera o APK Android do Crônica e publica em Releases (link fixo de download:
+# https://github.com/dj7k6cz2zg-crypto/Cronica/releases/latest/download/cronica.apk).
+# O APK abre o app publicado; as atualizações do app chegam sozinhas sem novo APK.
+name: APK Android
+
+on:
+  push:
+    branches: [claude/busy-mccarthy-kfjb0f]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compilar APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk cronica.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cronica-apk
+          path: cronica.apk
+      - name: Publicar em Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Crônica para Android (versão 1.${{ github.run_number }})
+          make_latest: true
+          files: cronica.apk
+          body: |
+            APK do Crônica para Android. Baixe **cronica.apk**, abra o arquivo e permita
+            "instalar apps desta fonte" quando o Android pedir.
+            O app se atualiza sozinho; este APK só muda raramente.
