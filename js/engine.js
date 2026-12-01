@@ -98,6 +98,11 @@ export const ACTIVITIES = {
   carreira: { name: 'Trabalho', icon: 'briefcase', xp: 10, attrs: { prosperidade: 0.6, foco: 0.2, disciplina: 0.2 }, why: 'Avançar o que mais importa no trabalho antes do urgente.' },
   financas: { name: 'Finanças', icon: 'coin', xp: 8, attrs: { prosperidade: 0.7, disciplina: 0.3 }, why: 'Saber para onde vai o dinheiro é o primeiro passo para ele render.' },
   abstinencia: { name: 'Dia sem o hábito', icon: 'shield', xp: 10, attrs: { disciplina: 0.7, vitalidade: 0.3 }, why: 'Cada dia limpo enfraquece o hábito e fortalece a nova rotina.' },
+  projeto: { name: 'Tarefa demorada', icon: 'hourglass', xp: 12, attrs: { prosperidade: 0.5, foco: 0.4, disciplina: 0.1 }, why: 'Grandes entregas só avançam com tempo protegido.' },
+  rapidas: { name: 'Tarefas rápidas', icon: 'scroll', xp: 8, attrs: { disciplina: 0.5, prosperidade: 0.5 }, why: 'Pendências pequenas acumuladas drenam atenção; zerar libera a cabeça.' },
+  comunicacao: { name: 'Comunicação', icon: 'phone', xp: 8, attrs: { prosperidade: 0.4, foco: 0.4, disciplina: 0.2 }, why: 'Responder em blocos protege o foco sem deixar ninguém esperando.' },
+  contatos: { name: 'Contatos', icon: 'briefcase', xp: 10, attrs: { prosperidade: 0.7, inteligencia: 0.3 }, why: 'Rede de contatos traz oportunidades, feedback e aprendizado.' },
+  capacitacao: { name: 'Aprender da área', icon: 'book', group: 'mente', rate: 0.4, minutes: 20, attrs: { inteligencia: 0.5, prosperidade: 0.5 }, why: 'Quem aprende um pouco todo dia fica melhor no que faz.' },
   tarefa: { name: 'Tarefa pessoal', icon: 'scroll', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Fechar pendências libera atenção.' },
 };
 export const EXERCISES = Object.keys(ACTIVITIES).filter((k) => ACTIVITIES[k].group === 'exercicio');
@@ -128,9 +133,20 @@ export const GOALS = {
   foco: { label: 'Mais foco e produtividade', hint: 'Planejar, proteger blocos de foco e pausas ativas.', items: ['planejar', 'foco', 'agua', 'caminhada', 'leitura'], water: 2000 },
   aprender: { label: 'Aprender algo novo', hint: 'Estudo diário, leitura e um cérebro descansado.', items: ['estudo', 'leitura', 'foco', 'agua', 'sono'], water: 2000 },
   parar: { label: 'Parar com um hábito ruim', hint: 'Cigarro, álcool, doce, fast food ou rolagem — um dia de cada vez, com trocas na hora da vontade.', items: ['limpo', 'agua', 'caminhada', 'sono'], water: 2000 },
-  carreira: { label: 'Crescer no trabalho', hint: 'A tarefa mais importante primeiro, foco e finanças em dia.', items: ['prioridade', 'planejar', 'foco', 'financas', 'agua'], water: 2000 },
+  carreira: { label: 'Crescer no trabalho', hint: 'Coisas importantes, demoradas e rápidas no lugar certo do expediente.', items: ['trabalho', 'planejar', 'agua'], water: 2000 },
 };
 export const DAY_XP = 20;
+
+// Frentes de trabalho que a pessoa escolhe melhorar (objetivo "crescer no trabalho").
+export const WORK_FOCUS = {
+  importante: { label: 'Coisas importantes', hint: 'A tarefa que mais move resultado, antes do urgente.', item: 'prioridade' },
+  demorada: { label: 'Coisas demoradas', hint: 'Projetos grandes que você vive adiando.', item: 'demorada' },
+  simples: { label: 'Coisas simples e rápidas', hint: 'Pequenas pendências que acumulam e pesam.', item: 'simples' },
+  comunicacao: { label: 'Mensagens e reuniões', hint: 'Responder sem deixar a caixa de entrada tomar o dia.', item: 'comunicacao' },
+  pessoas: { label: 'Pessoas e contatos', hint: 'Relacionamentos que abrem portas e trazem feedback.', item: 'contatos' },
+  aprender: { label: 'Aprender da área', hint: 'Ficar melhor no que você faz.', item: 'capacitacao' },
+};
+export const WORK_DEFAULT = ['importante', 'demorada', 'simples', 'comunicacao'];
 export const goalsOf = (p) => (Array.isArray(p?.goals) && p.goals.length ? p.goals : p?.goal ? [p.goal] : []).filter((k) => GOALS[k]);
 export function goalsLabel(p) {
   const ls = goalsOf(p).map((k) => GOALS[k].label.toLowerCase());
@@ -821,7 +837,14 @@ function scheduleTimes(p, missions) {
     for (const m of byT('salada')) set(m, 12 * 60 + 30);
     for (const m of byT('fruta')) set(m, 15 * 60 + 30);
     for (const m of byT('cafeina')) set(m, 16 * 60);
-    if (work) { for (const m of byT('prioridade')) set(m, toMin(r.workStart)); for (const m of byT('foco')) set(m, toMin(r.workStart) + 60); }
+    if (work) {
+      // Expediente em sequência: importante → demorada → bloco de foco; depois do almoço, rápidas; mensagens às 11:30 e contato às 16:00.
+      let cur = toMin(r.workStart);
+      for (const [t, dur] of [['prioridade', 30], ['demorada', 45], ['foco', 25]]) for (const m of byT(t)) { set(m, cur); cur += dur + 15; }
+      for (const m of byT('comunicacao')) set(m, Math.max(cur, 11 * 60 + 30));
+      for (const m of byT('simples')) set(m, 13 * 60 + 30);
+      for (const m of byT('contatos')) set(m, 16 * 60);
+    }
     for (const m of byT('financas')) { set(m, wd - 15); }
     for (const m of missions.filter((x) => x.quit && applies(x))) set(m, wd - 5);
     for (const m of byT('organizacao')) {
@@ -852,7 +875,7 @@ function scheduleTimes(p, missions) {
     };
     const pref = p.training?.period === 'manha' ? 'morning' : 'evening';
     for (const m of missions.filter((x) => x.area === 'treino' && x.activity && ACTIVITIES[x.activity]?.group === 'exercicio' && applies(x))) alloc(m, m.template === 'caminhada' ? 'evening' : pref);
-    for (const t of ['recuperacao', 'estudo', 'idioma']) for (const m of byT(t)) alloc(m, 'evening');
+    for (const t of ['recuperacao', 'estudo', 'idioma', 'capacitacao']) for (const m of byT(t)) alloc(m, 'evening');
     for (const m of byT('leitura')) alloc(m, 'end');
   }
   // Folga com horário variável: itens presos ao acordar/dormir ficam sem hora fixa nesses dias.
@@ -1226,6 +1249,8 @@ export function normProfile(p0) {
   p.windDown = okTime(p.windDown) || undefined; p.windDownWeekend = okTime(p.windDownWeekend) || undefined;
   for (const k of ['wake', 'sleep', 'workStart', 'workEnd', 'wakeOff', 'sleepOff']) p[k] = okTime(p[k]) || undefined;
   p.offWakeVaries = !!p.offWakeVaries; p.offSleepVaries = !!p.offSleepVaries;
+  if (p.workFocus != null) p.workFocus = Array.isArray(p.workFocus) ? p.workFocus.filter((k, i, a) => WORK_FOCUS[k] && a.indexOf(k) === i) : undefined;
+  if (p.variants && typeof p.variants === 'object') p.variants = Object.fromEntries(Object.entries(p.variants).filter(([, v]) => Number.isInteger(v) && v >= 0 && v < 20)); else delete p.variants;
   delete p.timeNormal; delete p.timeBusy; delete p.periods; delete p.weekendPeriods; delete p.weekendDifferent;
   if (typeof p.name !== 'string') p.name = ''; else p.name = p.name.slice(0, 30);
   const gl = (Array.isArray(p.goals) ? p.goals : p.goal ? [p.goal] : []).filter((k, i, a) => GOALS[k] && a.indexOf(k) === i).slice(0, 3);
@@ -1334,6 +1359,16 @@ function itemBuilders(p, gk) {
       criterion: 'Aula, app, conversa ou série sem legenda — 15 minutos de prática.', reason: 'Idioma é constância: poucos minutos diários.' }),
     prioridade: () => ({ template: 'prioridade', area: 'trabalho', name: 'Avance a tarefa mais importante', activity: 'carreira', days, period: 'manha',
       criterion: 'Uma ação concreta na tarefa nº 1 do dia antes de abrir e-mails e mensagens.', reason: `${goalTxt}, o que move a carreira raramente é o que está gritando na caixa de entrada.` }),
+    demorada: () => ({ template: 'demorada', area: 'trabalho', name: 'Dedique 45 min à tarefa demorada', activity: 'projeto', minutes: 45, days, period: 'manha',
+      criterion: 'Aquela tarefa grande que você vive adiando: 45 min sem interrupção, celular longe.', reason: `${goalTxt}, projetos longos só andam com tempo protegido — de preferência no começo do dia.` }),
+    simples: () => ({ template: 'simples', area: 'trabalho', name: 'Zere 3 tarefas rápidas', activity: 'rapidas', days, period: 'tarde',
+      goal: { target: 3, step: 1, unit: 'x' }, criterion: 'Coisas de até 5 min: responder, agendar, pagar, enviar. Toque a cada uma.', reason: `${goalTxt}, pequenas pendências acumuladas pesam mais do que parecem.` }),
+    comunicacao: () => ({ template: 'comunicacao', area: 'trabalho', name: 'Responda mensagens em 2 blocos', activity: 'comunicacao', days, period: 'tarde',
+      goal: { target: 2, step: 1, unit: 'x' }, criterion: 'E-mail e mensagens em horários definidos, não o dia todo. Toque a cada bloco.', reason: `${goalTxt}, checar mensagens o tempo todo quebra o foco do que importa.` }),
+    contatos: () => ({ template: 'contatos', area: 'trabalho', name: 'Faça um contato profissional', activity: 'contatos', days: days.length >= 4 ? [days[1], days[3]] : days.slice(0, 2), period: 'tarde',
+      criterion: 'Uma mensagem para colega, cliente ou mentor: agradecer, pedir feedback, oferecer ajuda.', reason: `${goalTxt}, relacionamento é o que transforma bom trabalho em oportunidade.` }),
+    capacitacao: () => ({ template: 'capacitacao', area: 'trabalho', name: 'Aprenda algo da sua área 20 min', activity: 'capacitacao', minutes: 20, days, period: 'noite',
+      criterion: 'Curso, artigo, vídeo técnico ou livro da sua profissão.', reason: `${goalTxt}, ficar melhor no que faz é o caminho mais direto para crescer.` }),
     financas: () => ({ template: 'financas', area: 'financas', name: 'Anote os gastos do dia', activity: 'financas', days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
       criterion: 'Registrar tudo que gastou hoje, em qualquer app ou caderno.', reason: 'Saber para onde vai o dinheiro é o primeiro passo para ele render.' }),
     leitura: () => ({ template: 'leitura', area: 'aprendizado', anchor: 'antes de dormir', name: 'Leia 20 min', activity: 'leitura', minutes: 20, days: ALL_DAYS, period: 'noite',
@@ -1345,6 +1380,16 @@ function itemBuilders(p, gk) {
 
 // Itens extras ligados às prioridades e dificuldades (quando o objetivo não cobre).
 const AREA_ITEM = { hidratacao: 'agua', alimentacao: 'salada', sono: 'sono', recuperacao: 'recuperacao', foco: 'foco', organizacao: 'planejar', aprendizado: 'estudo', trabalho: 'prioridade', financas: 'financas' };
+const TEMPLATE_KEY = { organizacao: 'planejar' };
+// Chave do item do plano a partir do modelo da missão (para o botão "Trocar").
+export function itemKeyOf(template) { return TEMPLATE_KEY[template] || template; }
+// Alternativas da mesma área para trocar um item do plano.
+export function swapOptions(p0, key) {
+  const b = itemBuilders(normProfile(p0));
+  if (!b[key]) return [];
+  const area = b[key]().area;
+  return Object.keys(b).filter((k) => b[k]().area === area);
+}
 
 // Catálogo para "Sugestões": todos os itens possíveis.
 export function catalog(p0) {
@@ -1402,12 +1447,28 @@ export function generatePlan(p0, today = dayKey()) {
   // Treino: uma missão por modalidade informada; se o objetivo pede treino e não há nenhuma, propõe uma.
   const mods = Object.entries(p.training.mods || {}).filter(([k, c]) => ACTIVITIES[k] && modalityDays(p, c).length);
   for (const [k, c] of mods) add(modalityMission(p, k, c), 95);
+  const wfKeys = (p.workFocus?.length ? p.workFocus : WORK_DEFAULT).filter((k) => WORK_FOCUS[k]).map((k) => WORK_FOCUS[k].item);
+  const reserved = new Set(goals.flatMap((gk) => GOALS[gk].items).flatMap((it) => (it === 'trabalho' ? wfKeys : [it])));
   // Até 3 objetivos: os itens se intercalam por importância (1º item de cada objetivo,
   // depois os 2ºs...), sem repetir; o motivo cita o objetivo que trouxe o item.
   goals.forEach((gk, r) => {
     const g = GOALS[gk];
     const bg = itemBuilders(p, gk);
+    // "Trocar" no plano: a pessoa pode trocar um item por outro da mesma área.
+    const pick = (key) => {
+      const n = p.variants?.[key] || 0;
+      if (!n) return key;
+      const alts = swapOptions(p, key);
+      // Só alternativas que não estejam já no plano (nem por vir de outro objetivo).
+      const free = alts.filter((k) => k === key || (!reserved.has(k) && !seen.has(bg[k]().template)));
+      return free[(free.indexOf(key) + n) % free.length];
+    };
     g.items.forEach((it, i) => {
+      if (it === 'trabalho') {
+        const wf = (p.workFocus?.length ? p.workFocus : WORK_DEFAULT).filter((k) => WORK_FOCUS[k]);
+        wf.forEach((k, j) => add(bg[pick(WORK_FOCUS[k].item)](), 90 - j * 4 - r * 2));
+        return;
+      }
       if (it === 'limpo') {
         for (const k of TRACKABLE.filter((x) => p.track[x])) if (!seen.has(`limpo-${k}`)) { seen.add(`limpo-${k}`); missions.push(quitMission(k, p, today, 92 - r * 2)); }
         return;
@@ -1416,7 +1477,7 @@ export function generatePlan(p0, today = dayKey()) {
         if (!mods.length && g.train && !missions.some((m) => m.area === 'treino' && m.activity !== 'caminhada')) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95 - r);
         return;
       }
-      add(bg[it](), 90 - i * 6 - r * 2);
+      add(bg[pick(it)](), 90 - i * 6 - r * 2);
     });
   });
   // Prioridades e dificuldades que o objetivo ainda não cobre entram em seguida.
@@ -1424,8 +1485,8 @@ export function generatePlan(p0, today = dayKey()) {
   for (const a of [...(p.priorities || []), ...(p.hard || [])]) if (AREA_ITEM[a]) add(b[AREA_ITEM[a]](), Math.max(65, areaScore(p, a)));
   if ((p.priorities || []).includes('impulsos') && !TRACKABLE.some((k) => p.track[k])) add(catalog(p).impulsos[0](), 40);
   for (const k of TRACKABLE.filter((x) => p.track[x])) { missions.push(impulseMission(k, p, today)); seen.add(`resist-${k}`); }
-  // Checklist enxuto: 6 itens por dia, +1 por objetivo extra (máx. 8).
-  const cap = 5 + goals.length;
+  // Checklist enxuto: 6 itens por dia, +1 por objetivo extra e por frente de trabalho além de 4.
+  const cap = Math.min(10, 5 + goals.length + (goals.includes('carreira') ? Math.max(0, wfKeys.length - 4) : 0)); // frentes extras de trabalho somam
   const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit').sort((a, c) => c.score - a.score);
   for (const m of daily.slice(cap)) missions.splice(missions.indexOf(m), 1);
   scheduleTimes(p, missions);

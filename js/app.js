@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.8.0';
+const VERSION = '2.9.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -1150,7 +1150,7 @@ function pasteImportSheet() {
 
 // ------------------------------------------------------------------ conversa inicial
 
-const STEPS = ['intro', 'objetivo', 'prioridades', 'facil', 'dificil', 'treino', 'rotina', 'vontades', 'ajustes', 'plano'];
+const STEPS = ['intro', 'objetivo', 'prioridades', 'facil', 'dificil', 'treino', 'rotina', 'trabalho', 'vontades', 'ajustes', 'plano'];
 
 function startOnboarding(profile) {
   const base = { name: '', priorities: [], easy: [], hard: [], workDays: [1, 2, 3, 4, 5], wake: '07:00', sleep: '23:00', workStart: '09:00', workEnd: '18:00', wakeOff: '', sleepOff: '', goal: null, training: { mods: {}, period: null }, track: {}, variants: {}, removed: [] };
@@ -1189,8 +1189,9 @@ function freeSummaryHTML(p) {
     ${odd ? '<p class="small warn mt-s">Confira os horários de acordar e dormir: a conta deu menos de 12h ou mais de 20h acordado.</p>' : ''}`;
 }
 
-function onbRelevant() {
-  return true; // a meta de água sempre é perguntada nos detalhes práticos
+function onbRelevant(step) {
+  if (step === 'trabalho') return (onb.p.goals || []).includes('carreira'); // só com o objetivo de trabalho
+  return true;
 }
 
 function renderOnboarding() {
@@ -1268,6 +1269,14 @@ function renderOnboarding() {
       canNext = !!(p.wake && p.sleep && (!p.workDays.length || (p.workStart && p.workEnd)));
       break;
     }
+    case 'trabalho': {
+      q = 'No trabalho, o que você quer melhorar?';
+      hint = 'Cada frente vira uma missão diária no horário do expediente. Escolha as que fazem diferença para você.';
+      p.workFocus ||= [...E.WORK_DEFAULT];
+      body = `<div class="opt-list">${Object.entries(E.WORK_FOCUS).map(([k, w]) => { const on = p.workFocus.includes(k); return `<button class="opt ${on ? 'on' : ''}" data-act="onb-work" data-v="${k}"><span><b>${w.label}</b><br><span class="small muted">${w.hint}</span></span>${on ? '<span class="badge">✓</span>' : ''}</button>`; }).join('')}</div>`;
+      canNext = p.workFocus.length > 0; canSkip = false;
+      break;
+    }
     case 'vontades': {
       const quitting = (p.goals || []).includes('parar');
       q = quitting ? 'Qual hábito você quer parar?' : 'Quer acompanhar alguma vontade?';
@@ -1306,7 +1315,6 @@ function renderOnboarding() {
       q = 'Seu plano de ação';
       canSkip = false;
       next = onb.editing ? 'Salvar plano' : 'Começar minha Crônica';
-      const cat = E.catalog(dp);
       const t = E.totals(state);
       const proj = E.planProjection(plan.missions, { ...t.byAttr, total: t.total });
       const goals = E.goalsOf(dp).map((k) => E.GOALS[k].label);
@@ -1340,11 +1348,12 @@ function renderOnboarding() {
         <div class="section-title"><h2>Ajustar itens</h2></div>
         <section class="card list">${plan.all.map((m) => {
           const removed = p.removed.includes(m.template);
-          const swappable = m.area && m.area !== 'treino' && cat[m.area]?.length > 1 && !m.impulse;
+          const key = E.itemKeyOf(m.template);
+          const swappable = !m.impulse && !m.quit && E.swapOptions(dp, key).length > 1;
           return `<div class="mission adj ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
             <div class="name">${esc(m.name)}</div>
             <p class="tiny muted">${esc(m.reason)}</p></div>
-            <div class="adj-btns">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-area="${m.area}">Trocar</button>` : ''}
+            <div class="adj-btns">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-k="${esc(key)}">Trocar</button>` : ''}
             <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Tirar'}</button></div></div>`;
         }).join('')}</section>`;
       break;
@@ -1723,6 +1732,12 @@ const handlers = {
     persistOnb(); render(); ui.justMod = null;
   },
   'onb-track': (t) => { onb.p.track = { ...onb.p.track, [t.dataset.k]: !onb.p.track[t.dataset.k] }; persistOnb(); render(); },
+  'onb-work': (t) => {
+    const w = (onb.p.workFocus ||= [...E.WORK_DEFAULT]);
+    const i = w.indexOf(t.dataset.v);
+    if (i >= 0) w.splice(i, 1); else w.push(t.dataset.v);
+    persistOnb(); render();
+  },
   'onb-varia': (t) => { const k = t.dataset.k; onb.p[k] = !onb.p[k]; if (onb.p[k]) onb.p[k === 'offWakeVaries' ? 'wakeOff' : 'sleepOff'] = ''; persistOnb(); render(); },
   'onb-set-goal': (t) => {
     const g = (onb.p.goals ||= onb.p.goal ? [onb.p.goal] : []);
@@ -1734,7 +1749,13 @@ const handlers = {
     onb.p.waterTarget = g.length ? Math.max(...g.map((x) => E.GOALS[x].water)) : null;
     persistOnb(); render();
   },
-  'onb-swap': (t) => { const a = t.dataset.area; onb.p.variants[a] = (onb.p.variants[a] || 0) + 1; persistOnb(); render(); },
+  'onb-swap': (t) => {
+    // Guarda a troca pela chave do item original (a missão nova já vem com outra chave).
+    const k = t.dataset.k;
+    const orig = Object.keys(onb.p.variants).find((o) => o !== k && E.swapOptions(draftProfile(), o).includes(k) && onb.p.variants[o]) || k;
+    onb.p.variants[orig] = (onb.p.variants[orig] || 0) + 1;
+    persistOnb(); render();
+  },
   'onb-remove': (t) => {
     const k = t.dataset.t, r = onb.p.removed, i = r.indexOf(k);
     if (i >= 0) r.splice(i, 1); else r.push(k);

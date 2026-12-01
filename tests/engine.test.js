@@ -315,7 +315,8 @@ test('aprendizado e trabalho: novas áreas e objetivos alimentam Inteligência e
   const na = a.missions.map((m) => m.name);
   assert.ok(na.includes('Estude 30 min') && na.includes('Leia 20 min'), na.join(' | '));
   const c = E.generatePlan({ goal: 'carreira', workDays: [1, 2, 3, 4, 5] }, MON);
-  assert.ok(c.missions.some((m) => m.name === 'Avance a tarefa mais importante') && c.missions.some((m) => m.name === 'Anote os gastos do dia'));
+  assert.ok(c.missions.some((m) => m.name === 'Avance a tarefa mais importante') && c.missions.some((m) => m.name === 'Zere 3 tarefas rápidas'));
+  assert.ok(E.generatePlan({ goal: 'saude', priorities: ['financas'], workDays: [1, 2, 3, 4, 5] }, MON).missions.some((m) => m.name === 'Anote os gastos do dia'), 'finanças continua como prioridade');
   // prioridade de aprendizado em outro objetivo também entra
   const g = E.generatePlan({ goal: 'saude', priorities: ['aprendizado', 'trabalho'], workDays: [1, 2, 3, 4, 5] }, MON);
   assert.ok(g.missions.some((m) => m.template === 'estudo') && g.missions.some((m) => m.template === 'prioridade'));
@@ -442,4 +443,29 @@ test('plano de ação: projeção de XP por dia e de quando cada atributo sobe',
   // quem já tem XP chega antes ao próximo nível
   const pr2 = E.planProjection(ms, { forca: 95, total: 95 });
   assert.equal(pr2.attrs.find((a) => a.attr === 'forca').days, 1);
+});
+
+test('crescer no trabalho: frentes escolhidas viram missões no expediente; "Trocar" funciona', () => {
+  const base = { goals: ['carreira'], workDays: [1, 2, 3, 4, 5], workStart: '08:00', workEnd: '17:00' };
+  const ms = E.generatePlan(base, MON).missions;
+  const by = (t) => ms.find((m) => m.template === t);
+  for (const t of ['prioridade', 'demorada', 'simples', 'comunicacao']) assert.ok(by(t), t);
+  assert.equal(by('prioridade').time, '08:00');
+  assert.ok(E.toMin(by('demorada').time) >= E.toMin('08:30'), 'demorada depois da importante');
+  assert.deepEqual(by('simples').goal, { target: 3, step: 1, unit: 'x' });
+  for (const m of ms.filter((x) => x.time && x.area === 'trabalho')) assert.ok(E.toMin(m.time) >= E.toMin('08:00') && E.toMin(m.time) < E.toMin('17:00'), m.name);
+  assert.ok(by('prioridade').xp && E.weightsOf(by('demorada')).prosperidade > 0);
+  const pick = E.generatePlan({ ...base, workFocus: ['pessoas', 'aprender'] }, MON).missions.map((m) => m.template);
+  assert.ok(pick.includes('contatos') && pick.includes('capacitacao') && !pick.includes('simples'));
+  // Trocar: alterna para outra frente que ainda não está no plano, sem perder item
+  const sw = E.generatePlan({ ...base, variants: { simples: 1 } }, MON).missions.map((m) => m.template);
+  assert.ok(!sw.includes('simples') && sw.includes('contatos') && sw.length === ms.length);
+  const sw2 = E.generatePlan({ ...base, variants: { simples: 3 } }, MON).missions.map((m) => m.template);
+  assert.ok(sw2.includes('simples'), 'volta ao original depois de passar por todas');
+  assert.deepEqual(E.swapOptions(base, 'salada'), ['salada', 'fruta', 'proteina'], 'trocas na mesma área');
+});
+
+test('frentes de trabalho escolhidas não somem pelo limite do checklist', () => {
+  const ms = E.generatePlan({ goals: ['carreira'], workFocus: ['importante', 'demorada', 'simples', 'comunicacao', 'pessoas', 'aprender'], workDays: [1, 2, 3, 4, 5] }, MON).missions.map((m) => m.template);
+  for (const t of ['prioridade', 'demorada', 'simples', 'comunicacao', 'contatos', 'capacitacao', 'agua']) assert.ok(ms.includes(t), t);
 });
