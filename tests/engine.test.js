@@ -8,12 +8,12 @@ const at = (day, h = 10, mi = 0) => { const [y, m, d] = day.split('-').map(Numbe
 
 const profileA = {
   goal: 'gordura', priorities: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'],
-  workDays: [1, 2, 3, 4, 5], periods: ['manha', 'tarde'], timeNormal: 20,
+  workDays: [1, 2, 3, 4, 5], wake: '06:30', sleep: '23:00', workStart: '08:00', workEnd: '17:00',
   training: { mods: { musculacao: { perWeek: 4, days: [1, 2, 4, 5], minutes: 45 } } }, windDown: '22:30', saladDays: [2, 4],
 };
 const profileB = {
   goal: 'foco', priorities: ['foco', 'organizacao', 'recuperacao'], hard: ['foco'],
-  workDays: [0, 1, 2, 3, 4, 5, 6], periods: ['noite'], timeNormal: 10, track: { cigarro: true },
+  workDays: [1, 2, 3, 4, 5, 6], wake: '08:30', sleep: '00:00', workStart: '09:00', workEnd: '19:00', track: { cigarro: true },
 };
 
 function stateWith(profile, created = addDays(MON, -21)) {
@@ -26,8 +26,9 @@ test('objetivo e respostas geram checklists diferentes e concretos', () => {
   const na = a.missions.map((m) => m.name), nb = b.missions.map((m) => m.name);
   assert.ok(na.includes('Treine 45 min · Musculação'));
   assert.ok(na.includes('Beba 2 L de água') && na.includes('Coma salada') && na.includes('Coma pelo menos 1 fruta'));
-  assert.ok(nb.some((n) => /bloco de foco de 10 min/.test(n)), nb.join(' | '));
-  assert.ok(nb.includes('Planeje o dia seguinte'), 'quem só tem a noite planeja o dia seguinte');
+  assert.ok(nb.some((n) => /bloco de foco de 25 min/.test(n)), nb.join(' | '));
+  assert.ok(nb.includes('Planeje o dia seguinte'), 'sem manhã livre, planeja à noite');
+  assert.ok(E.generatePlan({ ...profileB, wake: '07:00' }, MON).missions.some((m) => m.name === 'Planeje o dia'), 'com manhã livre, planeja de manhã');
   assert.ok(nb.includes('Tive vontade e não fumei'));
   assert.notEqual(a.summary, b.summary);
   assert.match(a.summary, /Para perder gordura, seu checklist: /);
@@ -310,13 +311,13 @@ test('cada missão do checklist alimenta seus próprios atributos', () => {
 });
 
 test('aprendizado e trabalho: novas áreas e objetivos alimentam Inteligência e Prosperidade', () => {
-  const a = E.generatePlan({ goal: 'aprender', workDays: [1, 2, 3, 4, 5], timeNormal: 30 }, MON);
+  const a = E.generatePlan({ goal: 'aprender', workDays: [1, 2, 3, 4, 5] }, MON);
   const na = a.missions.map((m) => m.name);
   assert.ok(na.includes('Estude 30 min') && na.includes('Leia 20 min'), na.join(' | '));
   const c = E.generatePlan({ goal: 'carreira', workDays: [1, 2, 3, 4, 5] }, MON);
   assert.ok(c.missions.some((m) => m.name === 'Avance a tarefa mais importante') && c.missions.some((m) => m.name === 'Anote os gastos do dia'));
   // prioridade de aprendizado em outro objetivo também entra
-  const g = E.generatePlan({ goal: 'saude', priorities: ['aprendizado', 'trabalho'], workDays: [1, 2, 3, 4, 5], timeNormal: 20 }, MON);
+  const g = E.generatePlan({ goal: 'saude', priorities: ['aprendizado', 'trabalho'], workDays: [1, 2, 3, 4, 5] }, MON);
   assert.ok(g.missions.some((m) => m.template === 'estudo') && g.missions.some((m) => m.template === 'prioridade'));
   let s = E.applyPlan(E.emptyState(), a, { goal: 'aprender' });
   const est = s.missions.find((m) => m.template === 'estudo');
@@ -324,4 +325,31 @@ test('aprendizado e trabalho: novas áreas e objetivos alimentam Inteligência e
   const gains = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
   assert.ok(gains.inteligencia > gains.foco, JSON.stringify(gains));
   assert.ok(E.CORE_ATTRS.includes('prosperidade'));
+});
+
+test('rotina: tempo livre calculado e missões encaixadas nos horários livres', () => {
+  const p = { goal: 'aprender', workDays: [1, 2, 3, 4, 5], wake: '06:30', sleep: '23:00', workStart: '08:00', workEnd: '17:30',
+    training: { mods: { musculacao: { perWeek: 4, days: [1, 2, 4, 5], minutes: 60 } } } };
+  assert.equal(E.fmtWindows(E.freeWindows(p, true)), '06:30–08:00 e 17:30–23:00');
+  assert.equal(E.fmtWindows(E.freeWindows(p, false)), '06:30–12:00 e 13:00–23:00');
+  const ms = E.generatePlan(p, MON).missions;
+  const t = (tpl) => ms.find((m) => m.template === tpl);
+  const ws = E.toMin('08:00'), we = E.toMin('17:30');
+  for (const m of ms.filter((x) => x.time && ['treino', 'estudo', 'leitura'].includes(x.template))) {
+    const a = E.toMin(m.time), b = a + m.minutes;
+    assert.ok(b <= ws || a >= we, `${m.name} ${m.time} fora do expediente`);
+    assert.ok(b <= E.toMin('22:30'), `${m.name} termina antes de desacelerar`);
+  }
+  assert.ok(E.toMin(t('treino').time) >= we, 'treino depois do trabalho');
+  assert.ok(E.toMin(t('estudo').time) >= E.toMin(t('treino').time) + 60, 'estudo não colide com o treino');
+  assert.equal(t('sono').time, '22:30');
+  assert.equal(t('estudo').name, 'Estude 30 min', '5h livres à noite → 30 min');
+  // pouco tempo livre → estudo menor
+  const tight = E.generatePlan({ goal: 'aprender', workDays: [1, 2, 3, 4, 5, 6, 0], wake: '06:00', sleep: '22:00', workStart: '07:00', workEnd: '20:30' }, MON).missions;
+  assert.equal(tight.find((m) => m.template === 'estudo').name, 'Estude 15 min');
+  // checklist do dia usa o horário de folga nos dias sem trabalho
+  const s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  const est = s.missions.find((m) => m.template === 'estudo');
+  assert.equal(E.missionTime(est, '2026-12-05', s.profile), est.offTime);
+  assert.equal(E.missionTime(est, '2026-12-01', s.profile), est.time);
 });

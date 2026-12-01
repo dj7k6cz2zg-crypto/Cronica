@@ -8,7 +8,7 @@
 
 import {
   dayKey, addDays, weekday, weekStart, diffDays, isDayKey, uid, hash, clone,
-  fmtDays, periodOf, stripAccents,
+  fmtDays, periodOf, stripAccents, pad,
 } from './util.js';
 
 export const SCHEMA = 2;
@@ -292,6 +292,7 @@ export function makeMission(o) {
     period: oneOf(o.period, ['manha', 'tarde', 'noite', 'qualquer'], 'qualquer'),
     time: okTime(o.time),
     weekendTime: okTime(o.weekendTime),
+    offTime: okTime(o.offTime),
     minutes: Math.max(0, Math.min(240, Number(o.minutes) || (activity && isTimed(activity) ? ACTIVITIES[activity].minutes : 0))),
     triggers: triggers.length ? triggers : null,
     goal: cleanGoal(o.goal), // meta diária com contador: { target, step, unit: 'ml' | 'x' }
@@ -693,10 +694,103 @@ export function workoutFor(state, m, day) {
   return w && (w.name || w.items) ? w : null;
 }
 
-export function missionTime(m, day) {
+export function missionTime(m, day, profile) {
   const wd = weekday(day);
+  const workDays = Array.isArray(profile?.workDays) ? profile.workDays : [1, 2, 3, 4, 5];
+  if (!workDays.includes(wd) && m.offTime) return m.offTime;
   if ((wd === 0 || wd === 6) && m.weekendTime) return m.weekendTime;
   return m.time;
+}
+
+// ---------------------------------------------------------------- rotina e tempo livre
+
+export const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+export const toTime = (n) => { const v = (((Math.round(n / 5) * 5) % 1440) + 1440) % 1440; return `${pad(Math.floor(v / 60))}:${pad(v % 60)}`; };
+
+export function routine(p0) {
+  const p = p0 || {};
+  return {
+    wake: okTime(p.wake) || '07:00', sleep: okTime(p.sleep) || '23:00',
+    workStart: okTime(p.workStart) || '09:00', workEnd: okTime(p.workEnd) || '18:00',
+    wakeOff: okTime(p.wakeOff) || okTime(p.wake) || '07:00', sleepOff: okTime(p.sleepOff) || okTime(p.sleep) || '23:00',
+    workDays: Array.isArray(p.workDays) ? p.workDays : [1, 2, 3, 4, 5],
+  };
+}
+
+// Janelas livres (em minutos desde 00:00) num dia de trabalho ou de folga:
+// do acordar ao dormir, tirando o expediente e o almoço.
+export function freeWindows(p, work) {
+  const r = routine(p);
+  const wake = toMin(work ? r.wake : r.wakeOff);
+  let sleep = toMin(work ? r.sleep : r.sleepOff);
+  if (sleep <= wake) sleep += 1440;
+  let wins = [[wake, sleep]];
+  const cut = (a, b) => { wins = wins.flatMap(([s, e]) => (b <= s || a >= e ? [[s, e]] : [[s, a], [b, e]].filter(([x, y]) => y - x >= 15))); };
+  if (work && r.workDays.length) { const ws = toMin(r.workStart); let we = toMin(r.workEnd); if (we <= ws) we += 1440; cut(ws, we); }
+  cut(12 * 60, 13 * 60);
+  return wins;
+}
+export const freeTotal = (wins) => wins.reduce((a, [s, e]) => a + e - s, 0);
+export function fmtWindows(wins) {
+  return wins.map(([s, e]) => `${toTime(s)}–${toTime(e)}`).join(' e ');
+}
+
+// Encaixa cada missão num horário dentro do tempo livre (dia de trabalho → time,
+// dia de folga → offTime). Âncoras fixas: luz ao acordar, salada no almoço,
+// desacelerar antes de dormir; o resto ocupa as janelas livres em ordem.
+function scheduleTimes(p, missions) {
+  const r = routine(p);
+  for (const work of [true, false]) {
+    if (work && !r.workDays.length) continue;
+    const key = work ? 'time' : 'offTime';
+    const wake = toMin(work ? r.wake : r.wakeOff);
+    let sleep = toMin(work ? r.sleep : r.sleepOff); if (sleep <= wake) sleep += 1440;
+    const wins = freeWindows(p, work).map((w) => [...w]);
+    const reserve = (a, b) => { for (let i = wins.length - 1; i >= 0; i--) { const [s, e] = wins[i]; if (b <= s || a >= e) continue; wins.splice(i, 1, ...[[s, a], [b, e]].filter(([x, y]) => y - x >= 10)); } };
+    const applies = (m) => m.days.some((d) => r.workDays.includes(d) === work);
+    const set = (m, min) => { m[key] = toTime(min); };
+    const wd = p.windDown && work ? toMin(p.windDown) : p.windDownWeekend && !work ? toMin(p.windDownWeekend) : sleep - 30;
+    const byT = (t) => missions.filter((m) => m.template === t && applies(m));
+    reserve(wd, sleep); // a última meia hora é para desacelerar, com ou sem a missão de sono
+    for (const m of byT('sono')) { set(m, wd); m.name = `Desacelere às ${toTime(wd)}`; }
+    for (const m of byT('luz')) { set(m, wake + 15); reserve(wake, wake + 30); }
+    for (const m of byT('salada')) set(m, 12 * 60 + 30);
+    for (const m of byT('fruta')) set(m, 15 * 60 + 30);
+    for (const m of byT('cafeina')) set(m, 16 * 60);
+    if (work) { for (const m of byT('prioridade')) set(m, toMin(r.workStart)); for (const m of byT('foco')) set(m, toMin(r.workStart) + 60); }
+    for (const m of byT('financas')) { set(m, wd - 15); }
+    for (const m of byT('organizacao')) {
+      const morning = wins.find(([s, e]) => s < (work ? toMin(r.workStart) : 12 * 60) && e - s >= 45);
+      if (morning) { set(m, morning[1] - 15); m.name = 'Planeje o dia'; }
+      else { set(m, wd - 20); m.name = 'Planeje o dia seguinte'; }
+    }
+    // Atividades com duração ocupam as janelas livres; só disputam horário
+    // missões que caem em algum mesmo dia da semana.
+    const taken = [];
+    const alloc = (m, prefer) => {
+      const dur = m.minutes || 20;
+      let free = wins.map((w) => [...w]);
+      for (const t of taken) if (t.days.some((d) => m.days.includes(d))) {
+        free = free.flatMap(([s, e]) => (t.b <= s || t.a >= e ? [[s, e]] : [[s, t.a], [t.b, e]].filter(([x, y]) => y - x >= 10)));
+      }
+      const fits = free.filter(([s, e]) => e - s >= dur);
+      const after = (w) => w[0] >= 14 * 60;
+      const pick = prefer === 'end' ? [...fits].reverse()[0]
+        : prefer === 'morning' ? fits.find((w) => !after(w)) || fits.find(after)
+          : fits.find(after) || fits[fits.length - 1];
+      if (!pick) return;
+      // Dia de trabalho: 15 min de folga depois do expediente. Folga: atividades da noite a partir das 17h.
+      const eveStart = work ? pick[0] + (after(pick) ? 15 : 0) : prefer === 'evening' && pick[1] - dur >= 17 * 60 ? Math.max(pick[0], 17 * 60) : pick[0];
+      const start = prefer === 'end' ? pick[1] - dur : eveStart;
+      set(m, start);
+      taken.push({ a: start - 10, b: start + dur + 10, days: m.days.filter((d) => r.workDays.includes(d) === work) });
+    };
+    const pref = p.training?.period === 'manha' ? 'morning' : 'evening';
+    for (const m of missions.filter((x) => x.area === 'treino' && x.activity && ACTIVITIES[x.activity]?.group === 'exercicio' && applies(x))) alloc(m, m.template === 'caminhada' ? 'evening' : pref);
+    for (const t of ['recuperacao', 'estudo', 'idioma']) for (const m of byT(t)) alloc(m, 'evening');
+    for (const m of byT('leitura')) alloc(m, 'end');
+  }
+  for (const m of missions) if (m.time || m.offTime) { const h = toMin(m.time || m.offTime) / 60; m.period = h < 12 ? 'manha' : h < 18 ? 'tarde' : 'noite'; }
 }
 
 // Próxima ação recomendada: prioridade + período atual + horário.
@@ -715,7 +809,7 @@ export function nextAction(state, now = new Date()) {
     if (per === cur) s += 25;
     else if (per !== 'qualquer' && PERIOD_ORDER[per] < PERIOD_ORDER[cur]) s += PERIOD_ORDER[cur] - PERIOD_ORDER[per] === 1 ? 10 : -15;
     else if (per !== 'qualquer') s -= 20;
-    const t = minutesOf(missionTime(m, day));
+    const t = minutesOf(missionTime(m, day, state.profile));
     if (t != null) {
       const d = nowMin - t;
       if (d >= -45 && d <= 90) s += 80; else if (d < -45) s -= 40;
@@ -1059,8 +1153,9 @@ export function normProfile(p0) {
   const p = { ...(p0 && typeof p0 === 'object' ? p0 : {}) };
   for (const k of ['priorities', 'easy', 'hard']) p[k] = Array.isArray(p[k]) ? p[k].filter((a) => AREAS[a]) : [];
   for (const k of ['workDays', 'saladDays']) if (p[k] != null) p[k] = Array.isArray(p[k]) ? p[k].map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
-  for (const k of ['periods', 'weekendPeriods']) p[k] = Array.isArray(p[k]) ? p[k].filter((x) => ['manha', 'tarde', 'noite'].includes(x)) : [];
   p.windDown = okTime(p.windDown) || undefined; p.windDownWeekend = okTime(p.windDownWeekend) || undefined;
+  for (const k of ['wake', 'sleep', 'workStart', 'workEnd', 'wakeOff', 'sleepOff']) p[k] = okTime(p[k]) || undefined;
+  delete p.timeNormal; delete p.timeBusy; delete p.periods; delete p.weekendPeriods; delete p.weekendDifferent;
   if (typeof p.name !== 'string') p.name = ''; else p.name = p.name.slice(0, 30);
   if (!GOALS[p.goal]) delete p.goal;
   p.waterTarget = [1500, 2000, 2500, 3000, 3500].includes(Number(p.waterTarget)) ? Number(p.waterTarget) : undefined;
@@ -1124,15 +1219,20 @@ export function modalityMission(p, key, cfg = {}) {
 // Itens que os objetivos combinam no checklist diário. Cada um tem ação concreta,
 // critério simples e motivo ligado às respostas.
 function itemBuilders(p) {
-  const days = p.workDays?.length ? [...p.workDays] : [1, 2, 3, 4, 5];
-  const per = p.periods?.length ? p.periods : ['manha'];
-  const evening = per.includes('noite');
+  const r = routine(p);
+  const days = r.workDays.length ? [...r.workDays] : ALL_DAYS; // tarefas de trabalho só em dias de trabalho
+  const per = ['manha'];
+  const evening = true;
   const g = GOALS[p.goal] || GOALS.saude;
+  // Tempo livre real decide o tamanho do estudo (descontando treino).
+  const work = r.workDays.length > 0;
+  const freeEve = freeWindows(p, work).filter(([s]) => s >= 14 * 60).reduce((a, [s, e]) => a + e - s, 0) - 45;
+  const studyMin = freeEve >= 150 ? 30 : freeEve >= 75 ? 20 : 15;
   const goalTxt = `Para ${g.label.toLowerCase()}`;
   const water = p.waterTarget || g.water;
   const tDays = trainingDays(p);
   const restDays = ALL_DAYS.filter((d) => !tDays.includes(d));
-  const focusMin = p.timeNormal >= 30 ? 25 : p.timeNormal >= 15 ? 15 : 10;
+  const focusMin = 25;
   return {
     agua: () => ({ template: 'agua', area: 'hidratacao', name: `Beba ${fmtAmount(water, 'ml')} de água`, activity: 'hidratacao', days: ALL_DAYS, period: 'qualquer',
       goal: { target: water, step: 250, unit: 'ml' }, criterion: 'Toque em +250 ml a cada copo. Bateu a meta, a missão conclui.',
@@ -1155,9 +1255,9 @@ function itemBuilders(p) {
     planejar: () => ({ template: 'organizacao', area: 'organizacao', name: evening ? 'Planeje o dia seguinte' : 'Planeje o dia', activity: 'organizacao', days, period: evening ? 'noite' : 'manha', minutes: 5, adaptive: 'adjust',
       criterion: 'Em 5 min, anote as 3 tarefas mais importantes e a primeira ação de cada.', reason: `${goalTxt}, decidir antes evita perder a manhã escolhendo o que fazer.` }),
     foco: () => ({ template: 'foco', area: 'foco', kind: 'scheduled', name: `Faça um bloco de foco de ${focusMin} min`, activity: 'foco', minutes: focusMin, days, period: per[0],
-      criterion: 'Escolha uma tarefa e inicie o cronômetro. Concluir o bloco marca o item.', reason: `${goalTxt}: um bloco protegido por dia já muda a semana. Cabe nos ${p.timeNormal || 20} min que você tem.` }),
-    estudo: () => ({ template: 'estudo', area: 'aprendizado', name: `Estude ${p.timeNormal >= 30 ? 30 : p.timeNormal >= 15 ? 20 : 10} min`, activity: 'estudo', minutes: p.timeNormal >= 30 ? 30 : p.timeNormal >= 15 ? 20 : 10, days, period: per[0], adaptive: 'adjust',
-      criterion: 'Estudo ativo: exercícios, resumo ou revisão, sem só reler.', reason: `${goalTxt}, um pouco todo dia fixa mais que uma maratona no fim de semana. Cabe no tempo livre que você informou.` }),
+      criterion: 'Escolha uma tarefa e inicie o cronômetro. Concluir o bloco marca o item.', reason: `${goalTxt}: um bloco protegido por dia, logo no começo do expediente, já muda a semana.` }),
+    estudo: () => ({ template: 'estudo', area: 'aprendizado', name: `Estude ${studyMin} min`, activity: 'estudo', minutes: studyMin, days: ALL_DAYS, period: 'noite', adaptive: 'adjust',
+      criterion: 'Estudo ativo: exercícios, resumo ou revisão, sem só reler.', reason: `${goalTxt}, um pouco todo dia fixa mais que uma maratona. ${studyMin} min cabem no seu tempo livre depois do trabalho.` }),
     idioma: () => ({ template: 'idioma', area: 'aprendizado', name: 'Pratique um idioma 15 min', activity: 'idioma', minutes: 15, days: ALL_DAYS, period: 'qualquer',
       criterion: 'Aula, app, conversa ou série sem legenda — 15 minutos de prática.', reason: 'Idioma é constância: poucos minutos diários.' }),
     prioridade: () => ({ template: 'prioridade', area: 'trabalho', name: 'Avance a tarefa mais importante', activity: 'carreira', days, period: 'manha',
@@ -1237,6 +1337,7 @@ export function generatePlan(p0, today = dayKey()) {
   // Checklist enxuto: no máximo 6 itens marcados por dia (o resto fica de fora até você incluir).
   const daily = missions.filter((m) => !m.impulse && m.kind !== 'habit').sort((a, c) => c.score - a.score);
   for (const m of daily.slice(6)) missions.splice(missions.indexOf(m), 1);
+  scheduleTimes(p, missions);
   missions.sort((a, c) => c.score - a.score);
   return { missions, summary: planSummary(p, missions) };
 }

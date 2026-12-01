@@ -517,3 +517,11 @@ svg.i.xs { width: 15px; height: 15px; stroke-width: 1.9; }
 .axrow { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(11,19,14,.45); border: 1px solid var(--line-soft); }
 .axrow svg { color: var(--gold-hi); }
 .ax-inteligencia { color: #c9b3e6; } .ax-prosperidade { color: #e8c26a; }
+
+/* Rotina e tempo livre */
+.tgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tfield { display: block; }
+.tfield > span { display: block; font-size: 14px; color: var(--parch-2); margin-bottom: 4px; }
+.tfield .input { text-align: center; font-variant-numeric: tabular-nums; }
+.freebox { margin-top: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(201,162,74,.07); }
+.freebox b { color: var(--gold-hi); font-weight: 600; }

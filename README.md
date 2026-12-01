@@ -12,7 +12,8 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 
 ## O que tem
 
-- **Conversa inicial**, uma pergunta por tela: **objetivo principal** (ganhar massa, perder gordura, mais saúde e energia, dormir melhor, mais foco, aprender algo novo ou crescer no trabalho), prioridades, o que é fácil e o que é difícil, atividades físicas com frequência e dias, dias e períodos que funcionam, fins de semana, tempo livre, vontades a acompanhar e detalhes práticos (meta de água, dias da salada, horário de desacelerar). Dá para voltar, pular e rever tudo depois.
+- **Conversa inicial**, uma pergunta por tela: **objetivo principal** (ganhar massa, perder gordura, mais saúde e energia, dormir melhor, mais foco, aprender algo novo ou crescer no trabalho), prioridades, o que é fácil e o que é difícil, atividades físicas com frequência e dias, **rotina** (dias e horário de trabalho, a que horas acorda e dorme, e a folga, se for diferente), vontades a acompanhar e detalhes práticos (meta de água, dias da salada, horário de desacelerar). Não existe opção de "dia corrido": o objetivo é criar hábito encaixando as missões no tempo livre real. Dá para voltar, pular e rever tudo depois.
+- **Tempo livre e horários**: com a rotina, o app calcula as janelas livres (por exemplo, "06:30–08:00 e 17:30–23:00") e encaixa cada missão num horário. O treino vai logo depois do expediente (ou de manhã, se preferir); estudo e idioma vão na janela da noite, sem bater com o treino; a leitura fica antes de desacelerar, e desacelerar fica 30 min antes de dormir. A luz natural vai logo depois de acordar, a salada no almoço e a tarefa mais importante no começo do expediente. Nos dias de folga, os horários são outros. O tamanho do estudo (15, 20 ou 30 min) depende de quanto tempo sobra à noite.
 - **Checklist diário**: o objetivo vira missões concretas do dia. Para "perder gordura", por exemplo: *Treine 45 min · Musculação*, *Coma salada*, *Beba 2 L de água*, *Coma pelo menos 1 fruta*, *Caminhe 30 min* e *Desacelere às 22:30*. São no máximo 6 itens por dia, e cada um pode ser trocado ou removido.
   - A tela **Hoje** é o checklist: mostra "3 de 5 feitas", uma caixa para marcar cada item e o próximo recomendado com a etiqueta **agora**.
   - **Contadores**: na água você toca **+250 ml** a cada copo, e "Proteína em 3 refeições" conta uma refeição por toque. Quando bate a meta, o item se marca sozinho.
@@ -92,7 +93,7 @@ Qualquer hospedagem estática com HTTPS serve. O service worker exige HTTPS.
 - **GitHub Pages**: Settings → Pages → *Deploy from a branch* → escolha a branch e a pasta `/ (root)`. O app usa caminhos relativos e funciona em subpasta (`usuario.github.io/cronica/`).
 - **Netlify / Cloudflare Pages / Vercel**: publique a pasta inteira, sem comando de build.
 
-Ao publicar uma nova versão, altere `VERSION` em `sw.js` para que os aparelhos baixem os arquivos novos. O app atualiza na próxima vez em que for aberto com internet.
+Ao publicar uma nova versão, altere `VERSION` em `sw.js`. Quando o app é aberto ou volta para a tela com internet, ele procura versão nova e, se houver, recarrega sozinho uma vez.
 
 ## Estrutura
 

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.3.0';
+const VERSION = '2.4.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -42,7 +42,15 @@ function boot() {
   window.addEventListener('pageshow', () => checkTimer());
   window.addEventListener('storage', (e) => { if (e.key === S.KEY) { state = S.load().state; render(); } });
   checkTimer();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // Versão nova publicada: o service worker novo assume e o app recarrega sozinho uma vez.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  }
   S.requestPersistence();
 }
 
@@ -134,7 +142,7 @@ function missionSub(m, d, status) {
   if (status === 'reagendada') bits.push(statusTag(status), `<span>→ ${fmtDayShort(state.dayMarks[d]?.[m.id]?.to || d)}</span>`);
   const wk = isExercise(m) ? E.workoutFor(state, m, d) : null;
   if (wk?.name) bits.push(`<span>${esc(wk.name)}</span>`);
-  const t = E.missionTime(m, d);
+  const t = E.missionTime(m, d, state.profile);
   if (t) bits.push(`<span>${ic('clock', 'sm')} ${t}</span>`);
   bits.push(xpChips(m));
   const s = E.streak(state, m, d);
@@ -190,11 +198,12 @@ function viewHoje() {
     <p class="tiny muted mt-s">${full ? 'Bônus de dia completo garantido.' : `Complete todos os itens para ganhar +${E.DAY_XP} XP de bônus.`}</p>
   </section>`;
   if (items.length) {
+    // Agenda do dia: pendentes em ordem de horário (sem horário = ao longo do dia, no fim), feitas por último.
+    const tm = (it) => { const t = E.missionTime(it.m, d, state.profile); return t ? E.toMin(t) : 9999; };
     const order = [...items].sort((a, b) => {
       const da = a.status === 'concluida' || a.status === 'menor', db = b.status === 'concluida' || b.status === 'menor';
       if (da !== db) return da ? 1 : -1;
-      if (a.m.id === na?.m.id) return -1; if (b.m.id === na?.m.id) return 1;
-      return 0;
+      return tm(a) - tm(b);
     });
     html += `<section class="card list checklist-card">${order.map((it) => checkRow(it, d, it.m.id === na?.m.id)).join('')}</section>`;
   } else {
@@ -1083,10 +1092,10 @@ function pasteImportSheet() {
 
 // ------------------------------------------------------------------ conversa inicial
 
-const STEPS = ['intro', 'objetivo', 'prioridades', 'facil', 'dificil', 'treino', 'dias', 'fimdesemana', 'tempo', 'vontades', 'ajustes', 'plano'];
+const STEPS = ['intro', 'objetivo', 'prioridades', 'facil', 'dificil', 'treino', 'rotina', 'vontades', 'ajustes', 'plano'];
 
 function startOnboarding(profile) {
-  const base = { name: '', priorities: [], easy: [], hard: [], workDays: [], periods: [], weekendDifferent: null, weekendPeriods: [], timeNormal: null, goal: null, training: { mods: {}, period: null }, track: {}, variants: {}, removed: [] };
+  const base = { name: '', priorities: [], easy: [], hard: [], workDays: [1, 2, 3, 4, 5], wake: '07:00', sleep: '23:00', workStart: '09:00', workEnd: '18:00', wakeOff: '', sleepOff: '', goal: null, training: { mods: {}, period: null }, track: {}, variants: {}, removed: [] };
   const p = profile ? E.normProfile(clone(profile)) : {};
   onb = { step: 0, p: { ...base, ...p }, editing: !!profile?.onboarded };
   onb.p.training = { ...base.training, ...(onb.p.training || {}), mods: { ...(onb.p.training?.mods || {}) } };
@@ -1109,6 +1118,14 @@ const chipSet = (key, values, sel, labels, multi = true) => `<div class="chips">
 
 const getPath = (o, path) => path.split('.').reduce((a, k) => (a ? a[k] : undefined), o);
 function setPath(o, path, v) { const ks = path.split('.'); let t = o; for (const k of ks.slice(0, -1)) t = t[k] ||= {}; t[ks[ks.length - 1]] = v; }
+
+function freeSummaryHTML(p) {
+  const fmt = (wins) => { const tot = E.freeTotal(wins); return `${E.fmtWindows(wins)} <b>(${Math.floor(tot / 60)}h${tot % 60 ? String(tot % 60).padStart(2, '0') : ''})</b>`; };
+  const work = (p.workDays || []).length;
+  return `<div class="kicker">Seu tempo livre</div>
+    ${work ? `<p class="small mt-s">Dia de trabalho: ${fmt(E.freeWindows(p, true))}</p>` : ''}
+    <p class="small mt-s">Dia de folga: ${fmt(E.freeWindows(p, false))}</p>`;
+}
 
 function onbRelevant() {
   return true; // a meta de água sempre é perguntada nos detalhes práticos
@@ -1169,27 +1186,19 @@ function renderOnboarding() {
       next = Object.keys(mods).length ? 'Continuar' : 'Não pratico agora';
       break;
     }
-    case 'dias':
-      q = 'Quais dias e períodos funcionam para você?';
-      hint = 'O plano só marca missões nesses dias. Os outros não quebram sequências.';
-      body = `<div class="field"><span>Dias</span>${chipSet('workDays', WEEK, p.workDays, WD_SHORT)}</div>
-        <div class="field"><span>Períodos</span>${chipSet('periods', ['manha', 'tarde', 'noite'], p.periods, PERIOD_LABEL)}</div>`;
-      canNext = p.workDays.length > 0 && p.periods.length > 0;
+    case 'rotina': {
+      q = 'Como é a sua rotina?';
+      hint = 'O app calcula seu tempo livre e encaixa cada missão num horário. Criar hábito é encaixar na vida real — sem dia de folga das metas.';
+      const t = (k, label) => `<label class="tfield"><span>${label}</span><input class="input" type="time" data-onb-input="${k}" value="${esc(p[k] || '')}"></label>`;
+      body = `<div class="field"><span>Dias de trabalho</span>${chipSet('workDays', WEEK, p.workDays, WD_SHORT)}
+          <p class="tiny muted mt-s">${p.workDays.length ? 'Toque para tirar ou pôr dias.' : 'Nenhum dia marcado: todos os dias contam como livres.'}</p></div>
+        ${p.workDays.length ? `<div class="field"><span>Horário de trabalho</span><div class="tgrid">${t('workStart', 'Começo')}${t('workEnd', 'Fim')}</div></div>` : ''}
+        <div class="field"><span>Sono</span><div class="tgrid">${t('wake', 'Acordo às')}${t('sleep', 'Durmo às')}</div></div>
+        <div class="field"><span>Nos dias de folga (se for diferente)</span><div class="tgrid">${t('wakeOff', 'Acordo às')}${t('sleepOff', 'Durmo às')}</div></div>
+        <div class="freebox" id="free-sum">${freeSummaryHTML(p)}</div>`;
+      canNext = !!(p.wake && p.sleep && (!p.workDays.length || (p.workStart && p.workEnd)));
       break;
-    case 'fimdesemana':
-      q = 'Seus fins de semana são diferentes?';
-      body = `<div class="opt-list">
-        <button class="opt ${p.weekendDifferent === false ? 'on' : ''}" data-act="onb-set" data-k="weekendDifferent" data-v="0">${ic('sun')} Não, a rotina é parecida</button>
-        <button class="opt ${p.weekendDifferent === true ? 'on' : ''}" data-act="onb-set" data-k="weekendDifferent" data-v="1">${ic('moon')} Sim, são diferentes</button></div>`;
-      if (p.weekendDifferent) body += `<div class="field"><span>Períodos que funcionam no fim de semana</span>${chipSet('weekendPeriods', ['manha', 'tarde', 'noite'], p.weekendPeriods, PERIOD_LABEL)}</div>`;
-      canNext = p.weekendDifferent != null;
-      break;
-    case 'tempo':
-      q = 'Quanto tempo livre você tem por dia?';
-      hint = 'Define o tamanho dos blocos de foco. O treino não entra nessa conta.';
-      body = `<div class="field"><span>Num dia normal</span>${chipSet('timeNormal', [5, 10, 20, 30, 45], p.timeNormal, (v) => `${v} min`, false)}</div>`;
-      canNext = p.timeNormal != null;
-      break;
+    }
     case 'vontades':
       q = 'Quer acompanhar alguma vontade?';
       hint = 'Opções independentes e desligadas por padrão. Um toque registra quando você teve vontade e escolheu diferente. Não há meta de sentir vontade, e nenhum XP é retirado por recaídas.';
@@ -1209,8 +1218,9 @@ function renderOnboarding() {
         body += `<div class="field"><span>Salada: em quais dias?</span>${chipSet('saladDays', WEEK, p.saladDays, WD_SHORT)}</div>`;
       }
       if (s.has('sono') || s.has('recuperacao') || g.items.includes('sono')) {
-        body += `<label class="field"><span>Horário para começar a desacelerar</span><input class="input" type="time" data-onb-input="windDown" value="${esc(p.windDown || '22:30')}"></label>`;
-        if (p.weekendDifferent) body += `<label class="field"><span>No fim de semana</span><input class="input" type="time" data-onb-input="windDownWeekend" value="${esc(p.windDownWeekend || '23:30')}"></label>`;
+        const def = E.toTime(E.toMin(p.sleep || '23:00') - 30);
+        body += `<label class="field"><span>Horário para começar a desacelerar</span><input class="input" type="time" data-onb-input="windDown" value="${esc(p.windDown || def)}"></label>
+          <p class="tiny muted">Sugestão: 30 min antes de dormir (${def}).</p>`;
       }
       break;
     }
@@ -1221,13 +1231,14 @@ function renderOnboarding() {
       next = onb.editing ? 'Salvar plano' : 'Começar minha Crônica';
       const cat = E.catalog(draftProfile());
       body = `<p class="plan-sentence">${esc(plan.summary)}</p>
+        <div class="freebox mt">${freeSummaryHTML(draftProfile())}</div>
         <p class="small muted mt-s">Troque ou remova qualquer item. Completar o checklist do dia vale +${E.DAY_XP} XP de bônus.</p>
         <section class="card list mt">${plan.all.map((m) => {
           const removed = p.removed.includes(m.template);
           const swappable = m.area && m.area !== 'treino' && cat[m.area]?.length > 1 && !m.impulse;
           return `<div class="mission ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
             <div class="name">${esc(m.name)}</div>
-            <div class="sub"><span>${kindLabel(m)}</span>${xpChips(m)}</div>
+            <div class="sub">${m.time ? `<span>${ic('clock', 'sm')} ${m.time}${m.offTime && m.offTime !== m.time ? ` · folga ${m.offTime}` : ''}</span>` : !m.time && m.offTime ? `<span>${ic('clock', 'sm')} ${m.offTime}</span>` : ''}<span>${kindLabel(m)}</span>${xpChips(m)}</div>
             <p class="small mt-s">${esc(m.criterion)}</p><p class="tiny muted">${esc(m.reason)}</p>
             <div class="row mt-s">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-area="${m.area}">Trocar</button>` : ''}
             <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Remover'}</button></div></div></div>`;
@@ -1247,10 +1258,7 @@ function renderOnboarding() {
 
 function draftProfile() {
   const p = clone(onb.p);
-  if (!p.workDays.length) p.workDays = [1, 2, 3, 4, 5];
-  if (!p.periods.length) p.periods = ['manha', 'tarde'];
-  if (p.timeNormal == null) p.timeNormal = 20;
-  if (p.weekendDifferent == null) p.weekendDifferent = false;
+  for (const k of ['wakeOff', 'sleepOff']) if (!p[k]) delete p[k];
   for (const [k, c] of Object.entries(p.training.mods)) if (!c.perWeek && !c.days?.length) p.training.mods[k] = { ...c, perWeek: 2 };
   return p;
 }
@@ -1287,7 +1295,7 @@ function finishOnboarding() {
 // ------------------------------------------------------------------ demonstração
 
 function demoState() {
-  const p = { name: 'Demonstração', goal: 'gordura', priorities: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], workDays: [1, 2, 3, 4, 5], periods: ['manha', 'tarde'], weekendDifferent: false, timeNormal: 20,
+  const p = { name: 'Demonstração', goal: 'gordura', priorities: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], workDays: [1, 2, 3, 4, 5], wake: '06:30', sleep: '23:00', workStart: '08:00', workEnd: '17:30',
     training: { mods: { musculacao: { days: [1, 3, 5], minutes: 60, plan: { 1: { name: 'Treino A — Peito e tríceps', items: 'Supino reto 4×8\nSupino inclinado 3×10\nTríceps corda 3×12' }, 3: { name: 'Treino B — Costas e bíceps', items: 'Puxada 4×10\nRemada 3×10\nRosca direta 3×12' }, 5: { name: 'Treino C — Pernas', items: 'Agachamento 4×8\nLeg press 3×12\nPanturrilha 4×15' } } }, luta: { days: [2, 4], minutes: 60 } }, },
     track: { cigarro: true, doce: true }, windDown: '22:30', onboarded: true };
   const t = today();
@@ -1314,7 +1322,11 @@ function demoState() {
 
 document.addEventListener('input', (e) => {
   const k = e.target.dataset?.onbInput;
-  if (k && onb) { onb.p[k] = e.target.value; persistOnb(); }
+  if (k && onb) {
+    onb.p[k] = e.target.value; persistOnb();
+    const box = $('#free-sum');
+    if (box && /^\d\d:\d\d$/.test(e.target.value)) box.innerHTML = freeSummaryHTML(onb.p);
+  }
   if (e.target.id === 'onb-name' && onb) { onb.p.name = e.target.value; persistOnb(); }
 });
 
@@ -1594,7 +1606,6 @@ const handlers = {
   },
   'onb-track': (t) => { onb.p.track = { ...onb.p.track, [t.dataset.k]: !onb.p.track[t.dataset.k] }; persistOnb(); render(); },
   'onb-set-goal': (t) => { onb.p.goal = t.dataset.v; onb.p.waterTarget = E.GOALS[t.dataset.v].water; persistOnb(); render(); },
-  'onb-set': (t) => { onb.p[t.dataset.k] = t.dataset.v === '1'; persistOnb(); render(); },
   'onb-swap': (t) => { const a = t.dataset.area; onb.p.variants[a] = (onb.p.variants[a] || 0) + 1; persistOnb(); render(); },
   'onb-remove': (t) => {
     const k = t.dataset.t, r = onb.p.removed, i = r.indexOf(k);

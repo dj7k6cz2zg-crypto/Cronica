@@ -48,11 +48,9 @@ async function onboard(p, a) {
     for (const d of a.trainDays) await click(`.mod.on [data-k="training.mods.${a.train}.days"][data-v="${d}"]`);
   }
   await click('[data-act=onb-next]');
-  for (const d of a.days) await click(`.field:has-text("Dias") .chip:has-text("${d}")`);
-  for (const x of a.periods) await click(`.field:has-text("Períodos") .chip:has-text("${x}")`);
-  await click('[data-act=onb-next]');
-  await click('.opt:has-text("Não, a rotina")'); await click('[data-act=onb-next]');
-  await click(`.field:has-text("dia normal") .chip:has-text("${a.time} min")`);
+  // rotina: horários (o resto fica no padrão: seg a sex, 09:00–18:00)
+  for (const [k, v] of Object.entries(a.times || {})) await p.locator(`[data-onb-input=${k}]`).fill(v);
+  assert.match(await p.locator('#free-sum').innerText(), /Dia de trabalho: .+–.+/);
   await click('[data-act=onb-next]');
   for (const k of a.track || []) await click(`[data-act=onb-track][data-k=${k}]`);
   await click('[data-act=onb-next]');
@@ -68,8 +66,8 @@ const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronic
 const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
 const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
 
-const A = { goal: 'gordura', prio: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], train: 'musculacao', trainDays: [1, 2, 4, 5], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', track: ['cigarro', 'alcool'] };
-const B = { goal: 'foco', prio: ['foco', 'organizacao', 'aprendizado'], easy: [], hard: ['foco'], train: null, days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
+const A = { goal: 'gordura', prio: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], train: 'musculacao', trainDays: [1, 2, 4, 5], times: { wake: '06:30', workStart: '08:00', workEnd: '17:30' }, track: ['cigarro', 'alcool'] };
+const B = { goal: 'foco', prio: ['foco', 'organizacao', 'aprendizado'], easy: [], hard: ['foco'], train: null, times: { wake: '08:30' } };
 
 const ctx = await mkctx();
 const p = await ctx.newPage();
