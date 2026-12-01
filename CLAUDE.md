@@ -1,0 +1,7 @@
+# Crônica — regras do projeto
+
+- App pessoal (PWA, português do Brasil) publicado pelo GitHub Pages a partir da branch `claude/busy-mccarthy-kfjb0f`: https://dj7k6cz2zg-crypto.github.io/Cronica/ — usado por mais de uma pessoa.
+- **Toda mudança em arquivos do app precisa chegar a todos os aparelhos:** rode `npm run versao` antes de commitar (sobe a versão em `sw.js`, `js/app.js` e `package.json`). `npm test` falha se arquivos do app mudarem sem a versão subir.
+- Depois de mudar: `npm test` e `npm run e2e`, commit, push e conferir o deploy do Pages (`gh api repos/dj7k6cz2zg-crypto/cronica/actions/runs?per_page=1`).
+- XP é sempre decidido pelo app (`js/engine.js`), nunca pela pessoa. Lógica nova vai no núcleo (`js/engine.js`) com teste em `tests/engine.test.js`.
+- Nada de "dia livre" ou "dia corrido": o app cria hábitos encaixando missões no tempo livre real.

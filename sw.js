@@ -1,6 +1,6 @@
 // Service worker do Crônica: guarda o app para uso offline depois do primeiro carregamento.
 // Ao publicar uma nova versão, altere VERSION para renovar o cache.
-const VERSION = 'cronica-2.9.1';
+const VERSION = 'cronica-2.9.2';
 const FILES = [
   './',
   'index.html',
@@ -24,7 +24,9 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' busca direto do servidor — nunca guarda um arquivo antigo do cache do navegador
+  // junto com a versão nova.
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

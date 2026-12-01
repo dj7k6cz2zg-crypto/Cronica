@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.1';
+const VERSION = '2.9.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -47,11 +47,21 @@ function boot() {
     const hadController = !!navigator.serviceWorker.controller;
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
-    navigator.serviceWorker.register('sw.js').then((reg) => {
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Procura versão nova ao voltar para o app, ao reconectar e a cada 30 min de uso.
+      const check = () => { if (!document.hidden && navigator.onLine !== false) reg.update().catch(() => {}); };
+      document.addEventListener('visibilitychange', check);
+      window.addEventListener('online', check);
+      setInterval(check, 30 * 60 * 1000);
     }).catch(() => {});
   }
   S.requestPersistence();
+  // Confirma a atualização uma vez, depois que a versão nova abriu.
+  try {
+    const seen = localStorage.getItem('cronica-versao');
+    if (seen && seen !== VERSION) setTimeout(() => toastText(`Crônica atualizado para a versão ${VERSION}.`), 600);
+    localStorage.setItem('cronica-versao', VERSION);
+  } catch {}
 }
 
 function commit(next, opts = {}) {

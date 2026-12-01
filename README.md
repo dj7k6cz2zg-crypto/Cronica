@@ -121,7 +121,14 @@ Qualquer hospedagem estática com HTTPS serve. O service worker exige HTTPS.
 - **GitHub Pages**: Settings → Pages → *Deploy from a branch* → escolha a branch e a pasta `/ (root)`. O app usa caminhos relativos e funciona em subpasta (`usuario.github.io/cronica/`).
 - **Netlify / Cloudflare Pages / Vercel**: publique a pasta inteira, sem comando de build.
 
-Ao publicar uma nova versão, altere `VERSION` em `sw.js`. Quando o app é aberto ou volta para a tela com internet, ele procura versão nova e, se houver, recarrega sozinho uma vez.
+**Toda mudança publicada chega a todos os aparelhos.** Antes de publicar:
+
+```bash
+npm run versao   # sobe a versão em sw.js, js/app.js e package.json
+npm test         # falha se arquivos do app mudaram sem subir a versão
+```
+
+Nos aparelhos, o app procura versão nova ao abrir, ao voltar para a tela, ao reconectar e a cada 30 min de uso. Quando encontra, baixa os arquivos direto do servidor (sem reaproveitar cache antigo do navegador), recarrega sozinho e mostra "Crônica atualizado para a versão X". Aparelhos parados em versões antigas também são recarregados assim que a versão nova é instalada.
 
 ## Estrutura
 

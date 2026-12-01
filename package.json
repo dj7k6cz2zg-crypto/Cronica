@@ -1,12 +1,13 @@
 {
   "name": "cronica",
-  "version": "2.9.1",
+  "version": "2.9.2",
   "private": true,
   "type": "module",
   "description": "Crônica — saúde, hábitos e performance com progressão de RPG (PWA)",
   "scripts": {
     "start": "python3 -m http.server 8080",
-    "test": "node --test tests/engine.test.js",
-    "e2e": "node tests/e2e.mjs"
+    "test": "node --test tests/engine.test.js tests/versao.test.js",
+    "e2e": "node tests/e2e.mjs",
+    "versao": "node scripts/versao.mjs"
   }
 }
