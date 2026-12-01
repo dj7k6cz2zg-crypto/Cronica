@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.2.1';
+const VERSION = '2.3.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -490,7 +490,7 @@ function workoutSheet(id) {
 
 // Registrar qualquer atividade na hora (conta para a sessão planejada, se houver).
 function activitySheet() {
-  const keys = [...E.EXERCISES, 'meditacao', 'leitura'];
+  const keys = [...E.EXERCISES, 'meditacao', 'leitura', 'estudo', 'idioma'];
   const my = new Set(state.missions.filter((m) => m.status === 'active' && m.activity).map((m) => m.activity));
   keys.sort((a, b) => (my.has(b) ? 1 : 0) - (my.has(a) ? 1 : 0));
   const sel = keys[0];
@@ -716,7 +716,7 @@ function viewMissoes() {
 }
 
 function activityOptions(sel) {
-  const groups = [['Exercício', E.EXERCISES], ['Mente', ['meditacao', 'leitura']], ['Hábitos', ['hidratacao', 'alimentacao', 'fruta', 'proteina', 'sono', 'cafeina', 'luz', 'organizacao', 'tarefa']]];
+  const groups = [['Exercício', E.EXERCISES], ['Mente', ['meditacao', 'leitura', 'estudo', 'idioma']], ['Trabalho', ['carreira', 'financas', 'organizacao', 'tarefa']], ['Hábitos', ['hidratacao', 'alimentacao', 'fruta', 'proteina', 'sono', 'cafeina', 'luz']]];
   return `${sel ? '' : '<option value="">Escolha o tipo…</option>'}${groups.map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${E.ACTIVITIES[k].name}</option>`).join('')}</optgroup>`).join('')}`;
 }
 

@@ -308,3 +308,20 @@ test('cada missão do checklist alimenta seus próprios atributos', () => {
   const g = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
   assert.deepEqual(g, { forca: 5, vitalidade: 5 });
 });
+
+test('aprendizado e trabalho: novas áreas e objetivos alimentam Inteligência e Prosperidade', () => {
+  const a = E.generatePlan({ goal: 'aprender', workDays: [1, 2, 3, 4, 5], timeNormal: 30 }, MON);
+  const na = a.missions.map((m) => m.name);
+  assert.ok(na.includes('Estude 30 min') && na.includes('Leia 20 min'), na.join(' | '));
+  const c = E.generatePlan({ goal: 'carreira', workDays: [1, 2, 3, 4, 5] }, MON);
+  assert.ok(c.missions.some((m) => m.name === 'Avance a tarefa mais importante') && c.missions.some((m) => m.name === 'Anote os gastos do dia'));
+  // prioridade de aprendizado em outro objetivo também entra
+  const g = E.generatePlan({ goal: 'saude', priorities: ['aprendizado', 'trabalho'], workDays: [1, 2, 3, 4, 5], timeNormal: 20 }, MON);
+  assert.ok(g.missions.some((m) => m.template === 'estudo') && g.missions.some((m) => m.template === 'prioridade'));
+  let s = E.applyPlan(E.emptyState(), a, { goal: 'aprender' });
+  const est = s.missions.find((m) => m.template === 'estudo');
+  const r = E.logAction(s, { missionId: est.id, day: MON, now: at(MON) });
+  const gains = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
+  assert.ok(gains.inteligencia > gains.foco, JSON.stringify(gains));
+  assert.ok(E.CORE_ATTRS.includes('prosperidade'));
+});

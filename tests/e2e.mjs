@@ -37,11 +37,11 @@ async function onboard(p, a) {
   await click('text=Começar');
   await click(`[data-act=onb-set-goal][data-v=${a.goal}]`);
   await click('[data-act=onb-next]');
-  for (const x of a.prio) await click(`.opt:has-text("${x}")`);
+  for (const x of a.prio) await click(`.opt[data-v="${x}"]`);
   await click('[data-act=onb-next]');
-  for (const x of a.easy) await click(`.opt:has-text("${x}")`);
+  for (const x of a.easy) await click(`.opt[data-v="${x}"]`);
   await click('[data-act=onb-next]');
-  for (const x of a.hard) await click(`.opt:has-text("${x}")`);
+  for (const x of a.hard) await click(`.opt[data-v="${x}"]`);
   await click('[data-act=onb-next]');
   if (a.train) {
     await click(`[data-act=onb-mod][data-k=${a.train}]`);
@@ -68,8 +68,8 @@ const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronic
 const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
 const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
 
-const A = { goal: 'gordura', prio: ['Hidratação', 'Alimentação', 'Sono'], easy: ['Treino'], hard: ['Hidratação'], train: 'musculacao', trainDays: [1, 2, 4, 5], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', track: ['cigarro', 'alcool'] };
-const B = { goal: 'foco', prio: ['Foco', 'Organização', 'Recuperação'], easy: [], hard: ['Foco'], train: null, days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
+const A = { goal: 'gordura', prio: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], train: 'musculacao', trainDays: [1, 2, 4, 5], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', track: ['cigarro', 'alcool'] };
+const B = { goal: 'foco', prio: ['foco', 'organizacao', 'aprendizado'], easy: [], hard: ['foco'], train: null, days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
 
 const ctx = await mkctx();
 const p = await ctx.newPage();
@@ -86,11 +86,11 @@ await step('Abre com dados pessoais vazios (conversa inicial)', async () => {
 
 await step('Conversa inicial: voltar e pular funcionam', async () => {
   await p.locator('text=Começar').click();
-  await p.locator('.opt:has-text("Foco")').click();
+  await p.locator('[data-act=onb-set-goal][data-v=foco]').click();
   await p.locator('[data-act=onb-next]').click();
+  assert.ok(await p.locator('.opt:has-text("Aprendizado e estudos")').count() && await p.locator('.opt:has-text("Trabalho e carreira")').count(), 'novas categorias nas prioridades');
   await p.locator('[data-act=onb-back]').click();
-  assert.equal(await p.locator('.opt.on:has-text("Foco")').count(), 1, 'resposta mantida ao voltar');
-  await p.locator('.opt:has-text("Foco")').click();
+  assert.equal(await p.locator('.opt.on[data-v=foco]').count(), 1, 'resposta mantida ao voltar');
   await p.locator('[data-act=onb-back]').click(); // volta ao início
 });
 

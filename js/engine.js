@@ -18,14 +18,14 @@ export const CHALLENGE_XP = 30;
 
 // ---------------------------------------------------------------- atributos
 
-export const CORE_ATTRS = ['forca', 'vitalidade', 'disciplina', 'foco'];
+export const CORE_ATTRS = ['forca', 'vitalidade', 'disciplina', 'foco', 'inteligencia', 'prosperidade'];
 export const ATTR_INFO = {
   forca: { name: 'Força', glyph: 'forca', hint: 'Treino, carga e potência' },
   vitalidade: { name: 'Vitalidade', glyph: 'vitalidade', hint: 'Condicionamento, água, comida, sono e recuperação' },
   disciplina: { name: 'Disciplina', glyph: 'disciplina', hint: 'Constância, organização e escolhas difíceis' },
   foco: { name: 'Foco', glyph: 'foco', hint: 'Atenção, presença e trabalho profundo' },
-  inteligencia: { name: 'Inteligência', glyph: 'inteligencia', hint: 'Herdado da Trilha', legacy: true },
-  prosperidade: { name: 'Prosperidade', glyph: 'prosperidade', hint: 'Herdado da Trilha', legacy: true },
+  inteligencia: { name: 'Inteligência', glyph: 'inteligencia', hint: 'Estudo, leitura e idiomas' },
+  prosperidade: { name: 'Prosperidade', glyph: 'prosperidade', hint: 'Trabalho, carreira e finanças' },
 };
 
 // Aceita "Força", "forca", "FORÇA", "STR"… e devolve a chave interna.
@@ -68,7 +68,7 @@ export function titleFor(level) {
 // rate: XP por minuto (atividades com duração); xp: valor fixo por ação.
 // budget: teto diário de XP somando todas as atividades do mesmo grupo.
 
-export const BUDGETS = { exercicio: 60, mente: 20 };
+export const BUDGETS = { exercicio: 60, mente: 40 };
 
 export const ACTIVITIES = {
   musculacao: { name: 'Musculação', icon: 'dumbbell', group: 'exercicio', rate: 0.35, minutes: 60, attrs: { forca: 0.7, vitalidade: 0.2, disciplina: 0.1 }, why: 'Carga progressiva desenvolve força; manter a rotina treina disciplina.' },
@@ -83,7 +83,9 @@ export const ACTIVITIES = {
   caminhada: { name: 'Caminhada', icon: 'walk', group: 'exercicio', rate: 0.2, minutes: 30, attrs: { vitalidade: 0.8, foco: 0.2 }, why: 'Movimento leve que melhora a disposição e clareia a cabeça.' },
   mobilidade: { name: 'Mobilidade', icon: 'flame', group: 'exercicio', rate: 0.25, minutes: 10, attrs: { vitalidade: 0.7, forca: 0.3 }, why: 'Recuperação ativa: amplitude de movimento e menos rigidez.' },
   meditacao: { name: 'Meditação', icon: 'mind', group: 'mente', rate: 0.5, minutes: 10, attrs: { foco: 0.6, vitalidade: 0.4 }, why: 'Treina atenção e reduz a carga de estresse.' },
-  leitura: { name: 'Leitura', icon: 'book', group: 'mente', rate: 0.3, minutes: 20, attrs: { foco: 0.7, disciplina: 0.3 }, why: 'Atenção sustentada longe de telas.' },
+  leitura: { name: 'Leitura', icon: 'book', group: 'mente', rate: 0.3, minutes: 20, attrs: { inteligencia: 0.5, foco: 0.4, disciplina: 0.1 }, why: 'Conhecimento novo e atenção sustentada longe de telas.' },
+  estudo: { name: 'Estudo', icon: 'book', group: 'mente', rate: 0.4, minutes: 25, attrs: { inteligencia: 0.7, foco: 0.2, disciplina: 0.1 }, why: 'Prática deliberada: o que mais faz o conhecimento crescer.' },
+  idioma: { name: 'Idioma', icon: 'globe', group: 'mente', rate: 0.4, minutes: 15, attrs: { inteligencia: 0.8, disciplina: 0.2 }, why: 'Poucos minutos todo dia rendem mais que uma maratona por semana.' },
   hidratacao: { name: 'Hidratação', icon: 'drop', xp: 10, attrs: { vitalidade: 1 }, why: 'Bater a meta de água do dia sustenta energia, treino e foco.' },
   proteina: { name: 'Proteína', icon: 'leaf', xp: 10, attrs: { forca: 0.5, vitalidade: 0.5 }, why: 'Proteína distribuída no dia é matéria-prima para músculo e recuperação.' },
   fruta: { name: 'Fruta', icon: 'leaf', xp: 10, attrs: { vitalidade: 0.8, disciplina: 0.2 }, why: 'Fruta no lugar do lanche pronto: fibras, vitaminas e uma escolha consciente.' },
@@ -93,6 +95,8 @@ export const ACTIVITIES = {
   sono: { name: 'Sono', icon: 'moon', xp: 10, attrs: { vitalidade: 0.7, disciplina: 0.3 }, why: 'Começar a desacelerar no horário depende de você e melhora o sono.' },
   foco: { name: 'Bloco de foco', icon: 'hourglass', xp: 10, attrs: { foco: 1 }, why: 'Atenção protegida por um tempo definido.' },
   organizacao: { name: 'Organização', icon: 'scroll', xp: 8, attrs: { disciplina: 0.6, foco: 0.4 }, why: 'Planejar reduz decisões no calor do momento.' },
+  carreira: { name: 'Trabalho', icon: 'briefcase', xp: 10, attrs: { prosperidade: 0.6, foco: 0.2, disciplina: 0.2 }, why: 'Avançar o que mais importa no trabalho antes do urgente.' },
+  financas: { name: 'Finanças', icon: 'coin', xp: 8, attrs: { prosperidade: 0.7, disciplina: 0.3 }, why: 'Saber para onde vai o dinheiro é o primeiro passo para ele render.' },
   tarefa: { name: 'Tarefa pessoal', icon: 'scroll', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Fechar pendências libera atenção.' },
 };
 export const EXERCISES = Object.keys(ACTIVITIES).filter((k) => ACTIVITIES[k].group === 'exercicio');
@@ -121,6 +125,8 @@ export const GOALS = {
   saude: { label: 'Mais saúde e energia', hint: 'Movimento, água, vegetais e boas noites de sono.', items: ['caminhada', 'agua', 'salada', 'fruta', 'sono'], water: 2000 },
   sono: { label: 'Dormir melhor', hint: 'Luz pela manhã, cafeína cedo e rotina de desaceleração.', items: ['luz', 'cafeina', 'sono', 'agua', 'caminhada'], water: 2000 },
   foco: { label: 'Mais foco e produtividade', hint: 'Planejar, proteger blocos de foco e pausas ativas.', items: ['planejar', 'foco', 'agua', 'caminhada', 'leitura'], water: 2000 },
+  aprender: { label: 'Aprender algo novo', hint: 'Estudo diário, leitura e um cérebro descansado.', items: ['estudo', 'leitura', 'foco', 'agua', 'sono'], water: 2000 },
+  carreira: { label: 'Crescer no trabalho', hint: 'A tarefa mais importante primeiro, foco e finanças em dia.', items: ['prioridade', 'planejar', 'foco', 'financas', 'agua'], water: 2000 },
 };
 export const DAY_XP = 20;
 const TRIGGER_XP = 5;
@@ -145,6 +151,8 @@ export const FREE_CATS = {
   descanso: { label: 'Descanso', attrs: { vitalidade: 0.7, disciplina: 0.3 } },
   atencao: { label: 'Atenção', attrs: { foco: 0.8, disciplina: 0.2 } },
   autocontrole: { label: 'Autocontrole', attrs: { disciplina: 1 } },
+  aprendizado: { label: 'Aprendizado', attrs: { inteligencia: 0.8, foco: 0.2 } },
+  trabalho: { label: 'Trabalho', attrs: { prosperidade: 0.7, disciplina: 0.3 } },
 };
 
 // Distribui um valor inteiro entre atributos pelo método do maior resto.
@@ -195,6 +203,9 @@ export const AREAS = {
   foco: { label: 'Foco', icon: 'hourglass' },
   organizacao: { label: 'Organização', icon: 'scroll' },
   impulsos: { label: 'Disciplina diante de impulsos', icon: 'shield' },
+  aprendizado: { label: 'Aprendizado e estudos', icon: 'book' },
+  trabalho: { label: 'Trabalho e carreira', icon: 'briefcase' },
+  financas: { label: 'Finanças', icon: 'coin' },
 };
 export const AREA_KEYS = Object.keys(AREAS);
 
@@ -238,7 +249,7 @@ const str = (v, max = 120) => (typeof v === 'string' ? v.slice(0, max) : v == nu
 const safeId = (v) => String(v).replace(/[^\w:.-]/g, '_').slice(0, 80);
 const okTime = (t) => (typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : null);
 const oneOf = (v, list, def) => (list.includes(v) ? v : def);
-const ICONS = new Set(['sun', 'drop', 'leaf', 'blade', 'moon', 'flame', 'hourglass', 'scroll', 'shield', 'star', 'book', 'dumbbell', 'fist', 'lotus', 'run', 'wave', 'bike', 'walk', 'pulse', 'spine', 'ball', 'mind', 'candy', 'phone']);
+const ICONS = new Set(['globe', 'briefcase', 'coin', 'sun', 'drop', 'leaf', 'blade', 'moon', 'flame', 'hourglass', 'scroll', 'shield', 'star', 'book', 'dumbbell', 'fist', 'lotus', 'run', 'wave', 'bike', 'walk', 'pulse', 'spine', 'ball', 'mind', 'candy', 'phone']);
 
 function cleanWorkouts(w) {
   if (!w || typeof w !== 'object') return null;
@@ -1145,7 +1156,15 @@ function itemBuilders(p) {
       criterion: 'Em 5 min, anote as 3 tarefas mais importantes e a primeira ação de cada.', reason: `${goalTxt}, decidir antes evita perder a manhã escolhendo o que fazer.` }),
     foco: () => ({ template: 'foco', area: 'foco', kind: 'scheduled', name: `Faça um bloco de foco de ${focusMin} min`, activity: 'foco', minutes: focusMin, days, period: per[0],
       criterion: 'Escolha uma tarefa e inicie o cronômetro. Concluir o bloco marca o item.', reason: `${goalTxt}: um bloco protegido por dia já muda a semana. Cabe nos ${p.timeNormal || 20} min que você tem.` }),
-    leitura: () => ({ template: 'leitura', area: 'foco', name: 'Leia 20 min', activity: 'leitura', minutes: 20, days: ALL_DAYS, period: 'noite',
+    estudo: () => ({ template: 'estudo', area: 'aprendizado', name: `Estude ${p.timeNormal >= 30 ? 30 : p.timeNormal >= 15 ? 20 : 10} min`, activity: 'estudo', minutes: p.timeNormal >= 30 ? 30 : p.timeNormal >= 15 ? 20 : 10, days, period: per[0], adaptive: 'adjust',
+      criterion: 'Estudo ativo: exercícios, resumo ou revisão, sem só reler.', reason: `${goalTxt}, um pouco todo dia fixa mais que uma maratona no fim de semana. Cabe no tempo livre que você informou.` }),
+    idioma: () => ({ template: 'idioma', area: 'aprendizado', name: 'Pratique um idioma 15 min', activity: 'idioma', minutes: 15, days: ALL_DAYS, period: 'qualquer',
+      criterion: 'Aula, app, conversa ou série sem legenda — 15 minutos de prática.', reason: 'Idioma é constância: poucos minutos diários.' }),
+    prioridade: () => ({ template: 'prioridade', area: 'trabalho', name: 'Avance a tarefa mais importante', activity: 'carreira', days, period: 'manha',
+      criterion: 'Uma ação concreta na tarefa nº 1 do dia antes de abrir e-mails e mensagens.', reason: `${goalTxt}, o que move a carreira raramente é o que está gritando na caixa de entrada.` }),
+    financas: () => ({ template: 'financas', area: 'financas', name: 'Anote os gastos do dia', activity: 'financas', days: ALL_DAYS, period: 'noite',
+      criterion: 'Registrar tudo que gastou hoje, em qualquer app ou caderno.', reason: 'Saber para onde vai o dinheiro é o primeiro passo para ele render.' }),
+    leitura: () => ({ template: 'leitura', area: 'aprendizado', name: 'Leia 20 min', activity: 'leitura', minutes: 20, days: ALL_DAYS, period: 'noite',
       criterion: 'Vinte minutos de leitura longe do celular.', reason: `${goalTxt}: leitura treina atenção sustentada.` }),
     recuperacao: () => ({ template: 'recuperacao', area: 'recuperacao', name: 'Alongue 10 min', activity: 'mobilidade', minutes: 10, days: restDays.length ? restDays : days, period: evening ? 'noite' : per[0],
       criterion: 'Mobilidade ou alongamento leve.', reason: 'Recuperação ativa nos dias sem treino.' }),
@@ -1153,7 +1172,7 @@ function itemBuilders(p) {
 }
 
 // Itens extras ligados às prioridades e dificuldades (quando o objetivo não cobre).
-const AREA_ITEM = { hidratacao: 'agua', alimentacao: 'salada', sono: 'sono', recuperacao: 'recuperacao', foco: 'foco', organizacao: 'planejar' };
+const AREA_ITEM = { hidratacao: 'agua', alimentacao: 'salada', sono: 'sono', recuperacao: 'recuperacao', foco: 'foco', organizacao: 'planejar', aprendizado: 'estudo', trabalho: 'prioridade', financas: 'financas' };
 
 // Catálogo para "Sugestões": todos os itens possíveis.
 export function catalog(p0) {
@@ -1211,7 +1230,8 @@ export function generatePlan(p0, today = dayKey()) {
     add(b[it](), 90 - i * 5);
   });
   // Prioridades e dificuldades que o objetivo ainda não cobre entram em seguida.
-  for (const a of [...(p.priorities || []), ...(p.hard || [])]) if (AREA_ITEM[a]) add(b[AREA_ITEM[a]](), areaScore(p, a) / 2);
+  // Suas prioridades explícitas vencem os itens padrão do objetivo no limite de 6.
+  for (const a of [...(p.priorities || []), ...(p.hard || [])]) if (AREA_ITEM[a]) add(b[AREA_ITEM[a]](), Math.max(65, areaScore(p, a)));
   if ((p.priorities || []).includes('impulsos') && !TRACKABLE.some((k) => p.track[k])) add(catalog(p).impulsos[0](), 40);
   for (const k of TRACKABLE.filter((x) => p.track[x])) { missions.push(impulseMission(k, p, today)); seen.add(`resist-${k}`); }
   // Checklist enxuto: no máximo 6 itens marcados por dia (o resto fica de fora até você incluir).

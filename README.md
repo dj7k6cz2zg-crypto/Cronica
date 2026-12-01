@@ -12,17 +12,18 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 
 ## O que tem
 
-- **Conversa inicial**, uma pergunta por tela: **objetivo principal** (ganhar massa, perder gordura, mais saúde e energia, dormir melhor ou mais foco), prioridades, o que é fácil e o que é difícil, atividades físicas com frequência e dias, dias e períodos que funcionam, fins de semana, tempo livre, vontades a acompanhar e detalhes práticos (meta de água, dias da salada, horário de desacelerar). Dá para voltar, pular e rever tudo depois.
+- **Conversa inicial**, uma pergunta por tela: **objetivo principal** (ganhar massa, perder gordura, mais saúde e energia, dormir melhor, mais foco, aprender algo novo ou crescer no trabalho), prioridades, o que é fácil e o que é difícil, atividades físicas com frequência e dias, dias e períodos que funcionam, fins de semana, tempo livre, vontades a acompanhar e detalhes práticos (meta de água, dias da salada, horário de desacelerar). Dá para voltar, pular e rever tudo depois.
 - **Checklist diário**: o objetivo vira missões concretas do dia. Para "perder gordura", por exemplo: *Treine 45 min · Musculação*, *Coma salada*, *Beba 2 L de água*, *Coma pelo menos 1 fruta*, *Caminhe 30 min* e *Desacelere às 22:30*. São no máximo 6 itens por dia, e cada um pode ser trocado ou removido.
   - A tela **Hoje** é o checklist: mostra "3 de 5 feitas", uma caixa para marcar cada item e o próximo recomendado com a etiqueta **agora**.
   - **Contadores**: na água você toca **+250 ml** a cada copo, e "Proteína em 3 refeições" conta uma refeição por toque. Quando bate a meta, o item se marca sozinho.
   - **Treino**: marcar abre o treino do dia (a lista de exercícios para ticar) e pergunta a intensidade.
   - **Bloco de foco**: marcar abre o cronômetro.
   - **Dia completo**: todos os itens marcados rendem **+20 XP de bônus**, com uma celebração. Desmarcar um item retira o bônus.
+- **Aprendizado e trabalho**: as áreas "Aprendizado e estudos", "Trabalho e carreira" e "Finanças" aparecem nas prioridades, no que é fácil e no que é difícil. Elas geram itens como *Estude 20 min*, *Leia 20 min*, *Pratique um idioma 15 min*, *Avance a tarefa mais importante* e *Anote os gastos do dia*.
 - **XP por atributo em cada item**: o checklist mostra o símbolo de cada atributo e quanto o item dá para ele. Exemplos: proteína dá Força +5 e Vitalidade +5; fruta, Vitalidade +8 e Disciplina +2; luta, Força, Vitalidade, Foco e Disciplina. Tocar no item mostra a divisão com os nomes.
 - **Barra de baixo**: o que não está no checklist, ou seja, as vontades seguradas, as atividades fora do plano e as boas escolhas.
 - **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. Missões pausadas ou arquivadas não geram XP. Ao rever as respostas, missões que você editou ou pausou são mantidas.
-- **Ficha**: nível geral e atributos (Força, Vitalidade, Disciplina e Foco, além dos herdados da Trilha), o que contribuiu para cada um, em que você evoluiu, o que está funcionando e o próximo desafio.
+- **Ficha**: nível geral e seis atributos: Força, Vitalidade, Disciplina, Foco, Inteligência (estudo, leitura, idiomas) e Prosperidade (trabalho, carreira, finanças), o que contribuiu para cada um, em que você evoluiu, o que está funcionando e o próximo desafio.
 - **Desafio adaptativo**: a revisão semanal propõe subir só com regularidade e esforço "tranquilo", e oferece outro dia ou gatilho quando não deu. Treino nunca aumenta sozinho.
 - **Desafio semanal**: Dupla constante, Variedade ou Retomada, contando o que já foi registrado.
 - **Histórico**: cada dia aparece como checklist, com ✓ feito, ✗ não feito e → reagendado, e o selo "Dia completo". Tem também o resumo semanal com números reais e a opção de ocultar cigarro e álcool.
