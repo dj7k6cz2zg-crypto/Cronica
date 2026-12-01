@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.6.0';
+const VERSION = '2.7.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -898,6 +898,10 @@ function setTracking(key, on) {
   const m = E.findMission(next, `tpl-resist-${key}`);
   if (on) { if (m) m.status = 'active'; else next.missions.push(E.impulseMission(key, next.profile, today())); }
   else if (m) m.status = 'archived';
+  // Com o objetivo "parar", o hábito também tem o item diário "Um dia sem…".
+  const q = E.findMission(next, `tpl-limpo-${key}`);
+  if (on && E.goalsOf(next.profile).includes('parar')) { if (q) q.status = 'active'; else next.missions.push(E.quitMission(key, next.profile, today())); }
+  else if (!on && q) q.status = 'archived';
   commit(next);
 }
 
@@ -1253,12 +1257,18 @@ function renderOnboarding() {
       canNext = !!(p.wake && p.sleep && (!p.workDays.length || (p.workStart && p.workEnd)));
       break;
     }
-    case 'vontades':
-      q = 'Quer acompanhar alguma vontade?';
+    case 'vontades': {
+      const quitting = (p.goals || []).includes('parar');
+      q = quitting ? 'Qual hábito você quer parar?' : 'Quer acompanhar alguma vontade?';
       hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Nenhum XP é retirado se você ceder.';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
+      if (quitting) {
+        hint = 'Marque um ou mais. Cada um vira um item diário (“Um dia sem fumar”) e ganha um botão de vontade com trocas para os minutos difíceis. Nada é descontado se você escorregar.';
+        canNext = E.TRACKABLE.some((k) => p.track[k]); canSkip = false;
+      }
       break;
+    }
     case 'ajustes': {
       q = 'Só alguns detalhes práticos';
       hint = 'Gatilhos reais funcionam melhor que lembretes genéricos.';

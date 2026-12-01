@@ -97,6 +97,7 @@ export const ACTIVITIES = {
   organizacao: { name: 'Organização', icon: 'scroll', xp: 8, attrs: { disciplina: 0.6, foco: 0.4 }, why: 'Planejar reduz decisões no calor do momento.' },
   carreira: { name: 'Trabalho', icon: 'briefcase', xp: 10, attrs: { prosperidade: 0.6, foco: 0.2, disciplina: 0.2 }, why: 'Avançar o que mais importa no trabalho antes do urgente.' },
   financas: { name: 'Finanças', icon: 'coin', xp: 8, attrs: { prosperidade: 0.7, disciplina: 0.3 }, why: 'Saber para onde vai o dinheiro é o primeiro passo para ele render.' },
+  abstinencia: { name: 'Dia sem o hábito', icon: 'shield', xp: 10, attrs: { disciplina: 0.7, vitalidade: 0.3 }, why: 'Cada dia limpo enfraquece o hábito e fortalece a nova rotina.' },
   tarefa: { name: 'Tarefa pessoal', icon: 'scroll', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Fechar pendências libera atenção.' },
 };
 export const EXERCISES = Object.keys(ACTIVITIES).filter((k) => ACTIVITIES[k].group === 'exercicio');
@@ -126,6 +127,7 @@ export const GOALS = {
   sono: { label: 'Dormir melhor', hint: 'Luz pela manhã, cafeína cedo e rotina de desaceleração.', items: ['luz', 'cafeina', 'sono', 'agua', 'caminhada'], water: 2000 },
   foco: { label: 'Mais foco e produtividade', hint: 'Planejar, proteger blocos de foco e pausas ativas.', items: ['planejar', 'foco', 'agua', 'caminhada', 'leitura'], water: 2000 },
   aprender: { label: 'Aprender algo novo', hint: 'Estudo diário, leitura e um cérebro descansado.', items: ['estudo', 'leitura', 'foco', 'agua', 'sono'], water: 2000 },
+  parar: { label: 'Parar com um hábito ruim', hint: 'Cigarro, álcool, doce, fast food ou rolagem — um dia de cada vez, com trocas na hora da vontade.', items: ['limpo', 'agua', 'caminhada', 'sono'], water: 2000 },
   carreira: { label: 'Crescer no trabalho', hint: 'A tarefa mais importante primeiro, foco e finanças em dia.', items: ['prioridade', 'planejar', 'foco', 'financas', 'agua'], water: 2000 },
 };
 export const DAY_XP = 20;
@@ -165,17 +167,17 @@ const S = {
 
 // Vontades que a pessoa pode escolher acompanhar (todas desligadas por padrão).
 export const IMPULSES = {
-  cigarro: { label: 'Cigarro', want: 'Quero fumar', title: 'Vontade de fumar', name: 'Venci a vontade de fumar', icon: 'shield', sensitive: true, sum: 'sem fumar', attrs: { disciplina: 1 },
+  cigarro: { clean: 'Um dia sem fumar', label: 'Cigarro', want: 'Quero fumar', title: 'Vontade de fumar', name: 'Venci a vontade de fumar', icon: 'shield', sensitive: true, sum: 'sem fumar', attrs: { disciplina: 1 },
     tip: 'A fissura de nicotina dura em geral de 3 a 5 minutos. Escolha uma troca e atravesse a onda.', swaps: [S.respirar, S.aguaGas, S.mexer, S.mastigar, S.esperar] },
-  alcool: { label: 'Álcool', want: 'Quero beber', title: 'Vontade de beber', name: 'Venci a vontade de beber', icon: 'shield', sensitive: true, sum: 'sem beber', attrs: { disciplina: 1 },
+  alcool: { clean: 'Um dia sem beber', label: 'Álcool', want: 'Quero beber', title: 'Vontade de beber', name: 'Venci a vontade de beber', icon: 'shield', sensitive: true, sum: 'sem beber', attrs: { disciplina: 1 },
     tip: 'Pergunte-se: estou com fome, irritado, sozinho ou cansado? Escolha uma troca para os próximos minutos.', swaps: [S.semAlcool, S.comer, S.sairGatilho, S.ligar, S.esperar] },
-  doce: { label: 'Doce', want: 'Quero doce', title: 'Vontade de doce', name: 'Venci a vontade de doce', icon: 'candy', sum: 'sem doce', attrs: { disciplina: 0.7, vitalidade: 0.3 },
+  doce: { clean: 'Um dia sem doce', label: 'Doce', want: 'Quero doce', title: 'Vontade de doce', name: 'Venci a vontade de doce', icon: 'candy', sum: 'sem doce', attrs: { disciplina: 0.7, vitalidade: 0.3 },
     tip: 'A vontade de doce costuma passar em 10 a 15 minutos — e muitas vezes é sede ou cansaço.', swaps: [S.fruta, S.cha, S.mexer, S.dentes, S.chocolate] },
-  fastfood: { label: 'Fast food', want: 'Quero fast food', title: 'Vontade de fast food', name: 'Venci a vontade de fast food', icon: 'leaf', sum: 'sem fast food', attrs: { disciplina: 0.7, vitalidade: 0.3 },
+  fastfood: { clean: 'Um dia sem fast food', label: 'Fast food', want: 'Quero fast food', title: 'Vontade de fast food', name: 'Venci a vontade de fast food', icon: 'leaf', sum: 'sem fast food', attrs: { disciplina: 0.7, vitalidade: 0.3 },
     tip: 'Fome de verdade se resolve com comida de verdade. Escolha uma troca.', swaps: [S.caseiro, S.aguaEspera, S.comer, S.versaoCaseira] },
-  redes: { label: 'Rolagem no celular', want: 'Quero rolar o feed', title: 'Vontade de rolar o feed', name: 'Larguei o celular', icon: 'phone', sum: 'sem rolagem', attrs: { disciplina: 0.6, foco: 0.4 },
+  redes: { clean: 'Um dia sem rolar o feed à toa', label: 'Rolagem no celular', want: 'Quero rolar o feed', title: 'Vontade de rolar o feed', name: 'Larguei o celular', icon: 'phone', sum: 'sem rolagem', attrs: { disciplina: 0.6, foco: 0.4 },
     tip: 'O feed foi feito para prender. Troque por algo que dê a mesma pausa sem o buraco de tempo.', swaps: [S.celularLonge, S.alongar, S.ler, S.tarefinha, S.respirar] },
-  outro: { label: 'Outro impulso', want: 'Bateu um impulso', title: 'Impulso', name: 'Segurei um impulso', icon: 'shield', sum: 'outros impulsos', attrs: { disciplina: 1 },
+  outro: { clean: 'Um dia sem o impulso', label: 'Outro impulso', want: 'Bateu um impulso', title: 'Impulso', name: 'Segurei um impulso', icon: 'shield', sum: 'outros impulsos', attrs: { disciplina: 1 },
     tip: 'Impulsos passam. Ganhe alguns minutos com uma troca.', swaps: [S.respirar, S.esperar, S.mexer, S.cha] },
 };
 for (const i of Object.values(IMPULSES)) i.short = i.want;
@@ -213,6 +215,7 @@ export function primaryAttr(w) {
 export function weightsOf(m) {
   if (!m) return { vitalidade: 1 };
   if (m.impulse && IMPULSES[m.impulse]) return IMPULSES[m.impulse].attrs;
+  if (m.quit && IMPULSES[m.quit]) return IMPULSES[m.quit].attrs;
   if (m.activity && ACTIVITIES[m.activity]) return ACTIVITIES[m.activity].attrs;
   return { [m.attr || 'vitalidade']: 1 };
 }
@@ -325,9 +328,10 @@ export function makeMission(o) {
     name: str(o.name, 60) || 'Nova missão',
     criterion: str(o.criterion, 160),
     reason: str(o.reason, 300),
-    icon: ICONS.has(o.icon) ? o.icon : defIcon,
+    icon: ICONS.has(o.icon) ? o.icon : IMPULSES[o.quit]?.icon || defIcon,
     activity: impulse ? null : activity,
     impulse,
+    quit: !impulse && IMPULSES[o.quit] ? o.quit : null, // "dia sem o hábito" (objetivo parar)
     days: Array.isArray(o.days) ? [...new Set(o.days.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [1, 2, 3, 4, 5],
     period: oneOf(o.period, ['manha', 'tarde', 'noite', 'qualquer'], 'qualquer'),
     time: okTime(o.time),
@@ -811,6 +815,7 @@ function scheduleTimes(p, missions) {
     for (const m of byT('cafeina')) set(m, 16 * 60);
     if (work) { for (const m of byT('prioridade')) set(m, toMin(r.workStart)); for (const m of byT('foco')) set(m, toMin(r.workStart) + 60); }
     for (const m of byT('financas')) { set(m, wd - 15); }
+    for (const m of missions.filter((x) => x.quit && applies(x))) set(m, wd - 5);
     for (const m of byT('organizacao')) {
       const morning = wins.find(([s, e]) => s < (work ? toMin(r.workStart) : 12 * 60) && e - s >= 45);
       if (morning) { set(m, morning[1] - 15); m.name = 'Planeje o dia'; }
@@ -1338,6 +1343,14 @@ export function catalog(p0) {
   return byArea;
 }
 
+// Objetivo "parar": um item diário por hábito, marcado no fim do dia.
+export function quitMission(key, p = {}, today = dayKey(), score = 92) {
+  const i = IMPULSES[key];
+  return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: ALL_DAYS, period: 'noite',
+    criterion: 'Marque à noite se passou o dia sem. Se escorregar, só não marque — nada é descontado e amanhã é outro dia.',
+    reason: `Para parar com ${i.label.toLowerCase()}, um dia de cada vez. Quando a vontade bater, use o botão “${i.want}” para receber uma troca.`, score, createdDay: today });
+}
+
 export function impulseMission(key, p = {}, today = dayKey()) {
   const i = IMPULSES[key];
   return makeMission({ id: `tpl-resist-${key}`, template: `resist-${key}`, area: 'impulsos', kind: 'habit', impulse: key, name: i.name, quick: true,
@@ -1381,6 +1394,10 @@ export function generatePlan(p0, today = dayKey()) {
     const g = GOALS[gk];
     const bg = itemBuilders(p, gk);
     g.items.forEach((it, i) => {
+      if (it === 'limpo') {
+        for (const k of TRACKABLE.filter((x) => p.track[x])) if (!seen.has(`limpo-${k}`)) { seen.add(`limpo-${k}`); missions.push(quitMission(k, p, today, 92 - r * 2)); }
+        return;
+      }
       if (it === 'treino') {
         if (!mods.length && g.train && !missions.some((m) => m.area === 'treino' && m.activity !== 'caminhada')) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95 - r);
         return;

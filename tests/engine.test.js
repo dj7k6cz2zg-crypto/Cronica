@@ -393,3 +393,25 @@ test('até 3 objetivos: checklists se juntam sem repetir, na ordem de importânc
   assert.ok(three.missions.filter((m) => !m.impulse && m.kind !== 'habit').length <= 8);
   assert.deepEqual(E.normProfile({ goal: 'saude' }).goals, ['saude'], 'perfil antigo com 1 objetivo continua valendo');
 });
+
+test('objetivo parar com um hábito ruim: item diário por hábito, sequência de dias limpos, sem punição', () => {
+  const p = { goals: ['parar'], track: { cigarro: true, doce: true }, workDays: [1, 2, 3, 4, 5] };
+  const r = E.generatePlan(p, addDays(MON, -10));
+  const names = r.missions.map((m) => m.name);
+  assert.ok(names.includes('Um dia sem fumar') && names.includes('Um dia sem doce'), names.join(' | '));
+  assert.ok(names.includes('Venci a vontade de fumar'), 'botão de vontade continua');
+  assert.ok(names.some((n) => /Caminhe/.test(n)) && names.some((n) => /água/.test(n)), 'itens de apoio');
+  let s = E.applyPlan(E.emptyState(), r, p);
+  const m = E.findMission(s, 'tpl-limpo-cigarro');
+  assert.ok(E.toMin(m.time) < E.toMin(E.findMission(s, 'tpl-sono').time), 'marcado no fim do dia, antes de desacelerar');
+  for (const off of [-3, -2, -1]) { const d = addDays(MON, off); s = E.logAction(s, { missionId: m.id, day: d, now: at(d, 22) }).state; }
+  assert.equal(E.streak(s, m, MON), 3, 'três dias limpos');
+  const g = E.logAction(s, { missionId: m.id, day: MON, now: at(MON, 22) }).gains;
+  assert.deepEqual(Object.fromEntries(g.attrs.map((x) => [x.attr, x.after - x.before])), { disciplina: 10 });
+  // escorregou: não marca, sequência zera no dia seguinte, XP acumulado fica
+  const xpAntes = xpOf(s);
+  assert.equal(E.streak(s, m, addDays(MON, 1)), 0);
+  assert.equal(xpOf(s), xpAntes);
+  // sem o objetivo, não há item diário
+  assert.ok(!E.generatePlan({ goals: ['saude'], track: { cigarro: true } }, MON).missions.some((x) => x.quit));
+});
