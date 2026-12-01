@@ -21,7 +21,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      # A máquina ubuntu-latest já vem com o Android SDK (ANDROID_HOME); só conferimos.
+      - run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME/platforms" | tail -3
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
