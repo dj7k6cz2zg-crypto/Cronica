@@ -660,3 +660,49 @@ test('desistir da quest conta como falha (exceto no dia em que foi firmada)', ()
   assert.equal(s.quest.status, 'abandoned');
   assert.equal(s.logs[0].xp, -E.questBreakXP(10));
 });
+
+test('auditoria: patente sobrevive a refazer o plano; pausar depois não apaga falta; punição não se desfaz', () => {
+  const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  s.logs.push({ id: 'xp', day: MON, ts: 1, name: 'x', attr: 'forca', xp: 1000, type: 'legacy' });
+  s = E.applyTier(s, MON).state;
+  assert.equal(E.findMission(s, 'tpl-treino').minutes, 70);
+  // refazer o plano (outro tempo de treino) mantém a patente, sobre a base nova
+  const p2 = { ...p, training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 45 } } } };
+  s = E.applyPlan(s, E.generatePlan(p2, MON), p2);
+  assert.equal(E.findMission(s, 'tpl-treino').minutes, 55);
+  assert.equal(E.findMission(s, 'tpl-treino').minIntensity, 'moderada');
+  assert.equal(E.findMission(s, 'tpl-agua').goal.target, 3000);
+  // patente por dia: falta antes da promoção usa a patente antiga
+  assert.equal(E.tierAt(s, addDays(MON, -1)).name, 'Aprendiz'); assert.equal(E.tierAt(s, MON).name, 'Cavaleiro');
+
+  // pausar depois do dia falho não apaga a falta
+  let q = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, addDays(MON, -10)), { goals: ['saude'] });
+  q.penaltiesSince = addDays(MON, -3);
+  const paused = E.trackStatus(q, { ...q, missions: q.missions.map((m) => ({ ...m, status: 'paused' })) }, MON);
+  const pen = E.applyPenalties(paused, MON).added;
+  assert.ok(pen.length > 0, 'faltas de antes da pausa continuam');
+  assert.ok(!pen.some((l) => l.day >= MON));
+  // retomada: os dias pausados não viram falta
+  const back = E.trackStatus(paused, { ...paused, missions: paused.missions.map((m) => ({ ...m, status: 'active' })) }, addDays(MON, 3));
+  const pen2 = E.applyPenalties({ ...back, penaltiesSince: MON }, addDays(MON, 3)).added;
+  assert.equal(pen2.length, 0, JSON.stringify(pen2.map((l) => l.day)));
+  assert.ok(!E.activeOn(paused.missions[0], MON) && E.activeOn(paused.missions[0], addDays(MON, -1)));
+
+  // punições, bônus e selos não se desfazem; recaída só no mesmo dia
+  for (const type of ['penalty', 'day', 'quest', 'challenge']) assert.ok(!E.canUndo({ type, day: MON }, MON));
+  assert.ok(E.canUndo({ type: 'relapse', day: MON }, MON) && !E.canUndo({ type: 'relapse', day: MON }, addDays(MON, 1)));
+  const pl = E.applyPenalties(q, MON).added[0];
+  assert.equal(E.undoLog(E.applyPenalties(q, MON).state, pl.id, MON).ok, false);
+});
+
+test('quest: dias sem abrir o app quebram uma vez só e a quest recomeça hoje', () => {
+  let s = E.emptyState();
+  s.missions.push(E.makeMission({ id: 'a', activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
+  s = E.startQuest(s, 30, '2026-11-20');
+  const r = E.settleQuest(s, '2026-11-27');
+  assert.equal(r.events.length, 1);
+  assert.equal(r.state.logs.filter((l) => l.id.startsWith('quebra:')).length, 1);
+  assert.equal(r.state.quest.start, '2026-11-27');
+  assert.equal(E.settleQuest(r.state, '2026-11-27').events.length, 0);
+});

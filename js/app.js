@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.5';
+const VERSION = '2.9.6';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -67,7 +67,7 @@ function boot() {
 }
 
 function commit(next, opts = {}) {
-  state = next;
+  state = E.trackStatus(state, next, today()); // pausas/arquivamentos ganham data
   if (!S.save(state)) toastText('Não foi possível salvar neste aparelho. Exporte um backup.');
   if (opts.delay && !A.reduced()) setTimeout(render, opts.delay);
   else if (!opts.noRender) render();
@@ -205,7 +205,7 @@ function viewHoje() {
   const items = E.dayChecklist(state, d, d);
   const na = E.nextAction(state, new Date());
   const done = items.filter((it) => it.status === 'concluida' || it.status === 'menor').length;
-  const full = items.length >= 2 && done === items.length;
+  const full = items.length > 0 && done === items.length; // zerada (o bônus exige 2+ itens)
   const dayXP = E.tierOf(state).dayXP;
   let html = '';
   if (!isStandalone() && !state.settings.hideInstall) {
@@ -217,9 +217,9 @@ function viewHoje() {
   html += `<section class="card ornate daycard ${full ? 'full' : ''}">
     <div class="row"><div class="grow"><div class="kicker">Quest diária${goal ? ` · ${esc(goal)}` : ''}</div>
     <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— zerada!' : 'feitas'}</div></div>
-    <div class="dc-bonus ${full ? 'on' : ''}">${ic('star')}<span>+${dayXP} XP</span></div></div>
+    <div class="dc-bonus ${full && items.length >= 2 ? 'on' : ''}">${ic('star')}<span>+${dayXP} XP</span></div></div>
     <div class="bar thick mt-s"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></div>
-    <p class="tiny muted mt-s">${full ? 'Quest diária zerada: bônus garantido.' : items.length >= 2 ? `Zere a quest diária (todos os itens) para ganhar +${dayXP} XP de bônus.` : `Com 2 ou mais itens no dia, zerar a quest diária vale +${dayXP} XP.`} <span class="gold">Patente ${E.tierOf(state).name}</span>.</p>
+    <p class="tiny muted mt-s">${full ? (items.length >= 2 ? 'Quest diária zerada: bônus garantido.' : 'Quest diária zerada (bônus só com 2+ itens).') : items.length >= 2 ? `Zere a quest diária (todos os itens) para ganhar +${dayXP} XP de bônus.` : `Com 2 ou mais itens no dia, zerar a quest diária vale +${dayXP} XP.`} <span class="gold">Patente ${E.tierOf(state).name}</span>.</p>
   </section>`;
   if (items.length) {
     // Agenda do dia: pendentes em ordem de horário (sem horário = ao longo do dia, no fim), feitas por último.
@@ -410,7 +410,7 @@ async function settleDay() {
     const drops = Object.keys(after.byAttr).filter((k) => E.levelInfo(after.byAttr[k]).level < E.levelInfo(before.byAttr[k] || 0).level).map((k) => `${E.attrName(k, state)} caiu para o nível ${E.levelInfo(after.byAttr[k]).level}`);
     const days = [...new Set(r.added.map((l) => l.day))].length;
     const lines = [];
-    if (r.added.length) lines.push(`${plural(r.added.length, 'missão ficou', 'missões ficaram')} sem fazer ${days > 1 ? `em ${days} dias` : 'ontem'}.`);
+    if (r.added.length) lines.push(`${plural(r.added.length, 'missão ficou', 'missões ficaram')} sem fazer ${days > 1 ? `em ${days} dias` : r.added[0].day === addDays(today(), -1) ? 'ontem' : `em ${fmtDayShort(r.added[0].day)}`}.`);
     if (broke.length) { const b = broke[broke.length - 1]; lines.push(`<b>Quest de ${b.days} dias quebrada</b>${b.count ? ` no dia ${b.count + 1}` : ''}: a contagem zerou.`); }
     setTimeout(() => {
       const t = showToast(`<div class="head">${ic(broke.length ? 'flame' : 'scroll')}<div class="grow"><div class="gain neg">${lost} XP</div>
@@ -425,7 +425,7 @@ async function settleDay() {
 // Patente nova e marcos novos: aplica e celebra.
 async function progress() {
   if (!state.profile?.onboarded || S.isDemo()) return;
-  const t = E.applyTier(state);
+  const t = E.applyTier(state, today());
   const m = E.claimMilestones(t.state);
   if (!t.tier && !m.fresh.length) return;
   commit(m.state);
@@ -1249,7 +1249,7 @@ function viewHistorico() {
     const label = day === d ? 'Hoje' : day === addDays(d, -1) ? 'Ontem' : fmtDayLong(day);
     if (!ag.length && !logs.length) { html += `<div class="day-h"><span>${label}</span><span class="tiny muted">sem missão</span></div>`; continue; }
     const nDone = ag.filter((it) => it.status === 'concluida' || it.status === 'menor').length;
-    const fullDay = logs.some((l) => l.type === 'day');
+    const fullDay = ag.length > 0 && E.isDayComplete(state, day, today());
     html += `<div class="day-h"><span>${label}</span>${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Zerada' : `${nDone}/${ag.length}`}</span>` : ''}</div><section class="card compact">`;
     if (ag.length) html += `<div class="hist-check">${ag.map((it) => {
       const ok = it.status === 'concluida' || it.status === 'menor';
@@ -1262,7 +1262,7 @@ function viewHistorico() {
     if (extraLogs.length && ag.length) html += `<div class="kicker mt">Registros</div>`;
     html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
       <span class="xp ${l.xp > 0 ? '' : l.xp < 0 ? 'neg' : 'zero'}">${l.xp > 0 ? `+${l.xp}` : l.xp}</span>
-      ${['challenge', 'day', 'swap', 'penalty'].includes(l.type) ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
+      ${l.type === 'swap' || !E.canUndo(l, today()) ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
     html += '</section>';
   }
   return html;
@@ -1541,7 +1541,7 @@ function renderOnboarding() {
       canSkip = false;
       next = onb.editing ? 'Salvar plano' : 'Começar minha Crônica';
       const t = E.totals(state);
-      const proj = E.planProjection(plan.missions, { ...t.byAttr, total: t.total });
+      const proj = E.planProjection(plan.missions, { ...t.byAttr, total: t.total }, E.tierOf(state));
       const goals = E.goalsOf(dp).map((k) => E.GOALS[k].label);
       // Um dia típico de trabalho (ou de folga, se não trabalha) como linha do tempo.
       const r = E.routine(dp);
@@ -1739,12 +1739,12 @@ const handlers = {
     if (l) confirmSheet('Desfazer registro?', `“${esc(l.name)} — ${esc(l.trigger)}” (+${l.xp} XP). Totais, barras e níveis serão corrigidos.`, 'Desfazer', 'undo-confirm', { id: lid });
   },
   'undo-mission': (t, id) => {
-    const l = E.completionOf(state, id, today()) || state.logs.find((x) => x.missionId === id && x.type === 'complete');
+    const l = E.completionOf(state, id, today()) || (E.findMission(state, id)?.kind === 'once' ? state.logs.find((x) => x.missionId === id && x.type === 'complete') : null);
     if (l) confirmSheet('Desfazer conclusão?', `“${esc(l.name)}” (+${l.xp} XP). Totais, barras e níveis serão corrigidos.`, 'Desfazer', 'undo-confirm', { id: l.id });
   },
   'undo-log': (t, id) => {
     const l = state.logs.find((x) => x.id === id);
-    if (l) confirmSheet('Desfazer registro?', `“${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}” em ${fmtDayShort(l.day)} (+${l.xp} XP). Totais, barras e níveis serão corrigidos.`, 'Desfazer', 'undo-confirm', { id });
+    if (l) confirmSheet('Desfazer registro?', `“${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}” em ${fmtDayShort(l.day)} (${l.xp > 0 ? '+' : ''}${l.xp} XP). Totais, barras e níveis serão corrigidos.`, 'Desfazer', 'undo-confirm', { id });
   },
   'undo-confirm': (t, id) => { closeSheet(); undo(id); },
   'toast-undo': (t, id) => { closeToast(); undo(id); },
