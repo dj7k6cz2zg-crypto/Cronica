@@ -291,3 +291,20 @@ test('rever respostas preserva missões editadas e pausadas', () => {
   assert.equal(E.findMission(s, 'tpl-salada').name, 'Salada caprichada');
   assert.equal(E.findMission(s, 'tpl-sono').status, 'paused');
 });
+
+test('cada missão do checklist alimenta seus próprios atributos', () => {
+  const s = stateWith({ goal: 'massa', workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } });
+  const split = (id) => E.distribute(E.findMission(s, id).xp, E.weightsOf(E.findMission(s, id)));
+  assert.deepEqual(split('tpl-proteina'), { forca: 5, vitalidade: 5 });
+  assert.deepEqual(split('tpl-agua'), { vitalidade: 10 });
+  assert.deepEqual(split('tpl-fruta'), { vitalidade: 8, disciplina: 2 });
+  assert.deepEqual(split('tpl-sono'), { vitalidade: 7, disciplina: 3 });
+  assert.equal(Object.keys(split('tpl-treino'))[0], 'forca');
+  const sono = E.generatePlan({ goal: 'sono' }, MON).missions;
+  assert.deepEqual(E.weightsOf(sono.find((m) => m.template === 'cafeina')), { vitalidade: 0.5, disciplina: 0.5 });
+  assert.deepEqual(E.weightsOf(sono.find((m) => m.template === 'luz')), { vitalidade: 0.6, foco: 0.4 });
+  // o registro de fato soma em cada atributo
+  const r = E.logAction(s, { missionId: 'tpl-proteina', day: MON, now: at(MON), complete: true });
+  const g = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
+  assert.deepEqual(g, { forca: 5, vitalidade: 5 });
+});

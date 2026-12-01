@@ -19,6 +19,7 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
   - **Treino**: marcar abre o treino do dia (a lista de exercícios para ticar) e pergunta a intensidade.
   - **Bloco de foco**: marcar abre o cronômetro.
   - **Dia completo**: todos os itens marcados rendem **+20 XP de bônus**, com uma celebração. Desmarcar um item retira o bônus.
+- **XP por atributo em cada item**: o checklist mostra o símbolo de cada atributo e quanto o item dá para ele. Exemplos: proteína dá Força +5 e Vitalidade +5; fruta, Vitalidade +8 e Disciplina +2; luta, Força, Vitalidade, Foco e Disciplina. Tocar no item mostra a divisão com os nomes.
 - **Barra de baixo**: o que não está no checklist, ou seja, as vontades seguradas, as atividades fora do plano e as boas escolhas.
 - **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. Missões pausadas ou arquivadas não geram XP. Ao rever as respostas, missões que você editou ou pausou são mantidas.
 - **Ficha**: nível geral e atributos (Força, Vitalidade, Disciplina e Foco, além dos herdados da Trilha), o que contribuiu para cada um, em que você evoluiu, o que está funcionando e o próximo desafio.

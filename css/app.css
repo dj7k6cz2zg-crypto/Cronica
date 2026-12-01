@@ -507,3 +507,12 @@ textarea.input { min-height: 96px; resize: vertical; }
 .hc.miss .hc-box { border-color: rgba(184,96,63,.6); color: var(--rust); }
 .hc.miss span.grow { color: var(--muted); }
 .hc.moved .hc-box { border-style: dashed; color: var(--parch-2); }
+
+/* XP por atributo em cada missão */
+svg.i.xs { width: 15px; height: 15px; stroke-width: 1.9; }
+.axs { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ax { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; line-height: 1; padding: 3px 6px 3px 4px; border-radius: 999px; border: 1px solid var(--line-soft); background: rgba(11,19,14,.5); color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.ax-forca { color: #e3b07a; } .ax-vitalidade { color: #a9cf8f; } .ax-disciplina { color: #e6cf8a; } .ax-foco { color: #9fc4d6; }
+.axlist { margin-top: 8px; display: grid; gap: 6px; }
+.axrow { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(11,19,14,.45); border: 1px solid var(--line-soft); }
+.axrow svg { color: var(--gold-hi); }

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.2.0';
+const VERSION = '2.2.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -99,6 +99,12 @@ function tabbar() {
 function splitText(xp, w) {
   return Object.entries(E.distribute(xp, w)).filter(([, v]) => v > 0).map(([k, v]) => `${E.attrName(k, state)} +${v}`).join(' · ');
 }
+// XP por atributo, com o símbolo de cada um: [Força +15] [Vitalidade +4]…
+function xpChips(m, xp = m.xp) {
+  const split = Object.entries(E.distribute(xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const approx = isExercise(m) ? '~' : '+';
+  return `<span class="axs" aria-label="${esc(split.map(([k, v]) => `${E.attrName(k, state)} ${approx}${v}`).join(', '))}">${split.map(([k, v]) => `<span class="ax ax-${esc(k)}">${gl(k, 'xs')}${approx}${v}</span>`).join('')}</span>`;
+}
 function weightText(w) {
   const tot = Object.values(w).reduce((a, b) => a + b, 0);
   return Object.entries(w).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${E.attrName(k, state)} ${Math.round((v / tot) * 100)}%`).join(' · ');
@@ -130,7 +136,7 @@ function missionSub(m, d, status) {
   if (wk?.name) bits.push(`<span>${esc(wk.name)}</span>`);
   const t = E.missionTime(m, d);
   if (t) bits.push(`<span>${ic('clock', 'sm')} ${t}</span>`);
-  bits.push(`<span class="gold">${isExercise(m) ? '~' : '+'}${m.xp} XP</span>`);
+  bits.push(xpChips(m));
   const s = E.streak(state, m, d);
   if (s >= 2) bits.push(`<span>${ic('flame', 'sm')} ${s}</span>`);
   return bits.join('');
@@ -559,7 +565,8 @@ function missionMenu(id) {
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
     ${wk ? `<div class="workout mt"><b class="gold">${esc(wk.name || 'Treino de hoje')}</b>${wk.items ? `<p class="small">${esc(wk.items).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
-    <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (moderado)` : `+${m.xp} XP`} · ${esc(weightText(E.weightsOf(m)))}</p>
+    <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (intensidade moderada)` : `${m.xp} XP`}, divididos assim:</p>
+    <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
     ${why ? `<p class="small muted mt-s">${esc(why)}</p>` : ''}
     <div class="row wrap small mt">${diff.target ? `<span class="tag">Meta ${diff.target}</span>` : ''}<span class="tag">Dificuldade: ${diff.label}</span>${m.kind === 'scheduled' || m.triggers ? `<span class="tag">${ic('flame', 'sm')} ${E.streak(state, m, d)}</span>` : ''}</div>
@@ -691,7 +698,7 @@ function viewMissoes() {
     : [[f === 'paused' ? 'Pausadas' : 'Arquivadas', list]];
   const row = (m) => `<div class="mission"><span class="ico">${ic(m.icon)}</span><button class="body" data-act="mission-menu" data-id="${m.id}">
       <div class="name">${esc(m.name)} ${E.onceDone(state, m) ? '<span class="st concluida">Feita</span>' : ''}${m.legacy ? ' <span class="tag">Trilha</span>' : ''}</div>
-      <div class="sub"><span>${kindLabel(m)}</span><span class="gold">${isExercise(m) ? '~' : '+'}${m.xp} XP</span></div></button></div>`;
+      <div class="sub"><span>${kindLabel(m)}</span>${xpChips(m)}</div></button></div>`;
   let html = `<div class="chips">${[['active', 'Ativas'], ['paused', 'Pausadas'], ['archived', 'Arquivadas']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="mfilter" data-v="${k}">${l} · ${state.missions.filter((m) => m.status === k).length}</button>`).join('')}</div>`;
   html += `<div class="btn-row mt"><button class="btn" data-act="new-mission">${ic('plus')} Nova</button><button class="btn ghost" data-act="catalog">${ic('book')} Sugestões</button></div>`;
   for (const [title, ms] of groups) if (ms.length) html += `<div class="section-title"><h2>${title}</h2></div><section class="card list">${ms.map(row).join('')}</section>`;
@@ -709,7 +716,7 @@ function viewMissoes() {
 }
 
 function activityOptions(sel) {
-  const groups = [['Exercício', E.EXERCISES], ['Mente', ['meditacao', 'leitura']], ['Hábitos', ['hidratacao', 'alimentacao', 'sono', 'organizacao', 'tarefa']]];
+  const groups = [['Exercício', E.EXERCISES], ['Mente', ['meditacao', 'leitura']], ['Hábitos', ['hidratacao', 'alimentacao', 'fruta', 'proteina', 'sono', 'cafeina', 'luz', 'organizacao', 'tarefa']]];
   return `${sel ? '' : '<option value="">Escolha o tipo…</option>'}${groups.map(([g, ks]) => `<optgroup label="${g}">${ks.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${E.ACTIVITIES[k].name}</option>`).join('')}</optgroup>`).join('')}`;
 }
 
@@ -1220,7 +1227,7 @@ function renderOnboarding() {
           const swappable = m.area && m.area !== 'treino' && cat[m.area]?.length > 1 && !m.impulse;
           return `<div class="mission ${removed ? 'faded' : ''}"><span class="ico">${ic(m.icon)}</span><div class="body">
             <div class="name">${esc(m.name)}</div>
-            <div class="sub"><span>${kindLabel(m)}</span><span class="gold">${isExercise(m) ? '~' : '+'}${m.xp} XP</span></div>
+            <div class="sub"><span>${kindLabel(m)}</span>${xpChips(m)}</div>
             <p class="small mt-s">${esc(m.criterion)}</p><p class="tiny muted">${esc(m.reason)}</p>
             <div class="row mt-s">${swappable && !removed ? `<button class="btn small ghost" data-act="onb-swap" data-area="${m.area}">Trocar</button>` : ''}
             <button class="btn small quiet" data-act="onb-remove" data-t="${m.template}">${removed ? 'Incluir' : 'Remover'}</button></div></div></div>`;
