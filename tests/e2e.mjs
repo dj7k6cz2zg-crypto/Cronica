@@ -1,0 +1,287 @@
+// Teste ponta a ponta no navegador (Chromium/Playwright), em tela de iPhone.
+// Uso: node tests/e2e.mjs   (sobe um servidor local sozinho)
+import { createRequire } from 'node:module';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const SHOTS = process.env.SHOTS || null;
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+
+const server = http.createServer((req, res) => {
+  let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (p.endsWith('/')) p += 'index.html';
+  const f = path.join(ROOT, p);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise((r) => server.listen(0, r));
+const URL0 = `http://localhost:${server.address().port}/`;
+
+const results = [];
+async function step(name, fn) {
+  try { await fn(); results.push(['ok', name]); console.log('✔', name); }
+  catch (e) { results.push(['FALHOU', name, e.message]); console.log('✘', name, '\n   ', e.message.split('\n').slice(0, 4).join('\n    ')); }
+}
+
+const browser = await chromium.launch();
+const mkctx = (o = {}) => browser.newContext({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, ...o });
+
+async function onboard(p, a) {
+  const click = async (sel) => { await p.locator(sel).first().click(); await p.waitForTimeout(60); };
+  await click('text=Começar');
+  for (const x of a.prio) await click(`.opt:has-text("${x}")`);
+  await click('[data-act=onb-next]');
+  for (const x of a.easy) await click(`.opt:has-text("${x}")`);
+  await click('[data-act=onb-next]');
+  for (const x of a.hard) await click(`.opt:has-text("${x}")`);
+  await click('[data-act=onb-next]');
+  await click(`.chip:has-text("${a.train}")`);
+  if (a.trainDays) { for (const d of a.trainDays) await click(`.field:has-text("Em quais dias") .chip:has-text("${d}")`); await click('.chip:has-text("Experiente")'); }
+  await click('[data-act=onb-next]');
+  for (const d of a.days) await click(`.field:has-text("Dias") .chip:has-text("${d}")`);
+  for (const x of a.periods) await click(`.field:has-text("Períodos") .chip:has-text("${x}")`);
+  await click('[data-act=onb-next]');
+  await click('.opt:has-text("Não, a rotina")'); await click('[data-act=onb-next]');
+  await click(`.field:has-text("dia normal") .chip:has-text("${a.time} min")`);
+  await click('[data-act=onb-next]');
+  if (a.smoke) await click('[data-k=trackSmoke]');
+  if (a.alcohol) await click('[data-k=trackAlcohol]');
+  await click('[data-act=onb-next]');
+  if (await p.locator('.q:has-text("detalhes práticos")').count()) await click('[data-act=onb-next]');
+  const sentence = await p.locator('.plan-sentence').innerText();
+  const names = await p.locator('.onb .mission .name').allInnerTexts();
+  await click('[data-act=onb-next]');
+  await p.waitForTimeout(300);
+  return { sentence, names };
+}
+
+const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronica-v2')));
+const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
+const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
+
+const A = { prio: ['Hidratação', 'Alimentação', 'Sono'], easy: ['Treino'], hard: ['Hidratação'], train: '4×/sem', trainDays: ['Seg', 'Ter', 'Qui', 'Sex'], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', smoke: true, alcohol: true };
+const B = { prio: ['Foco', 'Organização', 'Recuperação'], easy: [], hard: ['Foco'], train: 'Não treino agora', days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
+
+const ctx = await mkctx();
+const p = await ctx.newPage();
+const errors = [];
+p.on('pageerror', (e) => errors.push(e.message));
+await p.goto(URL0);
+let planA, planB;
+
+await step('Abre com dados pessoais vazios (conversa inicial)', async () => {
+  assert.equal(await p.locator('text=Começar').count(), 1);
+  const st = await getState(p);
+  assert.equal(st.logs.length, 0); assert.equal(st.missions.length, 0); assert.equal(st.profile, null);
+});
+
+await step('Conversa inicial: voltar e pular funcionam', async () => {
+  await p.locator('text=Começar').click();
+  await p.locator('.opt:has-text("Foco")').click();
+  await p.locator('[data-act=onb-next]').click();
+  await p.locator('[data-act=onb-back]').click();
+  assert.equal(await p.locator('.opt.on:has-text("Foco")').count(), 1, 'resposta mantida ao voltar');
+  await p.locator('.opt:has-text("Foco")').click();
+  await p.locator('[data-act=onb-back]').click(); // volta ao início
+});
+
+await step('Perfil A completa o questionário', async () => { planA = await onboard(p, A); assert.match(planA.sentence, /água/); });
+
+await step('Perfil B recebe plano diferente', async () => {
+  const c2 = await mkctx(); const p2 = await c2.newPage();
+  await p2.goto(URL0); planB = await onboard(p2, B);
+  assert.notEqual(planA.sentence, planB.sentence);
+  assert.ok(planB.names.some((n) => /foco/i.test(n)) && !planB.names.some((n) => /água/i.test(n)));
+  assert.ok(planA.names.some((n) => /Água/.test(n)) && planA.names.some((n) => /Salada/.test(n)));
+  const st = await getState(p2);
+  assert.equal(st.missions.find((m) => m.template === 'organizacao').period, 'noite');
+  await c2.close();
+});
+if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-hoje.png' });
+
+await step('Água, salada e escolha de disciplina em um toque cada', async () => {
+  await p.locator('.qbtn:has-text("Bebi água")').click(); await p.waitForTimeout(500);
+  await p.locator('.qbtn:has-text("Salada")').click(); await p.waitForTimeout(500);
+  await p.locator('.qbtn:has-text("Não fumei")').click(); await p.waitForTimeout(500);
+  const st = await getState(p);
+  assert.equal(xpOf(st, 'vitalidade'), 15); assert.equal(xpOf(st, 'disciplina'), 15);
+  assert.equal(st.logs.length, 3);
+});
+
+await step('Toque duplo não duplica XP', async () => {
+  const before = await getState(p);
+  await p.locator('.qbtn:has-text("Não bebi")').dblclick(); await p.waitForTimeout(500);
+  await p.locator('.qbtn:has-text("Salada")').dblclick(); await p.waitForTimeout(500);
+  const st = await getState(p);
+  assert.equal(st.logs.length, before.logs.length + 1, 'só um registro novo (não bebi), salada já feita hoje');
+  assert.equal(xpOf(st, 'disciplina'), 15, 'segunda escolha do dia é conquista sem XP');
+});
+
+await step('Subir de nível preserva o excedente e desfazer corrige', async () => {
+  const st = await getState(p);
+  st.logs = st.logs.filter((l) => l.rule?.group !== 'impulso');
+  st.logs.push({ id: 'seed', day: '2026-11-01', ts: 1, name: 'Base', attr: 'disciplina', xp: 190, type: 'legacy', missionId: null });
+  await setState(p, st); await p.reload(); await p.waitForTimeout(300);
+  await p.locator('.qbtn:has-text("Não fumei")').click();
+  await p.locator('.levelup').waitFor({ timeout: 4000 });
+  assert.match(await p.locator('.levelup .msg').innerText(), /Disciplina alcançou o nível 3/);
+  if (SHOTS) { await p.waitForTimeout(1300); await p.screenshot({ path: SHOTS + '/e2e-levelup.png' }); }
+  await p.locator('.levelup').click();
+  await p.waitForTimeout(300);
+  await p.locator('.tabbar [data-v=ficha]').click();
+  const card = p.locator('.attr:has-text("DISCIPLINA")');
+  assert.match(await card.innerText(), /Nível 3[\s\S]*5\/100 · faltam 95/);
+  // geral: soma 15 uma vez
+  const s2 = await getState(p);
+  assert.equal(xpOf(s2), 15 + 190 + 15);
+  // desfazer pelo histórico
+  await p.locator('.tabbar [data-v=historico]').click();
+  await p.locator('.log:has-text("não fumei") [data-act=undo-log]').first().click();
+  await p.locator('[data-act=undo-confirm]').click(); await p.waitForTimeout(400);
+  await p.locator('.tabbar [data-v=ficha]').click();
+  assert.match(await p.locator('.attr:has-text("DISCIPLINA")').innerText(), /Nível 2[\s\S]*90\/100/);
+});
+
+await step('Importar o mesmo backup duas vezes não duplica', async () => {
+  const st = await getState(p);
+  const backup = JSON.stringify({ app: 'cronica-backup', version: 2, data: st });
+  const trilha = JSON.stringify({ missions: [{ name: 'Ler 10 páginas', attr: 'Inteligência', xp: 10 }], logs: [{ day: '2026-10-01', name: 'Ler 10 páginas', attr: 'Inteligência', xp: 10 }, { day: '2026-10-02', name: 'Poupar', attr: 'Prosperidade', xp: 20 }] });
+  const doImport = async (txt) => {
+    await p.locator('[data-act=settings]').click();
+    await p.locator('[data-act=paste-import]').click();
+    await p.locator('#paste-json').fill(txt);
+    await p.locator('[data-act=paste-go]').click();
+    const btn = p.locator('[data-act=import-confirm]');
+    const dis = await btn.isDisabled();
+    const novos = await p.locator('.stat-line:has-text("Novos") b').innerText();
+    if (!dis) await btn.click(); else await p.locator('[data-act=sheet-close]').last().click();
+    await p.waitForTimeout(200);
+    return { dis, novos: Number(novos) };
+  };
+  const r0 = await doImport(backup); assert.equal(r0.novos, 0); assert.ok(r0.dis);
+  const r1 = await doImport(trilha); assert.equal(r1.novos, 2);
+  const r2 = await doImport(trilha); assert.equal(r2.novos, 0);
+  const s2 = await getState(p);
+  assert.equal(xpOf(s2), xpOf(st) + 30);
+  assert.ok(s2.migration?.from === 'trilha-v1');
+  await p.locator('.tabbar [data-v=ficha]').click();
+  assert.equal(await p.locator('.attr:has-text("INTELIGÊNCIA")').count(), 1, 'atributo antigo preservado na Ficha');
+});
+
+await step('Dia livre respeita a sequência; "Hoje está corrido" ajusta a missão', async () => {
+  await p.locator('.tabbar [data-v=hoje]').click();
+  await p.locator('[data-act=busy]').click();
+  await p.locator('.sheet [data-act=toggle-busy]').click(); await p.waitForTimeout(200);
+  await p.locator('[data-act=sheet-close], .scrim').first().click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await p.waitForTimeout(200);
+  assert.ok(await p.locator('text=Celular fora da cama').count() > 0, 'sono mostra versão menor');
+  const st = await getState(p);
+  const today = st.logs.find((l) => l.type)?.day;
+  assert.ok(st.dayMarks[Object.keys(st.dayMarks)[0]]._busy);
+  await p.locator('[data-act=toggle-free]').last().click(); await p.waitForTimeout(200);
+  assert.ok(await p.locator('text=Dia livre: nenhuma sequência').count());
+  const st2 = await getState(p);
+  const d = Object.keys(st2.dayMarks).find((k) => st2.dayMarks[k]._free);
+  assert.ok(d);
+  await p.locator('.banner [data-act=toggle-free]').click();
+  void today;
+});
+
+await step('Cronômetro sobrevive a fechar/reabrir e completa uma vez', async () => {
+  // adiciona bloco de foco do catálogo
+  await p.locator('.tabbar [data-v=missoes]').click();
+  await p.locator('[data-act=catalog]').click();
+  await p.locator('[data-act=cat-add][data-t=foco]').click();
+  await p.locator('.tabbar [data-v=hoje]').click();
+  await p.locator('.qbtn:has-text("Foco")').click();
+  await p.locator('#f-task').fill('Relatório');
+  await p.locator('#f-min .chip[data-pick=\"5\"]').click();
+  await p.locator('[data-act=focus-start]').click();
+  await p.waitForTimeout(1200);
+  await p.reload(); await p.waitForTimeout(1200);
+  const clock = await p.locator('#timer-clock').innerText();
+  assert.match(clock, /^0[34]:\d\d$/, 'tempo restante recalculado: ' + clock);
+  const st = await getState(p);
+  st.timer.endsAt = Date.now() - 1000; // simula o tempo passando com a tela bloqueada
+  await setState(p, st);
+  await p.reload(); await p.waitForTimeout(800);
+  await p.reload(); await p.waitForTimeout(500);
+  const s2 = await getState(p);
+  assert.equal(s2.timer, null);
+  const f = s2.logs.filter((l) => l.type === 'focus');
+  assert.equal(f.length, 1); assert.equal(f[0].xp, 10); assert.equal(f[0].attr, 'foco');
+});
+
+await step('Fechar e reabrir preserva o progresso', async () => {
+  const st = await getState(p);
+  const p3 = await ctx.newPage();
+  await p3.goto(URL0); await p3.waitForTimeout(400);
+  await p3.locator('.tabbar [data-v=ficha]').click();
+  const txt = await p3.locator('.hero').innerText();
+  assert.match(txt, new RegExp(`${xpOf(st)} XP no total`));
+  await p3.close();
+});
+
+await step('Funciona offline depois do primeiro carregamento', async () => {
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await p.reload(); await p.waitForTimeout(500);
+  await ctx.setOffline(true);
+  await p.reload(); await p.waitForTimeout(800);
+  assert.ok(await p.locator('.tabbar').count(), 'app abriu sem rede');
+  const fontsOk = await p.evaluate(() => document.fonts.check('16px Cinzel'));
+  assert.ok(fontsOk, 'fonte do app disponível offline');
+  await ctx.setOffline(false);
+});
+
+await step('Layout em tela pequena (320px) sem rolagem lateral', async () => {
+  const c = await mkctx({ viewport: { width: 320, height: 568 } });
+  const q = await c.newPage();
+  const st = await getState(p);
+  await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
+  for (const v of ['hoje', 'missoes', 'ficha', 'historico']) {
+    await q.locator(`.tabbar [data-v=${v}]`).click(); await q.waitForTimeout(150);
+    const w = await q.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    assert.ok(w[0] <= w[1], `${v}: ${w[0]} > ${w[1]}`);
+    if (SHOTS) await q.screenshot({ path: `${SHOTS}/e2e-320-${v}.png`, fullPage: true });
+  }
+  await c.close();
+});
+
+await step('Reduzir Movimento: celebração sem animação', async () => {
+  const c = await mkctx({ reducedMotion: 'reduce' });
+  const q = await c.newPage();
+  const st = await getState(p);
+  st.logs = st.logs.filter((l) => l.rule?.group !== 'impulso');
+  await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
+  await q.locator('.qbtn:has-text("Não fumei")').click();
+  await q.locator('.levelup').waitFor({ timeout: 3000 });
+  const dur = await q.evaluate(() => getComputedStyle(document.querySelector('.levelup .core')).animationDuration);
+  assert.ok(parseFloat(dur) < 0.01, 'duração ' + dur);
+  await c.close();
+});
+
+await step('Restaurar backup em aparelho novo', async () => {
+  const st = await getState(p);
+  const c = await mkctx(); const q = await c.newPage();
+  await q.goto(URL0);
+  await q.locator('[data-act=onb-import]').click().catch(() => {});
+  await q.locator('#import-file').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'cronica-backup', version: 2, data: st })) });
+  await q.locator('[data-act=import-confirm]').click(); await q.waitForTimeout(300);
+  await q.locator('.tabbar [data-v=ficha]').click();
+  assert.match(await q.locator('.hero').innerText(), new RegExp(`${xpOf(st)} XP no total`));
+  await c.close();
+});
+
+await step('Sem erros de JavaScript na página', async () => { assert.deepEqual(errors, []); });
+
+await browser.close();
+server.close();
+const fails = results.filter((r) => r[0] !== 'ok');
+console.log(`\n${results.length - fails.length}/${results.length} verificações passaram.`);
+process.exit(fails.length ? 1 : 0);
