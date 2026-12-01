@@ -525,3 +525,45 @@ test('revisão 2: correções de agenda, bônus, trocas e privacidade', () => {
   q = E.logAction(q, { missionId: 'tpl-limpo-cigarro', day: MON, now: at(MON, 22) }).state;
   assert.ok(!E.weekSummary(q, weekStart(MON), MON, { hideSensitive: true }).lines.some((l) => /fumar/.test(l.text)));
 });
+
+test('faltas custam XP: missão não feita, meta pela metade, recaída — sem cobrar retroativo', () => {
+  const p = { goals: ['massa', 'parar'], track: { cigarro: true }, workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -10)), p);
+  // 1º uso: só marca a data de início, sem cobrar nada do passado
+  let r = E.applyPenalties(s, addDays(MON, -3));
+  assert.equal(r.added.length, 0); s = r.state;
+  assert.equal(s.penaltiesSince, addDays(MON, -3));
+  // sexta (-3): bebeu 1 de 2,5 L, não treinou, recaída de cigarro; o resto feito
+  const fri = addDays(MON, -3);
+  const treino = E.findMission(s, 'tpl-treino');
+  s = E.logAction(s, { missionId: 'tpl-agua', day: fri, now: at(fri, 9) }).state;
+  const lapse = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: fri, now: at(fri, 20), relapse: true });
+  assert.equal(lapse.log.xp, -10); assert.equal(lapse.log.name, 'Fumei');
+  assert.deepEqual(Object.fromEntries(lapse.gains.attrs.map((x) => [x.attr, x.after - x.before])), { disciplina: -10 });
+  s = lapse.state;
+  assert.equal(E.dayStatus(s, E.findMission(s, 'tpl-limpo-cigarro'), fri, fri), 'recaida');
+  assert.equal(E.logAction(s, { missionId: 'tpl-limpo-cigarro', day: fri, now: at(fri, 22) }).dup, 'relapse', 'não dá para marcar o dia sem depois de recair');
+  for (const m of s.missions.filter((x) => x.kind === 'scheduled' && !['tpl-treino', 'tpl-agua', 'tpl-limpo-cigarro'].includes(x.id) && E.isScheduled(s, x, fri))) s = E.logAction(s, { missionId: m.id, day: fri, now: at(fri, 12), complete: true }).state;
+  // segunda: cobra a sexta (e o fim de semana, se houver item marcado)
+  r = E.applyPenalties(s, MON);
+  const byId = Object.fromEntries(r.added.filter((l) => l.day === fri).map((l) => [l.missionId, l]));
+  assert.equal(byId['tpl-treino'].xp, -E.missPenalty(treino), 'treino não feito: metade do XP');
+  assert.equal(byId['tpl-agua'].xp, -Math.max(1, Math.round(10 * 0.25)), 'água começada: 1/4');
+  assert.ok(!byId['tpl-limpo-cigarro'], 'recaída já cobrou o dia');
+  const g = Object.fromEntries(Object.entries(E.distribute(byId['tpl-treino'].xp, E.weightsOf(treino))));
+  assert.ok(g.forca < 0, 'tira dos mesmos atributos');
+  // idempotente
+  assert.equal(E.applyPenalties(r.state, MON).added.length, 0);
+  // pode cair de nível (e nunca abaixo de zero na barra)
+  assert.ok(E.levelInfo(-50).level === 1);
+  // resumo mostra faltas
+  const sum = E.weekSummary(r.state, addDays(weekStart(MON), -7), MON, { hideSensitive: false });
+  assert.ok(sum.lines.some((l) => /falta/.test(l.text)) && sum.lines.some((l) => /recaída/.test(l.text)), JSON.stringify(sum.lines));
+  // reagendado não é falta; backup preserva faltas e a data de início
+  let q = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, addDays(MON, -10)), { goals: ['saude'] });
+  q.penaltiesSince = addDays(MON, -5);
+  q = E.reschedule(q, 'tpl-fruta', addDays(MON, -2), addDays(MON, 1));
+  assert.ok(!E.applyPenalties(q, MON).added.some((l) => l.missionId === 'tpl-fruta' && l.day === addDays(MON, -2)));
+  const back = E.parseBackup(JSON.stringify(E.makeBackup(r.state)));
+  assert.ok(back.ok && back.state.logs.some((l) => l.type === 'penalty' && l.xp < 0) && back.state.penaltiesSince === r.state.penaltiesSince);
+});

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '2.9.3';
+const VERSION = '2.9.4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -37,8 +37,10 @@ function boot() {
   A.setReduce(state.settings?.motion === 'reduce');
   S.save(state);
   render();
+  settleDay();
+  checkApk();
   setInterval(tick, 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkTimer(); render(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkTimer(); render(); checkApk(); } });
   window.addEventListener('pageshow', () => checkTimer());
   window.addEventListener('storage', (e) => { if (e.key === S.KEY) { state = S.load().state; render(); } });
   checkTimer();
@@ -155,6 +157,7 @@ function missionSub(m, d, status) {
   const t = E.missionTime(m, d, state.profile);
   if (t) bits.push(`<span>${ic('clock', 'sm')} ${t}</span>`);
   else if (m.anchor) bits.push(`<span>${ic('clock', 'sm')} ${m.anchor}</span>`);
+  if (status === 'recaida') bits.push(statusTag(status));
   bits.push(xpChips(m));
   const s = E.streak(state, m, d);
   if (s >= 2) bits.push(`<span>${ic('flame', 'sm')} ${s}</span>`);
@@ -167,6 +170,7 @@ function checkRow({ m, status }, d, isNext) {
   const gp = m.goal ? E.goalProgress(state, m, d) : null;
   let box;
   if (m.triggers?.length) box = '';
+  else if (status === 'recaida') box = `<span class="cbox fail" aria-label="Recaída hoje">${ic('x')}</span>`;
   else if (done) box = `<button class="cbox done ${ui.justDone === m.id ? 'just' : ''}" data-act="undo-mission" data-id="${m.id}" aria-label="Feito. Tocar para desmarcar">${ic('check')}</button>`;
   else box = `<button class="cbox" data-act="${m.focusTimer ? 'focus' : 'complete'}" data-id="${m.id}" aria-label="Marcar ${esc(m.name)}">${ic('check')}</button>`;
   let side = '';
@@ -290,8 +294,64 @@ function updateTimerUI() {
 
 function tick() {
   if (state?.timer) { updateTimerUI(); checkTimer(); }
-  if (state && tick.day && tick.day !== today()) render();
+  if (state && tick.day && tick.day !== today()) { render(); settleDay(); }
   tick.day = today();
+}
+
+// APK desatualizado não roda: compara com a última versão publicada e exige atualizar.
+const APK_RELEASES = 'https://api.github.com/repos/dj7k6cz2zg-crypto/Cronica/releases/latest';
+async function checkApk() {
+  if (!window.CronicaAndroid || navigator.onLine === false) return;
+  const now = Date.now();
+  if (checkApk.last && now - checkApk.last < 5 * 60 * 1000 && !$('#apk-update')) return;
+  checkApk.last = now;
+  try {
+    const res = await fetch(APK_RELEASES, { cache: 'no-store' });
+    if (!res.ok) return;
+    const rel = await res.json();
+    const latest = Number(String(rel.tag_name || '').replace(/\D/g, '')) || 0;
+    const mine = typeof window.CronicaAndroid.getVersionCode === 'function' ? Number(window.CronicaAndroid.getVersionCode()) : 0; // APKs antigos não sabem informar
+    const asset = (rel.assets || []).find((a) => a.name === 'cronica.apk');
+    const box = $('#apk-update');
+    if (latest > mine && asset) { if (!box) showApkUpdate(asset.browser_download_url, latest); }
+    else if (box) box.remove();
+  } catch { /* sem rede: tenta de novo na próxima abertura */ }
+}
+
+function showApkUpdate(url, latest) {
+  const auto = typeof window.CronicaAndroid?.updateApk === 'function';
+  const el = document.createElement('div');
+  el.id = 'apk-update';
+  el.className = 'force-update';
+  el.innerHTML = `<div class="card ornate fu-card">
+    <div class="big-crest" aria-hidden="true"></div>
+    <h1 class="center">Atualize o Crônica</h1>
+    <p class="center mt-s">Saiu a versão 1.${latest} do app para Android. Para continuar, instale a atualização — seus dados continuam no aparelho.</p>
+    ${auto ? `<button class="btn block mt" id="fu-go">${ic('download')} Atualizar agora</button>
+      <p class="tiny muted center mt-s">O app baixa a versão nova e abre o instalador: toque em <b>Instalar</b>.</p>`
+    : `<a class="btn block mt" href="${esc(url)}">${ic('download')} Baixar a versão nova</a>
+      <p class="tiny muted center mt-s">Abra o arquivo baixado e toque em <b>Instalar</b> (por cima deste app).</p>`}
+  </div>`;
+  document.body.appendChild(el);
+  const go = $('#fu-go', el);
+  if (go) go.addEventListener('click', () => { window.CronicaAndroid.updateApk(url); go.textContent = 'Baixando…'; setTimeout(() => { go.innerHTML = `${ic('download')} Atualizar agora`; }, 15000); });
+}
+
+// Fecha os dias que passaram: missões não feitas custam XP (ver E.applyPenalties).
+function settleDay() {
+  if (!state.profile?.onboarded || S.isDemo()) return;
+  const before = E.totals(state);
+  const r = E.applyPenalties(state, today());
+  if (r.state.penaltiesSince === state.penaltiesSince && !r.added.length) return;
+  commit(r.state);
+  if (!r.added.length) return;
+  const lost = r.added.reduce((a, l) => a + l.xp, 0);
+  const after = E.totals(state);
+  const drops = Object.keys(after.byAttr).filter((k) => E.levelInfo(after.byAttr[k]).level < E.levelInfo(before.byAttr[k] || 0).level).map((k) => `${E.attrName(k, state)} caiu para o nível ${E.levelInfo(after.byAttr[k]).level}`);
+  const days = [...new Set(r.added.map((l) => l.day))].length;
+  setTimeout(() => showToast(`<div class="head">${ic('scroll')}<div class="grow"><div class="gain neg">${lost} XP</div>
+    <div class="small">${plural(r.added.length, 'missão ficou', 'missões ficaram')} sem fazer ${days > 1 ? `em ${days} dias` : 'ontem'}.${drops.length ? ` ${drops.join('; ')}.` : ''}</div>
+    <div class="small muted">Faltar custa — mas cada item feito hoje volta a somar.</div></div></div>`, 9000), 700);
 }
 
 function checkTimer() {
@@ -322,7 +382,7 @@ function doLog(opts, el) {
   const r = E.logAction(state, { ...opts, day: opts.day || today(), now: Date.now() });
   if (!r.ok) {
     A.shake(sealOf(el));
-    toastText({ rapid: 'Toque repetido ignorado — já registrado.', id: 'Isso já foi registrado.', inactive: 'Missão pausada ou arquivada: retome para registrar.' }[r.dup] || 'Não foi possível registrar.');
+    toastText({ rapid: 'Toque repetido ignorado — já registrado.', id: 'Isso já foi registrado.', inactive: 'Missão pausada ou arquivada: retome para registrar.', relapse: 'Hoje teve recaída registrada — esse dia não conta. Amanhã é outro dia.' }[r.dup] || 'Não foi possível registrar.');
     return null;
   }
   const seal = sealOf(el);
@@ -369,7 +429,7 @@ async function gainToast(r, opts = {}) {
   }
   const li = E.levelInfo(main.before);
   const name = isHiddenLog(log) ? 'Escolha de disciplina' : log.name;
-  const head = opts.undo ? `Desfeito${delta ? ` · ${delta} XP` : ''}` : delta > 0 ? `<span id="toast-xp">+0</span> XP` : 'Registrado · sem XP extra hoje';
+  const head = opts.undo ? `Desfeito${delta ? ` · ${delta > 0 ? '+' : ''}${delta} XP` : ''}` : delta > 0 ? `<span id="toast-xp">+0</span> XP` : delta < 0 ? `<span class="neg">${delta} XP</span>` : 'Registrado · sem XP extra hoje';
   const t = showToast(`<div class="head"><span class="seal sm">${gl(main.attr)}</span>
       <div class="grow"><div class="gain">${opts.title ? esc(opts.title) + ' · ' : ''}${head}</div>
       <div class="small muted ellipsis">${esc(name)}</div></div>
@@ -555,7 +615,7 @@ function cravingSheet(id) {
       <span class="ico">${ic(sw.icon)}</span><span class="grow"><b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
       <span class="swap-meta">${sw.minutes ? `<span class="tag">${sw.minutes} min</span>` : ''}${swapChips(sw)}</span></button>`).join('')}</div>
     <button class="btn block ghost mt" data-act="quick" data-id="${m.id}" data-close="1">${ic('check')} Já passou, não cedi</button>
-    <button class="btn block quiet mt" data-act="gave-in">Cedi desta vez</button>`);
+    <button class="btn block quiet mt" data-act="gave-in" data-id="${m.id}">Cedi desta vez</button>`);
 }
 
 function swapChips(sw) {
@@ -577,7 +637,7 @@ function swapSheet(id, swapId) {
       <button class="btn block ghost" id="sw-start">${ic('play')} Começar ${sw.minutes} min</button>` : ''}
     <p class="preview mt">Vencer a vontade: +15 XP na primeira vontade vencida do dia (${esc(weightText(im.attrs))}) e mais +${E.SWAP_XP} XP da troca: ${swapChips(sw)}</p>
     <button class="btn block mt" data-act="swap-done" data-id="${m.id}" data-swap="${sw.id}">${ic('check')} A vontade passou</button>
-    <div class="btn-row mt"><button class="btn quiet" data-act="craving" data-id="${m.id}">Outra troca</button><button class="btn quiet" data-act="gave-in">Cedi desta vez</button></div>`, (sh) => {
+    <div class="btn-row mt"><button class="btn quiet" data-act="craving" data-id="${m.id}">Outra troca</button><button class="btn quiet" data-act="gave-in" data-id="${m.id}">Cedi desta vez</button></div>`, (sh) => {
     const start = $('#sw-start', sh);
     if (!start) return;
     start.addEventListener('click', () => {
@@ -640,6 +700,8 @@ function missionMenu(id) {
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
     ${wk ? `<div class="workout mt"><b class="gold">${esc(wk.name || 'Treino de hoje')}</b>${wk.items ? `<p class="small">${esc(wk.items).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
     <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (intensidade moderada)` : `${m.xp} XP`}, divididos assim:</p>
+    ${m.kind === 'scheduled' && !m.impulse ? `<p class="small neg mt-s">Se faltar: −${E.missPenalty(m)} XP${m.goal ? ` (começou e não bateu a meta: −${E.missPenalty(m, true)})` : ''}.</p>` : ''}
+    ${m.impulse ? `<p class="small neg mt-s">Ceder: −${E.RELAPSE_XP[m.impulse]} XP.</p>` : ''}
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
     ${why ? `<p class="small muted mt-s">${esc(why)}</p>` : ''}
@@ -1016,7 +1078,7 @@ function attrSheet(a) {
     <div class="bar thick mt-s grow-in"><i style="width:${l.pct * 100}%"></i></div>
     <div class="section-title"><h2>O que contribuiu</h2></div>
     ${g.length ? g.map(([n, v]) => `<div class="stat-line"><span>${esc(n)} <span class="muted small">×${v.n}</span></span><b class="gold">${v.xp} XP</b></div>`).join('') : '<p class="muted">Ainda sem registros.</p>'}
-    ${contrib.length ? `<div class="section-title"><h2>Recentes</h2></div>${contrib.slice(0, 12).map(({ x, v }) => `<div class="log"><span class="t">${fmtDayShort(x.day)}</span><span class="grow">${esc(isHiddenLog(x) ? 'Escolha de disciplina' : x.name)}</span><span class="xp">+${v}</span></div>`).join('')}` : ''}`);
+    ${contrib.length ? `<div class="section-title"><h2>Recentes</h2></div>${contrib.slice(0, 12).map(({ x, v }) => `<div class="log"><span class="t">${fmtDayShort(x.day)}</span><span class="grow">${esc(isHiddenLog(x) ? 'Escolha de disciplina' : x.name)}</span><span class="xp ${v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${v}</span></div>`).join('')}` : ''}`);
 }
 
 // ------------------------------------------------------------------ Histórico
@@ -1053,15 +1115,15 @@ function viewHistorico() {
     if (ag.length) html += `<div class="hist-check">${ag.map((it) => {
       const ok = it.status === 'concluida' || it.status === 'menor';
       const gp = it.m.goal ? E.goalProgress(state, it.m, day) : null;
-      const mark = ok ? 'ok' : it.status === 'perdida' ? 'miss' : it.status === 'reagendada' ? 'moved' : 'todo';
+      const mark = ok ? 'ok' : it.status === 'perdida' || it.status === 'recaida' ? 'miss' : it.status === 'reagendada' ? 'moved' : 'todo';
       return `<div class="hc ${mark}"><span class="hc-box">${ok ? ic('check', 'sm') : mark === 'miss' ? ic('x', 'sm') : mark === 'moved' ? ic('right', 'sm') : ''}</span><span class="grow">${esc(it.m.name)}${gp && !ok && gp.value ? ` <span class="small muted">${E.fmtAmount(gp.value, gp.unit)}/${E.fmtAmount(gp.target, gp.unit)}</span>` : ''}</span></div>`;
     }).join('')}</div>`;
     // Itens do checklist já aparecem acima; contadores (copos) não poluem a lista.
     const extraLogs = logs.filter((l) => l.type !== 'progress' && l.type !== 'day' && !ag.some((it) => it.m.id === l.missionId && (l.type === 'complete' || l.type === 'focus')));
     if (extraLogs.length && ag.length) html += `<div class="kicker mt">Registros</div>`;
     html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
-      <span class="xp ${l.xp ? '' : 'zero'}">${l.xp ? `+${l.xp}` : '0'}</span>
-      ${l.type === 'challenge' || l.type === 'day' || l.type === 'swap' ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
+      <span class="xp ${l.xp > 0 ? '' : l.xp < 0 ? 'neg' : 'zero'}">${l.xp > 0 ? `+${l.xp}` : l.xp}</span>
+      ${['challenge', 'day', 'swap', 'penalty'].includes(l.type) ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
     html += '</section>';
   }
   return html;
@@ -1304,11 +1366,11 @@ function renderOnboarding() {
     case 'vontades': {
       const quitting = (p.goals || []).includes('parar');
       q = quitting ? 'Qual hábito você quer parar?' : 'Quer acompanhar alguma vontade?';
-      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Nenhum XP é retirado se você ceder.';
+      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; ceder custa XP (−10 cigarro/álcool, −6 nos outros).';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
       if (quitting) {
-        hint = 'Marque um ou mais. Cada um vira um item diário (“Um dia sem fumar”) e ganha um botão de vontade com trocas para os minutos difíceis. Nada é descontado se você escorregar.';
+        hint = 'Marque um ou mais. Cada um vira um item diário (“Um dia sem fumar”) e ganha um botão de vontade com trocas para os minutos difíceis. Recaída custa XP (−10 cigarro/álcool, −6 nos outros), e o dia não conta.';
         canNext = E.TRACKABLE.some((k) => p.track[k]); canSkip = false;
       }
       break;
@@ -1359,6 +1421,7 @@ function renderOnboarding() {
           <div class="kicker">Para subir de nível</div>
           <div class="lv-big"><b>~${proj.perDay} XP</b> por dia</div>
           <p class="small muted">cumprindo o checklist, já com +${E.DAY_XP} XP do dia completo</p>
+          <p class="small neg mt-s">Faltou um item? Perde metade do XP dele. Recaída em uma vontade: −10 (cigarro/álcool) ou −6.</p>
           <div class="lv-rows">
             <div class="lv-row lv-all">${ic('star', 'sm')}<span class="grow">Nível geral ${proj.overall.level}</span><b>${proj.overall.days === 1 ? 'amanhã' : `em ~${proj.overall.days} dias`}</b></div>
             ${proj.attrs.map((a) => `<div class="lv-row">${gl(a.attr, 'sm')}<span class="grow">${esc(E.attrName(a.attr, state))} ${a.level}</span><b>${a.days === 1 ? 'amanhã' : `em ~${a.days} dias`}</b></div>`).join('')}
@@ -1582,10 +1645,21 @@ const handlers = {
     closeSheet();
     doLog({ missionId: id, swap: sw }, $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]'));
   },
-  'gave-in': () => {
+  'gave-in': (t, id) => {
     clearInterval(swapTimer);
+    const m = E.findMission(state, id);
+    const k = m.impulse;
+    const quit = state.missions.find((x) => x.quit === k && x.status === 'active');
+    openSheet(`<h1>Registrar a recaída?</h1>
+      <p class="mt-s">${esc(E.LAPSE_NAME[k])}: <b class="neg">−${E.RELAPSE_XP[k]} XP</b> (${esc(weightText(E.IMPULSES[k].attrs))})${quit ? `, e “${esc(quit.name)}” de hoje não pode mais ser marcado` : ''}.</p>
+      <p class="small muted mt-s">Registrar é honesto e mostra seus padrões. Uma recaída não apaga o caminho — a próxima vontade é uma nova chance.</p>
+      <button class="btn block danger mt" data-act="relapse" data-id="${id}">Registrar recaída</button>
+      <button class="btn block quiet mt" data-act="craving" data-id="${id}">Voltar e tentar uma troca</button>`);
+  },
+  relapse: (t, id) => {
+    if (!guard('rl' + id)) return;
     closeSheet();
-    toastText('Tudo bem. Uma escorregada não apaga seu progresso — nada foi descontado. A próxima vontade é uma nova chance.');
+    doLog({ missionId: id, relapse: true }, $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]'));
   },
   'free-log': () => freeLogSheet(),
   'free-save': () => {

@@ -548,3 +548,16 @@ input[type="time"].input::-webkit-date-and-time-value { text-align: center; }
 .adj-btns { display: flex; flex-direction: column; gap: 6px; flex: none; }
 .adj-btns .btn { min-height: 36px; padding: 0 12px; font-size: 12px; }
 .tl-time { text-transform: none; }
+
+/* Faltas e recaídas */
+.neg { color: #e08a6a; }
+.gain .neg { color: #f0a080; }
+.xp.neg { color: #e08a6a; }
+.st.recaida { color: var(--rust); border-color: rgba(184,96,63,.6); background: rgba(184,96,63,.12); }
+.cbox.fail { color: var(--rust); border-color: rgba(184,96,63,.7); background: rgba(184,96,63,.12); }
+
+/* Atualização obrigatória do APK */
+.force-update { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: calc(var(--sat) + 20px) 20px calc(var(--sab) + 20px);
+  background: radial-gradient(circle at 50% 35%, rgba(43,72,53,.97), rgba(11,19,14,.99) 70%); }
+.fu-card { max-width: 420px; width: 100%; text-align: left; }
+.fu-card .big-crest { width: 96px; height: 96px; margin: 4px auto 14px; border-radius: 50%; background: url('../icons/icon-192.png') center/cover; box-shadow: 0 0 0 2px var(--bronze-dk), 0 0 0 5px rgba(201,162,74,.2); }

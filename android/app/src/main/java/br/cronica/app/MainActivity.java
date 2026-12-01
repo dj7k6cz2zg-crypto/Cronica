@@ -2,10 +2,18 @@ package br.cronica.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -15,6 +23,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
@@ -32,6 +41,23 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> pendingFiles;
     private String pendingBackup;
+    private long updateDownload = -1;
+
+    // Quando o download da atualização termina, abre o instalador do Android.
+    private final BroadcastReceiver downloadDone = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -2);
+            if (id != updateDownload) return;
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            Uri apk = dm.getUriForDownloadedFile(id);
+            if (apk == null) { Toast.makeText(c, "Falha ao baixar a atualização. Tente de novo.", Toast.LENGTH_LONG).show(); return; }
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(apk, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(install); } catch (ActivityNotFoundException e) { Toast.makeText(c, "Abra o arquivo baixado para instalar.", Toast.LENGTH_LONG).show(); }
+        }
+    };
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -75,11 +101,52 @@ public class MainActivity extends Activity {
             }
         });
 
+        IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadDone, f, Context.RECEIVER_EXPORTED);
+        else registerReceiver(downloadDone, f);
+
         if (state != null) web.restoreState(state); else web.loadUrl(APP_URL);
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { unregisterReceiver(downloadDone); } catch (Exception ignored) { }
+        super.onDestroy();
+    }
+
+    private void downloadUpdate(String url) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "Permita instalar atualizações do Crônica e toque em Atualizar de novo.", Toast.LENGTH_LONG).show();
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+            catch (ActivityNotFoundException ignored) { }
+            return;
+        }
+        File old = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "cronica-update.apk");
+        if (old.exists()) old.delete();
+        DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url))
+            .setTitle("Atualização do Crônica")
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, "cronica-update.apk");
+        updateDownload = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
+        Toast.makeText(this, "Baixando a atualização…", Toast.LENGTH_SHORT).show();
     }
 
     /** Ponte usada pelo app para salvar o backup JSON num arquivo escolhido pela pessoa. */
     private class Bridge {
+        /** Versão do APK instalado (o app compara com a última publicada). */
+        @JavascriptInterface
+        public int getVersionCode() {
+            try {
+                PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                return Build.VERSION.SDK_INT >= 28 ? (int) pi.getLongVersionCode() : pi.versionCode;
+            } catch (Exception e) { return 0; }
+        }
+
+        /** Baixa o APK novo e abre o instalador. */
+        @JavascriptInterface
+        public void updateApk(String url) { runOnUiThread(() -> downloadUpdate(url)); }
+
         @JavascriptInterface
         public void saveBackup(String fileName, String json) {
             runOnUiThread(() -> {

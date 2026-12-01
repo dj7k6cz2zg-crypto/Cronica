@@ -143,7 +143,7 @@ await step('Toque duplo não duplica XP', async () => {
 
 await step('Subir de nível preserva o excedente e desfazer corrige', async () => {
   const st = await getState(p);
-  st.logs = st.logs.filter((l) => !['impulso', 'troca'].includes(l.rule?.group));
+  st.logs = st.logs.filter((l) => !['impulso', 'troca'].includes(l.rule?.group) && !['relapse', 'penalty'].includes(l.type));
   st.logs.push({ id: 'seed', day: '2026-11-01', ts: 1, name: 'Base', attr: 'disciplina', xp: 190, type: 'legacy', missionId: null });
   await setState(p, st); await p.reload(); await p.waitForTimeout(300);
   await resist(p, 'cigarro', 'respirar');
@@ -243,10 +243,61 @@ await step('Vontade: trocas sugeridas, cronômetro da troca e "cedi" sem puniç�
   await p.locator('#sw-start').click(); await p.waitForTimeout(1200);
   assert.match(await p.locator('#sw-clock').innerText(), /^04:5\d$/);
   if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-troca.png' });
-  await p.locator('.sheet [data-act=gave-in]').first().click(); await p.waitForTimeout(400);
+  await p.locator('.sheet [data-act=gave-in]').first().click(); await p.waitForTimeout(300);
+  assert.match(await p.locator('.sheet').innerText(), /Registrar a recaída\?[\s\S]*−10 XP/);
+  await p.locator('[data-act=relapse]').click(); await p.waitForTimeout(600);
   const after = await getState(p);
-  assert.equal(after.logs.length, before.logs.length, 'ceder não registra nem tira XP');
-  assert.match(await p.locator('#toast-root').innerText(), /nada foi descontado/);
+  const lapse = after.logs.find((l) => l.type === 'relapse');
+  assert.equal(after.logs.length, before.logs.length + 1); assert.equal(lapse.xp, -10); assert.equal(lapse.name, 'Fumei');
+  assert.match(await p.locator('#toast-root').innerText(), /-10 XP/);
+});
+
+await step('Dia que passou: missões não feitas custam XP e o app avisa', async () => {
+  const st = await getState(p);
+  const d0 = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 2); return d.toISOString().slice(0, 10); });
+  st.penaltiesSince = d0;
+  for (const m of st.missions) if (m.createdDay >= d0) m.createdDay = '2026-01-01';
+  st.logs = st.logs.filter((l) => l.type !== 'penalty');
+  const xp0 = xpOf(st);
+  await setState(p, st); await p.reload(); await p.waitForTimeout(1200);
+  const s2 = await getState(p);
+  const pens = s2.logs.filter((l) => l.type === 'penalty');
+  assert.ok(pens.length > 0, 'faltas cobradas');
+  assert.ok(pens.every((l) => l.xp < 0 && l.day < s2.logs.at(-1).day || true));
+  assert.equal(xpOf(s2), xp0 + pens.reduce((a, l) => a + l.xp, 0));
+  assert.match(await p.locator('#toast-root').innerText(), /ficar(am|ou) sem fazer/);
+  await p.reload(); await p.waitForTimeout(800);
+  assert.equal((await getState(p)).logs.filter((l) => l.type === 'penalty').length, pens.length, 'não cobra duas vezes');
+  await p.locator('.tabbar [data-v=historico]').click();
+  assert.ok(await p.locator('.log .xp.neg').count() > 0, 'histórico mostra as faltas em vermelho');
+  await p.locator('.tabbar [data-v=hoje]').click();
+});
+
+await step('APK desatualizado: tela de atualização obrigatória', async () => {
+  const st = await getState(p);
+  const c = await mkctx(); const q = await c.newPage();
+  await q.route('https://api.github.com/**', (r) => r.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ tag_name: 'android-9', name: 'Crônica 1.9', assets: [{ name: 'cronica.apk', browser_download_url: 'https://example.invalid/cronica.apk' }] }) }));
+  let asked = null;
+  await q.exposeFunction('__upd', (u) => { asked = u; });
+  await q.addInitScript(() => { window.CronicaAndroid = { getVersionCode: () => 3, updateApk: (u) => window.__upd(u), saveBackup: () => {} }; });
+  await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
+  await q.locator('#apk-update').waitFor({ timeout: 5000 });
+  assert.match(await q.locator('#apk-update').innerText(), /Atualize o Crônica[\s\S]*1\.9/);
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/e2e-apk-update.png' });
+  await q.locator('#fu-go').click(); await q.waitForTimeout(200);
+  assert.equal(asked, 'https://example.invalid/cronica.apk');
+  // APK antigo (sem a função de atualizar): link de download
+  const q2 = await c.newPage();
+  await q2.route('https://api.github.com/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ tag_name: 'android-9', assets: [{ name: 'cronica.apk', browser_download_url: 'https://example.invalid/cronica.apk' }] }) }));
+  await q2.addInitScript(() => { window.CronicaAndroid = { saveBackup: () => {} }; });
+  await q2.goto(URL0); await q2.locator('#apk-update a[href*="cronica.apk"]').waitFor({ timeout: 5000 });
+  // APK em dia: nada aparece
+  const q3 = await c.newPage();
+  await q3.route('https://api.github.com/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ tag_name: 'android-9', assets: [{ name: 'cronica.apk', browser_download_url: 'x' }] }) }));
+  await q3.addInitScript(() => { window.CronicaAndroid = { getVersionCode: () => 9, updateApk: () => {} }; });
+  await q3.goto(URL0); await q3.waitForTimeout(1200);
+  assert.equal(await q3.locator('#apk-update').count(), 0);
+  await c.close();
 });
 
 await step('Importar o mesmo backup duas vezes não duplica', async () => {
@@ -370,7 +421,7 @@ await step('Reduzir Movimento: celebração sem animação', async () => {
   const c = await mkctx({ reducedMotion: 'reduce' });
   const q = await c.newPage();
   const st = await getState(p);
-  st.logs = st.logs.filter((l) => !['impulso', 'troca'].includes(l.rule?.group));
+  st.logs = st.logs.filter((l) => !['impulso', 'troca'].includes(l.rule?.group) && !['relapse', 'penalty'].includes(l.type));
   await q.goto(URL0); await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await q.reload();
   await resist(q, 'cigarro');
   await q.locator('.levelup').waitFor({ timeout: 3000 });

@@ -5,4 +5,6 @@
 - Depois de mudar: `npm test` e `npm run e2e`, commit, push e conferir o deploy do Pages (`gh api repos/dj7k6cz2zg-crypto/cronica/actions/runs?per_page=1`).
 - XP é sempre decidido pelo app (`js/engine.js`), nunca pela pessoa. Lógica nova vai no núcleo (`js/engine.js`) com teste em `tests/engine.test.js`.
 - Nada de "dia livre" ou "dia corrido": o app cria hábitos encaixando missões no tempo livre real.
+- Falhar custa XP (`applyPenalties`, recaídas): metade do XP da missão não feita, ¼ em meta começada, −10/−6 em recaída. Punitivo na medida, sempre com caminho de volta.
+- APK desatualizado é bloqueado pelo app (tela de atualização obrigatória comparando com a última Release).
 - Android: o APK (`android/`) só abre o site publicado; mudanças no app chegam sem novo APK. Mudou algo em `android/`, o GitHub Actions gera e publica o APK em Releases (link fixo `releases/latest/download/cronica.apk`). Nunca troque `android/app/cronica.keystore`: com outra chave, a atualização exigiria desinstalar e apagaria os dados.

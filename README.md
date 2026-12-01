@@ -16,6 +16,7 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Pelo APK:** baixe https://github.com/dj7k6cz2zg-crypto/Cronica/releases/latest/download/cronica.apk, abra o arquivo e permita "instalar apps desta fonte".
   - O APK abre o app publicado em tela cheia, então as atualizações chegam sozinhas, como no iPhone.
   - O backup é salvo num arquivo que você escolhe.
+  - **Nunca fica desatualizado:** ao abrir, o app compara a versão instalada com a última publicada. Se estiver velha, uma tela de **atualização obrigatória** cobre o app. Num toque, ele baixa a versão nova e abre o instalador do Android, onde a pessoa toca em **Instalar** (o Android sempre pede esse toque para apps fora da Play Store). Nos APKs antigos, a tela leva ao download.
   - O APK é gerado pelo GitHub Actions (`.github/workflows/android.yml`) a cada mudança em `android/`. Ele é sempre assinado com a mesma chave (`android/app/cronica.keystore`), para que versões novas instalem por cima sem apagar os dados.
 
 ## O que tem
@@ -31,7 +32,7 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
   - **aprender da área**: *Aprenda algo da sua área 20 min*, no tempo livre.
   As quatro primeiras vêm marcadas. Tudo isso alimenta Prosperidade, junto com Foco, Disciplina ou Inteligência.
 - **Trocar** no plano troca o item por outro da mesma área que ainda não esteja no plano. O botão só aparece quando existe alternativa livre.
-- **Parar com um hábito ruim**: com esse objetivo, a pergunta das vontades vira "Qual hábito você quer parar?" e passa a ser obrigatória. Cada hábito escolhido entra no checklist como "Um dia sem fumar", "Um dia sem doce" etc., para marcar no fim do dia, antes de desacelerar. A chaminha mostra a sequência de dias limpos. O objetivo também traz água, caminhada e rotina de sono. Na hora da vontade, valem o botão "Quero fumar" e as trocas. Se escorregar, você só não marca o dia: nada é descontado.
+- **Parar com um hábito ruim**: com esse objetivo, a pergunta das vontades vira "Qual hábito você quer parar?" e passa a ser obrigatória. Cada hábito escolhido entra no checklist como "Um dia sem fumar", "Um dia sem doce" etc., para marcar no fim do dia, antes de desacelerar. A chaminha mostra a sequência de dias limpos. O objetivo também traz água, caminhada e rotina de sono. Na hora da vontade, valem o botão "Quero fumar" e as trocas. Se cedeu, registre a recaída: custa XP, e o dia não pode mais ser marcado.
 - **Plano de ação**: no fim da conversa inicial, o plano aparece em blocos curtos. Primeiro, **para subir de nível**: quanto XP por dia você ganha cumprindo o checklist (já com o bônus do dia completo) e em quantos dias o nível geral e cada atributo sobem. Depois vêm **seu dia de trabalho** como linha do tempo (horário, missão e XP por atributo), o que muda em outros dias e na folga, e **ajustar itens**, para trocar ou tirar.
 - **Vários objetivos ao mesmo tempo**: por exemplo, ganhar massa e crescer no trabalho. Os itens de cada objetivo se intercalam por importância, sem repetir (a água entra uma vez, com a maior meta), e o motivo de cada item cita o objetivo que o trouxe. São 6 itens por dia, +1 por objetivo extra.
 - **Checklist diário**: o objetivo vira missões concretas do dia. Para "perder gordura", por exemplo: *Treine 45 min* (na modalidade que você informou; sem nenhuma, o app propõe funcional 3×/semana), *Coma salada*, *Beba 2 L de água*, *Coma pelo menos 1 fruta*, *Caminhe 30 min* e *Desacelere às 22:30*. São 6 itens por dia (+1 por objetivo extra e por frente de trabalho além de 4), e cada um pode ser trocado ou removido.
@@ -51,6 +52,24 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Animações**: o selo e a caixa reagem ao toque, há faíscas e contagem de XP, e as barras transbordam ao subir de nível, com a runa de bronze que se abre em ouro. As telas têm transições e os painéis fecham arrastando para baixo. Tudo respeita o "Reduzir Movimento" do iPhone.
 - **Backup** em JSON (exportar, importar ou colar), com validação campo a campo e sem duplicar.
 - **Demonstração** em `?demo=1`, com dados de exemplo guardados separados dos seus.
+
+## Faltas custam XP
+
+O app é um pouco punitivo, para pesar, mas sem tirar a vontade de voltar:
+
+- **Missão não feita no dia** (treino, salada, "Um dia sem…", tarefa do trabalho…): perde **metade do XP** que ela daria, nos mesmos atributos. Exemplo: treino de 60 min não feito, −8 XP (Força, Vitalidade, Disciplina).
+- **Meta com contador começada e não batida** (ex.: 1,5 de 2 L de água): perde só **¼** do XP.
+- **Recaída** registrada: −10 (cigarro, álcool) ou −6 (doce, fast food, rolagem).
+- **Pode cair de nível.** A barra nunca fica abaixo de zero.
+- As faltas são cobradas ao abrir o app no dia seguinte, com um aviso do que faltou e se algum atributo caiu de nível.
+- **Não é cobrado:**
+  - o dia de criação da missão;
+  - itens reagendados;
+  - missões pausadas;
+  - dias anteriores à ativação do recurso;
+  - o "Um dia sem…" quando a recaída já foi registrada.
+  - No máximo 7 dias para trás são cobrados de uma vez.
+- O menu de cada missão mostra quanto ela custa se faltar. O resumo da semana mostra faltas e recaídas.
 
 ## Regras de XP
 
@@ -92,7 +111,7 @@ Quando a vontade bate, você toca no botão ("Quero fumar", "Quero doce"…) e o
 3. Trocas com duração têm cronômetro.
 4. No fim:
    - **"A vontade passou"** dá Disciplina (15 XP na primeira do dia) **mais 5 XP da troca**, nos atributos dela (até 5 trocas por dia);
-   - **"Cedi desta vez"** não registra nem desconta nada, só deixa uma mensagem de apoio.
+   - **"Cedi desta vez"** pede confirmação e registra a recaída ("Fumei", "Bebi", "Comi doce"…): **−10 XP** para cigarro e álcool, **−6** para os outros. O "Um dia sem…" daquele dia não pode mais ser marcado. Uma recaída marcada por engano pode ser desfeita no Histórico.
 
 Com até duas vontades ativas, cada uma tem seu botão na barra; com mais, elas ficam agrupadas em "Vontade".
 

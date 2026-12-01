@@ -198,6 +198,18 @@ export const IMPULSES = {
 };
 for (const i of Object.values(IMPULSES)) i.short = i.want;
 export const SWAP_XP = 5;
+
+// ---------------------------------------------------------------- faltas e recaídas
+// Falhar custa XP — na medida certa para pesar, sem tirar a vontade de voltar:
+// missão não feita perde metade do XP que daria; meta com contador começada e
+// não batida perde 1/4; recaída custa 10 (cigarro/álcool) ou 6 (outros).
+export const PENALTY = { miss: 0.5, partial: 0.25, lookback: 7 };
+export const RELAPSE_XP = { cigarro: 10, alcool: 10, doce: 6, fastfood: 6, redes: 6, outro: 6 };
+export const LAPSE_NAME = { cigarro: 'Fumei', alcool: 'Bebi', doce: 'Comi doce', fastfood: 'Comi fast food', redes: 'Rolei o feed à toa', outro: 'Cedi ao impulso' };
+export function missPenalty(m, partial = false) {
+  return partial ? Math.max(1, Math.round(missionXP(m) * PENALTY.partial)) : Math.max(2, Math.round(missionXP(m) * PENALTY.miss));
+}
+const relapsedOn = (state, key, day) => state.logs.some((l) => l.type === 'relapse' && l.day === day && l.impulse === key);
 export const TRACKABLE = ['cigarro', 'alcool', 'doce', 'fastfood', 'redes'];
 const IMPULSE_XP = 15;
 
@@ -215,6 +227,7 @@ export const FREE_CATS = {
 
 // Distribui um valor inteiro entre atributos pelo método do maior resto.
 export function distribute(xp, w) {
+  if (xp < 0) return Object.fromEntries(Object.entries(distribute(-xp, w)).map(([k, v]) => [k, -v])); // faltas tiram na mesma proporção
   const entries = Object.entries(w || {}).filter(([, v]) => v > 0);
   if (!entries.length || !xp) return entries.length ? Object.fromEntries(entries.map(([k]) => [k, 0])) : {};
   const sum = entries.reduce((a, [, v]) => a + v, 0);
@@ -442,6 +455,7 @@ export function dayStatus(state, m, day, today = dayKey()) {
     if (done > 0) return 'parcial';
     return day < today ? 'perdida' : day === today ? 'pendente' : 'planejada';
   }
+  if (m.quit && relapsedOn(state, m.quit, day) && isScheduled(state, m, day)) return 'recaida';
   const c = completionOf(state, m.id, day);
   if (c) return c.type === 'small' ? 'menor' : 'concluida';
   if (mk?.type === 'rescheduled') return 'reagendada';
@@ -454,7 +468,7 @@ export function dayStatus(state, m, day, today = dayKey()) {
 
 export const STATUS_LABEL = {
   concluida: 'Concluída', menor: 'Concluída', reagendada: 'Reagendada',
-  pendente: 'Pendente', perdida: 'Não feita', planejada: 'Planejada', parcial: 'Em andamento',
+  pendente: 'Pendente', perdida: 'Não feita', planejada: 'Planejada', parcial: 'Em andamento', recaida: 'Recaída',
 };
 
 // Dias sem a missão marcada ou reagendados não quebram a sequência; hoje pendente também não.
@@ -570,7 +584,16 @@ export function logAction(state0, opts) {
     if (m.impulse) { base.impulse = m.impulse; if (IMPULSES[m.impulse].sensitive) base.sensitive = m.impulse; }
     if (m.activity) base.activity = m.activity;
 
-    if (m.goal) {
+    if (m.impulse && opts.relapse) {
+      // Recaída: registrar é honesto e custa XP; o "dia sem" daquele dia não pode mais ser marcado.
+      const k = m.impulse;
+      log = { ...base, id: uid('l'), type: 'relapse', name: LAPSE_NAME[k] || 'Cedi', xp: -(RELAPSE_XP[k] || 6) };
+      delete log.rule;
+      if (opts.meta) log.meta = opts.meta;
+      state.logs.push(log);
+    } else if (m.quit && relapsedOn(state, m.quit, day)) {
+      return { state: state0, ok: false, dup: 'relapse' };
+    } else if (m.goal) {
       // Meta com contador (ex.: água em copos): cada toque soma; ao bater a meta, a missão conclui.
       const gp = goalProgress(state, m, day);
       if (completionOf(state, m.id, day) && opts.complete) return { state: state0, ok: false, dup: 'id' };
@@ -943,7 +966,7 @@ export function weekStats(state, m, ws, today = dayKey()) {
     if (st === 'reagendada') { moved++; continue; }
     const sched = isScheduled(state, m, d);
     if (st === 'concluida' || st === 'menor') { if (sched) { planned++; done++; } else extra++; }
-    else if (st === 'parcial' && d < today) planned++; // meta com contador que não chegou lá
+    else if ((st === 'parcial' && d < today) || st === 'recaida') planned++; // meta não batida ou recaída
     else if (st === 'perdida') planned++;
   }
   return { planned, done, extra, moved };
@@ -1185,7 +1208,11 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
     for (const l of acts) { by[l.name] ||= { n: 0, min: 0 }; by[l.name].n++; by[l.name].min += l.minutes || 0; }
     lines.push({ text: `Atividades fora do plano: ${Object.entries(by).map(([n, v]) => `${n} ${v.n}× (${v.min} min)`).join(', ')}.` });
   }
-  const imp = logs.filter((l) => l.type !== 'swap' && (l.impulse || l.sensitive || findMission(state, l.missionId)?.impulse));
+  const pens = logs.filter((l) => l.type === 'penalty');
+  if (pens.length) lines.push({ text: `${pens.length} falta${pens.length > 1 ? 's' : ''} na semana: ${pens.reduce((a, l) => a + l.xp, 0)} XP. Cada item feito volta a somar.`, neg: true });
+  const laps = logs.filter((l) => l.type === 'relapse' && !(hide && IMPULSES[l.impulse]?.sensitive));
+  if (laps.length) lines.push({ text: `${laps.length} recaída${laps.length > 1 ? 's' : ''}: ${laps.reduce((a, l) => a + l.xp, 0)} XP.`, neg: true });
+  const imp = logs.filter((l) => l.type !== 'swap' && l.type !== 'relapse' && (l.impulse || l.sensitive || findMission(state, l.missionId)?.impulse));
   if (imp.length) {
     const keyOf = (l) => l.impulse || l.sensitive || findMission(state, l.missionId)?.impulse || 'outro';
     const shown = hide ? imp.filter((l) => !IMPULSES[keyOf(l)]?.sensitive) : imp;
@@ -1216,7 +1243,7 @@ export function insights(state, today = dayKey()) {
       if (d > today) break;
       const s = dayStatus(state, m, d, today);
       if (s === 'concluida' || s === 'menor' || (s === 'parcial' && !m.goal)) { planned++; done++; }
-      else if (s === 'perdida' || (s === 'parcial' && m.goal && d < today)) planned++;
+      else if (s === 'perdida' || s === 'recaida' || (s === 'parcial' && m.goal && d < today)) planned++;
     }
     if (planned >= 3) {
       const rate = done / planned;
@@ -1415,14 +1442,14 @@ export function catalog(p0) {
 export function quitMission(key, p = {}, today = dayKey(), score = 92) {
   const i = IMPULSES[key];
   return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
-    criterion: 'Marque à noite se passou o dia sem. Se escorregar, só não marque — nada é descontado e amanhã é outro dia.',
+    criterion: 'Marque à noite se passou o dia sem. Se cedeu, registre a recaída no botão da vontade — custa XP, mas amanhã é outro dia.',
     reason: `Para parar com ${i.label.toLowerCase()}, um dia de cada vez. Quando a vontade bater, use o botão “${i.want}” para receber uma troca.`, score, createdDay: today });
 }
 
 export function impulseMission(key, p = {}, today = dayKey()) {
   const i = IMPULSES[key];
   return makeMission({ id: `tpl-resist-${key}`, template: `resist-${key}`, area: 'impulsos', kind: 'habit', impulse: key, name: i.name, quick: true,
-    criterion: 'Um toque registra. Contexto é opcional; nada é retirado por recaídas.', reason: `Você escolheu acompanhar: ${i.label.toLowerCase()}.`, score: areaScore(p, 'impulsos') + 5, createdDay: today });
+    criterion: 'Na vontade, o app dá uma troca. Vencer soma XP; ceder custa XP.', reason: `Você escolheu acompanhar: ${i.label.toLowerCase()}.`, score: areaScore(p, 'impulsos') + 5, createdDay: today });
 }
 
 // Adiciona, altera ou remove (arquiva) uma atividade física da rotina.
@@ -1515,6 +1542,34 @@ export function generatePlan(p0, today = dayKey()) {
   return { missions, summary: planSummary(p, missions) };
 }
 
+/**
+ * Cobra as faltas dos dias que já passaram (desde que o recurso foi ativado,
+ * no máximo 7 dias para trás). Idempotente: cada falta tem id próprio.
+ * Não cobra: dia de criação da missão, itens reagendados, missões pausadas,
+ * dias antes de ativar, e o "dia sem" quando já houve registro de recaída.
+ */
+export function applyPenalties(state0, today = dayKey()) {
+  const state = clone(state0);
+  if (!state.penaltiesSince) { state.penaltiesSince = today; return { state, added: [] }; }
+  const added = [];
+  let d = state.penaltiesSince > addDays(today, -PENALTY.lookback) ? state.penaltiesSince : addDays(today, -PENALTY.lookback);
+  for (; d < today; d = addDays(d, 1)) {
+    for (const m of state.missions) {
+      if (m.status !== 'active' || m.kind !== 'scheduled' || m.impulse || d <= m.createdDay) continue;
+      const id = `pen:${m.id}:${d}`;
+      if (state.logs.some((l) => l.id === id)) continue;
+      const st = dayStatus(state, m, d, today);
+      const partial = st === 'parcial' && !!m.goal;
+      if (st !== 'perdida' && !partial) continue;
+      const w = weightsOf(m);
+      const log = { id, day: d, ts: new Date(d + 'T23:59:00').getTime(), name: `Faltou: ${m.name}`, w, attr: primaryAttr(w), xp: -missPenalty(m, partial), type: 'penalty', missionId: m.id, ...(partial ? { partial: true } : {}) };
+      state.logs.push(log);
+      added.push(log);
+    }
+  }
+  return { state, added };
+}
+
 // Dá horário a missões avulsas (Sugestões, vontades ligadas depois).
 export function scheduleMissions(p, missions) { scheduleTimes(normProfile(p), missions); return missions; }
 
@@ -1588,13 +1643,14 @@ export function upgradeState(st) {
 
 // ---------------------------------------------------------------- backup, validação e migração
 
-const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap']);
+const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap', 'penalty', 'relapse']);
 
 function cleanLog(l, warn) {
   if (!l || typeof l !== 'object') return null;
   if (!isDayKey(l.day)) { warn.push('Registro sem data válida ignorado.'); return null; }
   const xp = Number(l.xp);
-  if (!Number.isFinite(xp) || xp < 0 || xp > 1000) { warn.push(`Registro com XP inválido ignorado (${l.name || l.id}).`); return null; }
+  const neg = l.type === 'penalty' || l.type === 'relapse';
+  if (!Number.isFinite(xp) || xp > 1000 || (neg ? xp < -100 || xp > 0 : xp < 0)) { warn.push(`Registro com XP inválido ignorado (${l.name || l.id}).`); return null; }
   const out = {
     id: safeId(l.id), day: l.day, ts: Number(l.ts) || new Date(l.day + 'T12:00:00').getTime(),
     name: String(l.name || 'Registro').slice(0, 120), attr: normalizeAttr(l.attr), xp: Math.round(xp),
@@ -1612,6 +1668,7 @@ function cleanLog(l, warn) {
   if (FREE_CATS[l.cat]) out.cat = l.cat;
   if (INTENSITY[l.intensity]) out.intensity = l.intensity;
   if (l.bonus) out.bonus = true;
+  if (l.partial) out.partial = true;
   if (typeof l.swap === 'string') out.swap = l.swap.replace(/[^\w]/g, '').slice(0, 20);
   if (l.link != null) out.link = safeId(l.link);
   if (out.missionId != null) out.missionId = safeId(out.missionId);
@@ -1701,6 +1758,7 @@ export function parseBackup(input, today = dayKey()) {
     st.dayMarks = Object.fromEntries(Object.entries(st.dayMarks).filter(([d, v]) => isDayKey(d) && v && typeof v === 'object'));
     st.migration = data.migration && typeof data.migration === 'object' ? { from: 'trilha-v1', at: Number(data.migration.at) || Date.now(), logs: Number(data.migration.logs) || 0, missions: Number(data.migration.missions) || 0, ...(data.migration.auto ? { auto: true } : {}) } : null;
     st.createdAt = data.createdAt || st.createdAt;
+    if (isDayKey(data.penaltiesSince)) st.penaltiesSince = data.penaltiesSince;
     st.upgraded = 3;
     return { ok: true, state: dedupeIds(st), kind: 'cronica', warnings };
   }
@@ -1739,6 +1797,7 @@ export function mergeState(cur0, inc, opts = {}) {
   cur.attrNames = { ...(inc.attrNames || {}), ...(cur.attrNames || {}) };
   if (inc.profile && (!cur.profile || opts.replaceProfile || (!cur.profile.onboarded && inc.profile.onboarded))) cur.profile = inc.profile;
   if (inc.migration && !cur.migration) cur.migration = inc.migration;
+  if (inc.penaltiesSince && (!cur.penaltiesSince || inc.penaltiesSince < cur.penaltiesSince)) cur.penaltiesSince = inc.penaltiesSince;
   // Ajustes: restaurar em aparelho novo traz tudo; num aparelho em uso, só soma privacidade.
   if (inc.settings) {
     if (!cur0.profile?.onboarded) cur.settings = { ...cur.settings, hideSensitive: !!inc.settings.hideSensitive, motion: inc.settings.motion === 'reduce' ? 'reduce' : cur.settings.motion };
