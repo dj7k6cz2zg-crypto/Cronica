@@ -16,9 +16,9 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Hoje**: a próxima ação recomendada (considera prioridade, período, horário e dia corrido), até 3 prioridades e uma barra de registros rápidos ao alcance do polegar. A tela separa missões agendadas, hábitos registrados quando acontecem, tarefas únicas e o desafio semanal.
   - *Água na rotina*: gatilhos reais. Cada pausa planejada vale 5 XP de Vitalidade; registros extras ficam no histórico sem XP.
   - *Salada no almoço*: começa em 2 dias escolhidos e vale 10 XP de Vitalidade.
-  - *Segurei a vontade*: “Não fumei” e “Não bebi” são independentes. A primeira escolha do dia nesse grupo vale 15 XP de Disciplina; as seguintes ficam como conquistas. O contexto é opcional, e nunca se perde XP.
+  - *Segurei a vontade*: cigarro, álcool, doce, fast food e rolagem no celular, todos independentes. A primeira escolha do dia vale 15 XP; as seguintes ficam como conquistas. O contexto é opcional, e nunca se perde XP.
   - *Bloco de foco*: tarefa + 5/10/15 min, vale 10 XP de Foco. O tempo é recalculado ao voltar ao app.
-  - *Treino, descanso planejado e recuperação*: o app registra a sessão, sem prescrever carga. Os dias sem treino são descanso e não quebram sequência.
+  - *Treino, descanso planejado e recuperação*: uma missão por modalidade, com o treino de cada dia. Concluir pede duração e intensidade, e o app não prescreve carga. Os dias sem treino são descanso e não quebram sequência.
   - *Sono*: premia começar a desacelerar no horário escolhido.
   - “Hoje está corrido”: versão menor, reagendar ou liberar. “Dia livre” preserva as sequências.
 - **Missões**: criar, editar, pausar e arquivar sem apagar o histórico. A aba também tem um catálogo de sugestões, cada uma com ação, critério e motivo.
@@ -32,9 +32,30 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 
 ## Regras de XP
 
-- 100 XP por nível, tanto no total geral quanto em cada atributo. Exemplo: Disciplina 190 XP (nível 2, 90/100) + 15 = 205, nível 3 com 5/100. O total geral soma esses 15 uma única vez.
-- Cada ação gera um registro com id próprio. Concluir uma missão agendada usa a chave `missão + dia`; cada gatilho de água usa `missão + dia + gatilho`; o foco usa o id do cronômetro. Toques repetidos em menos de 1,5 s são ignorados.
-- Desfazer remove o registro e recalcula totais, barras e níveis. Se o registro removido era o que valia XP no grupo do dia, o XP passa para o próximo registro do mesmo grupo.
+O XP é sempre decidido pelo app, nunca escolhido pela pessoa. Cada tipo de atividade tem:
+
+- **um perfil de efeito**: quais atributos desenvolve e em que proporção. Exemplos: Luta = Força 40% · Vitalidade 30% · Foco 20% · Disciplina 10%; Yoga = Vitalidade 40% · Foco 35% · Força 25%; Musculação = Força 70% · Vitalidade 20% · Disciplina 10%;
+- **uma regra de valor**:
+  - atividades físicas e mentais: valor proporcional à duração e à intensidade relatada (Leve ×0,75, Moderada ×1, Intensa ×1,3), entre 5 e 40 XP por sessão, com teto diário de 60 XP para exercício e 20 XP para mente;
+  - hábitos: valor fixo. Água 5 XP por gatilho planejado, salada 10, desacelerar 10, bloco de foco 10 (até 4 por dia), organização 8;
+  - vontades seguradas: a primeira do dia vale 15 XP, e as seguintes ficam como conquista, sem XP;
+  - boa escolha fora do plano: 5 XP, até 3 por dia, com efeito pela categoria.
+
+O XP de cada registro é dividido entre os atributos (método do maior resto, sempre somando o total exato) e entra **uma vez** no total geral. Há 100 XP por nível, tanto no geral quanto em cada atributo. Exemplo: Disciplina 190 XP (nível 2, 90/100) + 15 = 205, nível 3 com 5/100.
+
+Cada ação gera um registro com id próprio, e toques repetidos em menos de 1,5 s são ignorados. Desfazer recalcula totais, barras e níveis, e devolve o XP do teto diário para o registro seguinte do mesmo grupo.
+
+## Atividades físicas e treinos
+
+- Na conversa inicial e em **Ajustes → Atividades físicas** você escolhe as modalidades: musculação, luta, yoga, corrida, natação, ciclismo, funcional, pilates, esporte coletivo ou caminhada. Para cada uma, informa quantas vezes por semana pratica, os dias (opcional; se ficarem em branco, o app distribui) e a duração típica.
+- Cada dia pode ter **o seu treino** (por exemplo, "Treino A — Peito e tríceps", com um exercício por linha).
+- Ao concluir, o app mostra o treino do dia em uma lista que dá para marcar, e pergunta a duração e a intensidade. A prévia mostra o XP e como ele se divide entre os atributos.
+- Para remover uma atividade, use "Remover da rotina": a missão é arquivada e o histórico continua.
+- O botão **Atividade** registra uma sessão fora do plano. Se aquela atividade estava marcada para hoje, o registro conclui a sessão planejada, sem registro duplo.
+
+## Vontades acompanhadas
+
+Cigarro, álcool, doce, fast food e rolagem no celular. Cada uma é independente e começa desligada. Cigarro e álcool são privados e podem ser ocultados nos resumos. Com até duas vontades ativas, cada uma tem seu botão na barra; com mais, elas ficam agrupadas em "Segurei".
 
 ## Migração da Trilha
 

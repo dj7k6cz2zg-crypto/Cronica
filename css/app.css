@@ -361,3 +361,88 @@ textarea.input { min-height: 96px; resize: vertical; }
   .qbtn { width: 68px; }
   .onb .q { font-size: 22px; }
 }
+
+/* ===================== v2.1 — fluidez e novas telas ===================== */
+.mt { margin-top: 14px; } .mt-s { margin-top: 8px; }
+.left { text-align: left; } .right { text-align: right; } .center-x { justify-content: center; }
+.w96 { width: 96px; flex: none; } .w44 { width: 44px; text-align: right; flex: none; } .gap6 { gap: 6px; }
+.dim { color: var(--muted); font-weight: 400; }
+.kicker { font-family: var(--display); font-size: 12px; letter-spacing: .16em; color: var(--gold); text-transform: uppercase; }
+.review p { margin: 6px 0 10px; }
+.card + .card { margin-top: 14px; }
+.card.compact { padding: 12px 14px; }
+.card.list { padding-top: 4px; padding-bottom: 4px; }
+.trig-wrap { margin: -6px 0 8px 54px; }
+.more { width: 100%; background: none; border: 0; border-top: 1px solid var(--line-soft); padding: 12px 0 8px; color: var(--gold); font-family: var(--display); font-size: 13px; letter-spacing: .08em; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.foot { margin-top: 20px; }
+.icon-btn.sm { width: 36px; height: 36px; }
+.icon-btn[disabled] { opacity: .3; }
+.seal.sm { width: 40px; height: 40px; }
+.seal.sm::after { display: none; }
+.btn.narrow { flex: 0 0 auto !important; }
+.nav.col { flex-direction: column; }
+.faded { opacity: .45; }
+.split { font-size: 14px; color: var(--parch-2); margin-top: 6px; }
+.preview { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: rgba(201,162,74,.08); border: 1px solid var(--line-soft); font-size: 15.5px; color: var(--parch); }
+.xpline { margin-top: 12px; font-size: 15px; color: var(--gold-hi); }
+.workout { padding: 12px 14px; border-radius: 12px; border-left: 3px solid var(--gold); background: rgba(201,162,74,.07); }
+.workout p { margin-top: 6px; }
+.status-row { margin-bottom: 8px; }
+.opt .grow.right { margin-left: auto; }
+
+/* Lista de exercícios marcável na conclusão do treino */
+.checklist { display: grid; gap: 6px; }
+.check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line-soft); background: rgba(11,19,14,.5); color: var(--parch); text-align: left; font-size: 16px; transition: background .2s, border-color .2s; }
+.check-row svg { opacity: .25; transition: opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); }
+.check-row.on { border-color: var(--gold); background: rgba(201,162,74,.14); }
+.check-row.on svg { opacity: 1; color: var(--gold-hi); transform: scale(1.15); }
+.check-row.on span { color: var(--parch-2); text-decoration: line-through; text-decoration-color: rgba(201,162,74,.6); }
+
+/* Atividade por modalidade (conversa inicial e ajustes) */
+.mod { border-radius: 14px; transition: background .25s; }
+.mod.on { background: rgba(201,162,74,.06); }
+.mod > .opt { width: 100%; }
+.mod-cfg { padding: 6px 12px 14px; }
+.mod-cfg.opening { animation: fadeUp .28s cubic-bezier(.2,.8,.2,1) both; }
+.mod-cfg .lbl { font-family: var(--display); font-size: 12px; letter-spacing: .1em; color: var(--gold); text-transform: uppercase; margin: 12px 0 6px; }
+.plan-day { display: flex; gap: 10px; margin-top: 10px; }
+.plan-day .pd { width: 44px; flex: none; font-family: var(--display); color: var(--gold); padding-top: 14px; }
+.plan-day textarea { min-height: 64px; margin-top: 6px; }
+.row-btn { width: 100%; background: none; border: 0; color: inherit; text-align: left; padding: 12px 0; }
+.row-btn .body { display: flex; flex-direction: column; }
+.row-btn + .row-btn { border-top: 1px solid var(--line-soft); }
+
+/* Transições de tela e folhas */
+@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.shell.enter > *:not(.topbar) { animation: fadeUp .32s cubic-bezier(.2,.8,.2,1) both; }
+.shell.enter > *:nth-child(3) { animation-delay: .03s; } .shell.enter > *:nth-child(4) { animation-delay: .06s; }
+.shell.enter > *:nth-child(5) { animation-delay: .09s; } .shell.enter > *:nth-child(n+6) { animation-delay: .12s; }
+.onb.enter .content, .onb.enter .progress { animation: fadeUp .3s cubic-bezier(.2,.8,.2,1) both; }
+.scrim.swap { animation: none; } .scrim.swap .sheet { animation: fadeUp .22s cubic-bezier(.2,.8,.2,1); }
+.scrim.closing { animation: fadeOut .2s forwards; pointer-events: none; }
+.scrim.closing .sheet { animation: sink .2s cubic-bezier(.4,0,1,1) forwards; }
+@keyframes fadeOut { to { opacity: 0; } }
+@keyframes sink { to { transform: translateY(60px); opacity: .2; } }
+.levelup.out { animation: fadeOut .22s forwards; }
+.attrs .attr { animation: fadeUp .4s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.grow-in > i { animation: growIn .9s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes growIn { from { width: 0; } }
+.medal-arc { animation: arcIn 1.1s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes arcIn { from { stroke-dashoffset: var(--c); } }
+.bar.full > i { box-shadow: 0 0 18px 3px rgba(236,209,140,.8); }
+.chip, .opt, .btn, .seal, .qbtn .seal { transition: transform .12s ease, background .2s, border-color .2s, box-shadow .2s, color .2s; }
+.chip:active, .opt:active { transform: scale(.97); }
+.tabbar button svg { transition: transform .25s cubic-bezier(.3,1.6,.5,1), filter .25s; }
+.tabbar button.on svg { transform: translateY(-2px) scale(1.08); }
+
+/* Selo recém-concluído: o check se desenha */
+.seal.done.just svg { animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
+.seal.done.just svg path { stroke-dasharray: 24; animation: draw .4s .05s ease-out both; }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes pop { from { transform: scale(.5); } }
+
+/* Faíscas douradas */
+.spark { position: fixed; z-index: 85; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #fff6d6, var(--gold-hi) 45%, rgba(201,162,74,0) 70%);
+  animation: spark .7s cubic-bezier(.2,.8,.3,1) forwards; }
+@keyframes spark { 0% { transform: translate(0,0) scale(1.4); opacity: 1; } 100% { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }

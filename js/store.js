@@ -1,5 +1,5 @@
 // Persistência local. Dados reais e demonstração ficam em chaves separadas.
-import { emptyState, parseBackup, mergeState } from './engine.js';
+import { emptyState, parseBackup, mergeState, upgradeState } from './engine.js';
 
 export const KEY = 'cronica-v2';
 export const DEMO_KEY = 'cronica-demo';
@@ -17,10 +17,10 @@ export function load() {
   if (raw) {
     try {
       const st = JSON.parse(raw);
-      if (st && st.app === 'cronica' && Array.isArray(st.logs)) return { state: { ...emptyState(), ...st }, fresh: false };
+      if (st && st.app === 'cronica' && Array.isArray(st.logs)) return { state: upgradeState({ ...emptyState(), ...st }), fresh: false };
     } catch { /* cai para estado vazio, sem apagar o bruto */ try { localStorage.setItem(activeKey() + '-corrompido-' + Date.now(), raw); } catch {} }
   }
-  let state = emptyState();
+  let state = { ...emptyState(), upgraded: 3 };
   // Mesmo domínio da Trilha? Migra de verdade, sem apagar a chave antiga.
   if (!isDemo()) {
     const old = safeGet(LEGACY_KEY);

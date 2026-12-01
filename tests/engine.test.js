@@ -121,7 +121,7 @@ test('dia livre preserva sequência; perder quebra; reagendar e versão menor', 
   assert.equal(E.streak(s2, m, today), 0);
   // corrido: versão menor conta e vale menos XP
   let r = E.logAction(s, { missionId: m.id, day: today, now: at(today), variant: 'small' });
-  assert.equal(r.log.type, 'small'); assert.equal(r.log.xp, 10);
+  assert.equal(r.log.type, 'small'); assert.equal(r.log.xp, E.smallXP(m)); assert.ok(r.log.xp < m.xp);
   assert.equal(E.streak(r.state, m, today), 4);
   // reagendar terça para quarta
   const tue = addDays(today, 1), wed = addDays(today, 2);
@@ -201,4 +201,78 @@ test('resumo semanal com números reais e privacidade', () => {
   assert.ok(sum.lines.some((l) => /sem fumar/.test(l.text)));
   const hid = E.weekSummary(s, ws, MON, { hideSensitive: true });
   assert.ok(!hid.lines.some((l) => /fumar|cigarro/.test(l.text)));
+});
+
+test('XP decidido pelo app: luta distribui entre atributos e soma uma vez', () => {
+  const m = E.makeMission({ id: 'luta', activity: 'luta', kind: 'scheduled', days: [1, 3], minutes: 60, xp: 999, attr: 'foco', createdDay: '2026-01-01' });
+  assert.equal(m.xp, 24, 'XP vem da atividade e da duração, não do que foi pedido');
+  let s = E.emptyState(); s.missions.push(m);
+  const r = E.logAction(s, { missionId: 'luta', day: MON, now: at(MON) });
+  const g = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
+  assert.deepEqual(g, { forca: 10, vitalidade: 7, foco: 5, disciplina: 2 });
+  assert.equal(r.gains.total.after - r.gains.total.before, 24);
+  assert.equal(Object.values(g).reduce((a, b) => a + b, 0), 24);
+});
+
+test('teto diário de exercício e atividade registrada conta para a missão planejada', () => {
+  let s = E.emptyState();
+  s.missions.push(E.makeMission({ id: 'yoga', activity: 'yoga', kind: 'scheduled', days: [weekday(MON)], minutes: 45, createdDay: '2026-01-01' }));
+  let r = E.logAction(s, { activity: { key: 'yoga', minutes: 60 }, day: MON, now: at(MON, 7) });
+  assert.equal(r.log.missionId, 'yoga', 'sem registro duplo: concluiu a missão');
+  assert.equal(r.log.xp, 18);
+  s = r.state;
+  r = E.logAction(s, { activity: { key: 'corrida', minutes: 120 }, day: MON, now: at(MON, 9) }); s = r.state;
+  assert.equal(r.log.xp, 40, 'teto por sessão');
+  r = E.logAction(s, { activity: { key: 'luta', minutes: 90 }, day: MON, now: at(MON, 19) }); s = r.state;
+  assert.equal(r.log.xp, 60 - 18 - 40, 'teto diário de exercício (60)');
+  const u = E.undoLog(s, s.logs.find((l) => l.activity === 'corrida').id);
+  assert.equal(u.state.logs.find((l) => l.activity === 'luta').xp, 36, 'desfazer libera o teto para a seguinte');
+});
+
+test('vontades: doce entra no mesmo grupo diário, com efeito próprio', () => {
+  let s = stateWith({ ...profileA, track: { doce: true, cigarro: true } });
+  assert.ok(E.findMission(s, 'tpl-resist-doce'));
+  let r = E.logAction(s, { missionId: 'tpl-resist-doce', day: MON, now: at(MON, 15) });
+  assert.equal(r.log.xp, 15);
+  const g = Object.fromEntries(r.gains.attrs.map((x) => [x.attr, x.after - x.before]));
+  assert.deepEqual(g, { disciplina: 11, vitalidade: 4 });
+  r = E.logAction(r.state, { missionId: 'tpl-resist-cigarro', day: MON, now: at(MON, 16) });
+  assert.equal(r.log.xp, 0);
+  const sum = E.weekSummary(r.state, weekStart(MON), MON, { hideSensitive: true });
+  assert.ok(sum.lines.some((l) => /1 sem doce, 1 privada/.test(l.text)), JSON.stringify(sum.lines));
+});
+
+test('dados de versões anteriores são atualizados sem perder histórico', () => {
+  const old = { ...E.emptyState(), profile: { priorities: ['treino'], training: { perWeek: 3, days: [1, 3, 5] }, trackSmoke: true, onboarded: true },
+    missions: [{ id: 'tpl-treino', template: 'treino', kind: 'scheduled', name: 'Sessão de treino', attr: 'forca', xp: 20, days: [1, 3, 5], status: 'active', createdDay: '2026-11-01' },
+      { id: 'tpl-resist-cigarro', template: 'resist-cigarro', kind: 'habit', sensitive: 'cigarro', attr: 'disciplina', xp: 15, rule: { group: 'impulso', xp: 15, cap: 1 }, status: 'active', createdDay: '2026-11-01' },
+      { id: 'custom', kind: 'scheduled', name: 'Ler', attr: 'Inteligência', xp: 12, days: [2], createdDay: '2026-11-01' }],
+    logs: [{ id: 'c:tpl-treino:2026-11-02', day: '2026-11-02', ts: 1, name: 'Sessão de treino', attr: 'forca', xp: 20, type: 'complete', missionId: 'tpl-treino' }] };
+  const up = E.upgradeState(old);
+  assert.equal(up.profile.track.cigarro, true);
+  assert.deepEqual(up.profile.training.mods.musculacao.days, [1, 3, 5]);
+  assert.equal(E.findMission(up, 'tpl-treino').activity, 'musculacao');
+  assert.equal(E.findMission(up, 'tpl-resist-cigarro').impulse, 'cigarro');
+  assert.equal(E.findMission(up, 'custom').attr, 'inteligencia');
+  assert.equal(E.totals(up).byAttr.forca, 20, 'XP antigo intacto');
+});
+
+test('intensidade muda o XP do treino e o treino do dia aparece no registro', () => {
+  let s = E.emptyState();
+  s.profile = { workDays: [1, 2, 3, 4, 5], onboarded: true };
+  s = E.setModality(s, 'musculacao', { perWeek: 2, days: [1, 4], minutes: 60, plan: { 1: { name: 'Treino A — Peito e tríceps', items: 'Supino 4x8\nTríceps corda 3x12' } } }, '2026-01-01');
+  const m = E.findMission(s, 'tpl-treino');
+  assert.deepEqual(m.days, [1, 4]);
+  const leve = E.logAction(s, { missionId: m.id, day: MON, now: at(MON), intensity: 'leve' });
+  const intensa = E.logAction(s, { missionId: m.id, day: MON, now: at(MON), intensity: 'intensa' });
+  assert.equal(leve.log.xp, 16); assert.equal(intensa.log.xp, 27);
+  assert.match(intensa.log.name, /Treino A — Peito e tríceps/);
+  assert.equal(intensa.log.intensity, 'intensa');
+  // frequência sem dias escolhidos → app distribui
+  const s2 = E.setModality(s, 'luta', { perWeek: 3, minutes: 60 }, '2026-01-01');
+  assert.equal(E.findMission(s2, 'tpl-mod-luta').days.length, 3);
+  // remover atividade arquiva a missão e mantém o histórico
+  const s3 = E.setModality(intensa.state, 'musculacao', null);
+  assert.equal(E.findMission(s3, 'tpl-treino').status, 'archived');
+  assert.equal(s3.logs.length, 1);
 });

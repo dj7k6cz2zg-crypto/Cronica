@@ -41,8 +41,11 @@ async function onboard(p, a) {
   await click('[data-act=onb-next]');
   for (const x of a.hard) await click(`.opt:has-text("${x}")`);
   await click('[data-act=onb-next]');
-  await click(`.chip:has-text("${a.train}")`);
-  if (a.trainDays) { for (const d of a.trainDays) await click(`.field:has-text("Em quais dias") .chip:has-text("${d}")`); await click('.chip:has-text("Experiente")'); }
+  if (a.train) {
+    await click(`[data-act=onb-mod][data-k=${a.train}]`);
+    for (const d of a.trainDays) await click(`.mod.on [data-k="training.mods.${a.train}.days"][data-v="${d}"]`);
+    await click('[data-k="training.level"][data-v=experiente]');
+  }
   await click('[data-act=onb-next]');
   for (const d of a.days) await click(`.field:has-text("Dias") .chip:has-text("${d}")`);
   for (const x of a.periods) await click(`.field:has-text("Períodos") .chip:has-text("${x}")`);
@@ -50,8 +53,7 @@ async function onboard(p, a) {
   await click('.opt:has-text("Não, a rotina")'); await click('[data-act=onb-next]');
   await click(`.field:has-text("dia normal") .chip:has-text("${a.time} min")`);
   await click('[data-act=onb-next]');
-  if (a.smoke) await click('[data-k=trackSmoke]');
-  if (a.alcohol) await click('[data-k=trackAlcohol]');
+  for (const k of a.track || []) await click(`[data-act=onb-track][data-k=${k}]`);
   await click('[data-act=onb-next]');
   if (await p.locator('.q:has-text("detalhes práticos")').count()) await click('[data-act=onb-next]');
   const sentence = await p.locator('.plan-sentence').innerText();
@@ -65,8 +67,8 @@ const getState = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('cronic
 const setState = (p, st) => p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
 const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
 
-const A = { prio: ['Hidratação', 'Alimentação', 'Sono'], easy: ['Treino'], hard: ['Hidratação'], train: '4×/sem', trainDays: ['Seg', 'Ter', 'Qui', 'Sex'], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', smoke: true, alcohol: true };
-const B = { prio: ['Foco', 'Organização', 'Recuperação'], easy: [], hard: ['Foco'], train: 'Não treino agora', days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
+const A = { prio: ['Hidratação', 'Alimentação', 'Sono'], easy: ['Treino'], hard: ['Hidratação'], train: 'musculacao', trainDays: [1, 2, 4, 5], days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'], periods: ['manhã', 'tarde'], time: '20', track: ['cigarro', 'alcool'] };
+const B = { prio: ['Foco', 'Organização', 'Recuperação'], easy: [], hard: ['Foco'], train: null, days: ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'], periods: ['noite'], time: '10' };
 
 const ctx = await mkctx();
 const p = await ctx.newPage();
@@ -146,6 +148,70 @@ await step('Subir de nível preserva o excedente e desfazer corrige', async () =
   await p.locator('[data-act=undo-confirm]').click(); await p.waitForTimeout(400);
   await p.locator('.tabbar [data-v=ficha]').click();
   assert.match(await p.locator('.attr:has-text("DISCIPLINA")').innerText(), /Nível 2[\s\S]*90\/100/);
+});
+
+await step('Treino do dia: intensidade define o XP e distribui entre atributos', async () => {
+  await p.locator('[data-act=settings]').click();
+  await p.locator('.row-btn[data-k=musculacao]').click();
+  await p.locator('[data-plan-day="2"] .pn').fill('Treino B — Costas e bíceps');
+  await p.locator('[data-plan-day="2"] .pi').fill('Puxada 4x10\nRemada 3x10');
+  await p.locator('[data-act=modality-save]').click();
+  await p.waitForTimeout(300);
+  await p.locator('[data-act=sheet-scrim]').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await p.waitForTimeout(300);
+  await p.locator('.tabbar [data-v=hoje]').click();
+  const today = await p.evaluate(() => new Date().getDay());
+  const st0 = await getState(p);
+  const m = st0.missions.find((x) => x.id === 'tpl-treino');
+  assert.ok(m.workouts?.[2]?.name, 'treino salvo na terça');
+  if (!m.days.includes(today)) { m.days.push(today); await setState(p, st0); await p.reload(); await p.waitForTimeout(300); }
+  await p.locator('.seal[data-act=complete][data-id=tpl-treino], .next [data-act=complete][data-id=tpl-treino]').first().click();
+  await p.locator('#w-int [data-pick=intensa]').click();
+  const prev = await p.locator('#w-prev').innerText();
+  assert.match(prev, /Vale 27 XP/);
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-treino.png' });
+  await p.locator('[data-act=workout-done]').click();
+  await p.waitForTimeout(1500);
+  const st = await getState(p);
+  const l = st.logs.find((x) => x.missionId === 'tpl-treino');
+  assert.equal(l.xp, 27); assert.equal(l.intensity, 'intensa');
+  assert.deepEqual(l.w, { forca: 0.7, vitalidade: 0.2, disciplina: 0.1 });
+});
+
+await step('Adicionar e remover atividade (luta) nos Ajustes', async () => {
+  await p.locator('[data-act=settings]').click();
+  await p.locator('.sheet [data-act=modality]:not(.row-btn)').click();
+  await p.locator('#md-key [data-pick=luta]').click();
+  await p.locator('#md-n [data-pick="3"]').click();
+  await p.locator('[data-act=modality-save]').click();
+  await p.waitForTimeout(400);
+  let st = await getState(p);
+  const luta = st.missions.find((x) => x.id === 'tpl-mod-luta');
+  assert.equal(luta.status, 'active'); assert.equal(luta.days.length, 3);
+  assert.ok(await p.locator('.row-btn[data-k=luta]').count(), 'volta aos Ajustes mostrando a luta');
+  await p.locator('.row-btn[data-k=luta]').click();
+  await p.locator('[data-act=modality-remove]').click();
+  await p.waitForTimeout(400);
+  st = await getState(p);
+  assert.equal(st.missions.find((x) => x.id === 'tpl-mod-luta').status, 'archived');
+  await p.locator('[data-act=track][data-k=doce]').click();
+  await p.waitForTimeout(300);
+  st = await getState(p);
+  assert.equal(st.missions.find((x) => x.id === 'tpl-resist-doce').status, 'active');
+  await p.locator('[data-act=sheet-scrim]').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await p.waitForTimeout(300);
+  await p.locator('.tabbar [data-v=hoje]').click();
+  assert.ok(await p.locator('.qbtn[data-act=impulses]').count(), 'com 3 vontades, um botão agrupado');
+  await p.locator('.qbtn[data-act=impulses]').click();
+  await p.locator('.sheet [data-act=quick][data-id=tpl-resist-doce]').click();
+  await p.waitForTimeout(500);
+  st = await getState(p);
+  assert.ok(st.logs.some((x) => x.missionId === 'tpl-resist-doce'));
+  // ao desativar, volta a ter botões diretos
+  await p.locator('[data-act=settings]').click();
+  await p.locator('[data-act=track][data-k=doce]').click();
+  await p.locator('[data-act=sheet-scrim]').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await p.waitForTimeout(300);
 });
 
 await step('Importar o mesmo backup duas vezes não duplica', async () => {

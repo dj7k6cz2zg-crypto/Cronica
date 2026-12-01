@@ -11,18 +11,38 @@ export function reduced() {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export function stamp(el) {
-  if (!el || reduced()) return;
-  el.classList.remove('stamped');
+function restart(el, cls) {
+  el.classList.remove(cls);
   void el.offsetWidth;
-  el.classList.add('stamped');
+  el.classList.add(cls);
+}
+
+export function stamp(el) {
+  if (el && !reduced()) restart(el, 'stamped');
 }
 
 export function shake(el) {
+  if (el && !reduced()) restart(el, 'shake');
+}
+
+// Faíscas douradas saindo do selo.
+export function burst(el, n = 12) {
   if (!el || reduced()) return;
-  el.classList.remove('shake');
-  void el.offsetWidth;
-  el.classList.add('shake');
+  const r = el.getBoundingClientRect();
+  const root = document.getElementById('fx-root');
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('i');
+    s.className = 'spark';
+    const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+    const d = 28 + Math.random() * 26;
+    s.style.left = r.left + r.width / 2 + 'px';
+    s.style.top = r.top + r.height / 2 + 'px';
+    s.style.setProperty('--dx', Math.cos(a) * d + 'px');
+    s.style.setProperty('--dy', Math.sin(a) * d + 'px');
+    s.style.animationDelay = Math.random() * 60 + 'ms';
+    root.appendChild(s);
+    setTimeout(() => s.remove(), 800);
+  }
 }
 
 export function floatXP(el, text) {
@@ -37,45 +57,50 @@ export function floatXP(el, text) {
   setTimeout(() => f.remove(), 1200);
 }
 
-// Anima a barra do atributo usando o XP real: se passar do limite, enche até
-// o fim, celebra e recomeça do zero até o excedente.
+export function countUp(el, from, to, ms = 650, fmt = (v) => v) {
+  if (!el) return;
+  if (reduced() || from === to) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / ms);
+    const e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmt(Math.round(from + (to - from) * e));
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Barra do atributo com o XP real: se passar do limite, enche, celebra e recomeça.
 export async function animateBar(barEl, lvEl, before, after, onLevel) {
   const b = levelInfo(before), a = levelInfo(after);
   const set = (pct, info) => {
     barEl.style.width = (pct * 100).toFixed(1) + '%';
     if (lvEl) lvEl.textContent = `Nv ${info.level} · ${info.into}/${XP_PER_LEVEL}`;
   };
+  const snap = (w) => { barEl.style.transition = 'none'; barEl.style.width = w; void barEl.offsetWidth; barEl.style.transition = ''; };
   if (reduced()) {
     set(a.pct, a);
-    if (a.level > b.level && onLevel) await onLevel(a.level);
+    if (a.level > b.level && onLevel) for (let lv = b.level + 1; lv <= a.level; lv++) await onLevel(lv);
     return;
   }
-  barEl.style.transition = 'none';
-  set(b.pct, b);
-  void barEl.offsetWidth;
-  barEl.style.transition = '';
-  await wait(120);
+  snap((b.pct * 100).toFixed(1) + '%');
+  await wait(140);
   if (a.level > b.level) {
     for (let lv = b.level; lv < a.level; lv++) {
       barEl.style.width = '100%';
       if (lvEl) lvEl.textContent = `Nv ${lv} · ${XP_PER_LEVEL}/${XP_PER_LEVEL}`;
+      barEl.parentElement?.classList.add('full');
       await wait(650);
+      barEl.parentElement?.classList.remove('full');
       if (onLevel) await onLevel(lv + 1);
-      barEl.style.transition = 'none';
-      barEl.style.width = '0%';
-      void barEl.offsetWidth;
-      barEl.style.transition = '';
+      snap('0%');
       await wait(60);
     }
     set(a.pct, a);
   } else if (a.level < b.level) {
-    // Desfazer que volta um nível: esvazia e reaparece no nível anterior.
     barEl.style.width = '0%';
     await wait(450);
-    barEl.style.transition = 'none';
-    barEl.style.width = '100%';
-    void barEl.offsetWidth;
-    barEl.style.transition = '';
+    snap('100%');
     await wait(40);
     set(a.pct, a);
   } else set(a.pct, a);
@@ -88,8 +113,7 @@ export function levelUp(title, sub) {
     const el = document.createElement('div');
     el.className = 'levelup';
     el.setAttribute('role', 'alert');
-    const petals = Array.from({ length: 8 }, (_, i) =>
-      `<path class="petal" style="--r:${i * 45}deg" d="M115 58 L128 92 L115 104 L102 92 Z"/>`).join('');
+    const petals = Array.from({ length: 8 }, (_, i) => `<path class="petal" style="--r:${i * 45}deg" d="M115 58 L128 92 L115 104 L102 92 Z"/>`).join('');
     const runes = Array.from({ length: 12 }, (_, i) => {
       const a = (i * 30 * Math.PI) / 180, x = 115 + Math.cos(a) * 96, y = 115 + Math.sin(a) * 96;
       const g = ['M-4 -5 L0 5 L4 -5', 'M-4 5 L0 -5 L4 5 M-2 0 H2', 'M0 -6 V6 M0 -2 L4 -5', 'M-4 -4 L4 4 M4 -4 L-4 4'][i % 4];
@@ -114,7 +138,13 @@ export function levelUp(title, sub) {
       <div class="sub">${sub?.text ?? 'Toque para continuar'}</div>
     </div>`;
     let done = false;
-    const close = () => { if (done) return; done = true; el.remove(); resolve(); };
+    const close = () => {
+      if (done) return;
+      done = true;
+      if (reduced()) { el.remove(); resolve(); return; }
+      el.classList.add('out');
+      setTimeout(() => { el.remove(); resolve(); }, 220);
+    };
     el.addEventListener('click', close);
     root.appendChild(el);
     setTimeout(close, reduced() ? 1800 : 2600);
