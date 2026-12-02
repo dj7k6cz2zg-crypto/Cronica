@@ -429,7 +429,6 @@ export function makeMission(o) {
   if (typeof o.favorite === 'string' && o.favorite.trim()) m.favorite = o.favorite.trim().slice(0, 120);
   if (isDayKey(o.trialUntil)) m.trialUntil = o.trialUntil;
   if (typeof o.because === 'string' && o.because) m.because = o.because.slice(0, 160);
-  if (typeof o.short === 'string' && o.short) m.short = o.short.slice(0, 24);
   if (Array.isArray(o.off)) m.off = o.off.filter((x) => x && isDayKey(x.from)).map((x) => ({ from: x.from, ...(isDayKey(x.to) ? { to: x.to } : {}) })).slice(-20);
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
   m.xp = missionXP({ ...m, xp: m.xp ?? o.xp });
@@ -690,21 +689,6 @@ export function logAction(state0, opts) {
         log = { ...base, id: uid('l'), type: 'extra', xp: 0 };
       }
       state.logs.push(log);
-    } else if (m.card === 't-curto') {
-      // Sessão curta no dia apertado: conclui o treino planejado de hoje como versão menor.
-      const sess = state.missions.find((x) => x.status === 'active' && x.area === 'treino' && x.id !== m.id && x.activity && ACTIVITIES[x.activity]?.group === 'exercicio'
-        && x.template !== 'caminhada' && isScheduled(state, x, day) && !completionOf(state, x.id, day));
-      const minutes = Math.max(1, Number(opts.minutes) || m.minutes || 20);
-      if (sess) {
-        const id = `c:${sess.id}:${day}`;
-        log = { ...base, id, missionId: sess.id, name: `${sess.name} · versão curta`, activity: sess.activity, minutes, type: 'small', xp: activityXP(sess.activity, Math.min(minutes, sess.minutes || minutes), opts.intensity), ...(opts.intensity ? { intensity: opts.intensity } : {}) };
-        const r = budgetRule(sess.activity, log.xp); if (r) log.rule = r;
-      } else {
-        // Sem treino planejado pendente hoje: fica no histórico, sem XP (treino além do plano não rende mais).
-        log = { ...base, id: uid('l'), type: 'extra', xp: 0, minutes };
-      }
-      state.logs.push(log);
-      if (log.rule) rebalance(state, day, log.rule.group);
     } else if (m.kind === 'habit') {
       log = { ...base, id: uid('l'), type: 'habit', xp: 0, rule: m.rule || { group: 'h:' + m.id, xp: missionXP(m), cap: 1 } };
       // Vontade vencida com uma troca: a troca vira um registro próprio, com o efeito dela.
@@ -1966,7 +1950,7 @@ export function applyPlan(state0, plan, profile) {
   return state;
 }
 
-export const UPGRADED = 6;
+export const UPGRADED = 7;
 // Atualiza dados salvos por versões anteriores do Crônica (perfil e missões).
 export function upgradeState(st) {
   if (!st || st.upgraded === UPGRADED) return st;
@@ -1984,8 +1968,9 @@ export function upgradeState(st) {
   // 5 → 6: sem termos de sistema nos textos; dias de cigarro/álcool seguem o perfil.
   for (const m of s.missions) {
     if (typeof m.because === 'string') m.because = m.because.replace(/^Em manutenção: (.*?)\.?$/, 'Já é seu: $1. Fica opcional e ainda rende XP.');
-    if (m.card === 't-curto' && !m.short) m.short = 'Treino curto';
   }
+  // 6 → 7: a "sessão curta" virou escolher um tempo menor ao concluir o treino.
+  for (const m of s.missions) if ((m.card === 't-curto' || m.template === 't-curto') && m.status === 'active') m.status = 'archived';
   s.upgraded = UPGRADED;
   return s;
 }
@@ -2089,8 +2074,8 @@ export function cardBase(c, p0) {
   const time = c.time === 'screens' ? toTime(toMin(p.sleep || '23:00') - 45) : c.time === 'wake' ? p.wake || null : null;
   return {
     id: `tpl-${c.id}`, template: c.id, card: c.id, trail: c.trail, area: TRAILS[c.trail].area,
-    kind: c.quick ? 'habit' : 'scheduled', quick: !!c.quick, activity: c.activity, ...(c.minutes ? { minutes: c.minutes } : {}),
-    ...(c.short ? { short: c.short } : {}), name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : place || c.criterion, days: c.quick ? ALL_DAYS : days,
+    kind: 'scheduled', activity: c.activity, ...(c.minutes ? { minutes: c.minutes } : {}),
+    name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : place || c.criterion, days,
     period: c.period || 'qualquer', ...(time ? { time } : {}), reason: c.why, adaptive: 'adjust',
   };
 }
@@ -2193,7 +2178,7 @@ export function weeklyCard(state, today = dayKey()) {
   const trails = relevantTrails(p);
   const tDays = trainingDays(p);
   const hasTrain = tDays.length > 0, hasRest = hasTrain && tDays.length < 7;
-  const cands = CARDS.filter((c) => !c.ref && !c.quick && trails.includes(c.trail) && trackOk(p, c.trail) && !active.has(c.id)
+  const cands = CARDS.filter((c) => !c.ref && trails.includes(c.trail) && trackOk(p, c.trail) && !active.has(c.id)
     && !p.declined.includes(c.id) && !recent.has(c.id) && (hasTrain || c.days !== 'train') && (hasRest || c.days !== 'rest'));
   if (!cands.length) return null;
   const obT = new Set(Object.keys(p.obstacles));

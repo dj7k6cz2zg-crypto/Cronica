@@ -939,9 +939,9 @@ test('experiência e local mudam a proposta de treino e as cartas', () => {
   assert.equal(acad.activity, 'musculacao'); assert.equal(acad.minutes, 45);
   const rua = tr({ place: 'ar-livre' });
   assert.equal(rua.activity, 'corrida');
-  const curto = (place) => E.cardBase(E.CARD['t-curto'], { ...base, place }).criterion;
-  assert.notEqual(curto('casa'), curto('academia'));
-  assert.match(curto('casa'), /em casa/);
+  const gosto = (place) => E.cardBase(E.CARD['m-gosto'], { ...base, place }).criterion;
+  assert.notEqual(gosto('casa'), gosto('ar-livre'));
+  assert.match(gosto('casa'), /Em casa/);
   assert.equal(E.normProfile({ experience: 'x', place: 'lua' }).experience, undefined);
 });
 
@@ -963,16 +963,14 @@ test('auditoria 3.0: treino informado não some, sessão curta não paga em dobr
     const p = { goals, experience: 'regular', workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 45 } } } };
     assert.ok(E.generatePlan(p, MON).missions.some((m) => m.id === 'tpl-treino'), goals.join());
   }
-  // sessão curta: versão menor do treino de hoje; depois do treino feito, sem XP extra
+  // dia apertado: treino com tempo menor conta como feito; não existe botão extra de "sessão curta"
   const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [weekday(MON)], minutes: 45 } } }, onboarded: true };
-  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -3)), p);
-  s = E.addCard(s, 't-curto', addDays(MON, -3));
-  const short = E.logAction(s, { missionId: 'tpl-t-curto', day: MON, now: at(MON, 12) });
-  assert.equal(short.log.type, 'small'); assert.equal(short.log.missionId, 'tpl-treino');
-  assert.equal(E.dayStatus(short.state, E.findMission(short.state, 'tpl-treino'), MON, MON), 'menor', 'conta como feito');
-  const done = E.logAction(s, { missionId: 'tpl-treino', day: MON, now: at(MON, 7) });
-  const extra = E.logAction(done.state, { missionId: 'tpl-t-curto', day: MON, now: at(MON, 12) });
-  assert.equal(extra.log.xp, 0, 'treino além do planejado não rende mais');
+  const s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -3)), p);
+  const short = E.logAction(s, { missionId: 'tpl-treino', day: MON, now: at(MON, 12), minutes: 20 });
+  assert.equal(E.dayStatus(short.state, E.findMission(short.state, 'tpl-treino'), MON, MON), 'concluida');
+  assert.ok(!E.CARD['t-curto']);
+  const old = E.upgradeState({ ...s, upgraded: 6, missions: [...s.missions, E.makeMission({ id: 'tpl-t-curto', template: 't-curto', kind: 'habit', activity: 'funcional', name: 'Sessão curta', createdDay: MON })] });
+  assert.ok(old.missions.every((m) => m.status !== 'active' || m.id !== 'tpl-t-curto'));
   // dia sem: "passei sem" só à noite; "fumei" a qualquer hora, 0 XP
   const q = { goals: ['parar'], track: { cigarro: true } };
   const t = E.applyPlan(E.emptyState(), E.generatePlan(q, addDays(MON, -2)), q);

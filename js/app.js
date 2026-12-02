@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.3';
+const VERSION = '3.0.4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -140,7 +140,7 @@ function weightText(w) {
 
 // ------------------------------------------------------------------ Hoje
 
-const shortName = (m) => (m.impulse ? E.IMPULSES[m.impulse].short : m.short || m.name);
+const shortName = (m) => (m.impulse ? E.IMPULSES[m.impulse].short : m.name);
 
 // Barra de baixo: só o que não está no checklist (vontades, atividade extra, boa escolha).
 function renderDock() {
@@ -784,7 +784,7 @@ function workoutSheet(id) {
     ${items.length ? `<div class="checklist mt">${items.map((t) => `<button class="check-row">${ic('check', 'sm')}<span>${esc(t)}</span></button>`).join('')}</div>` : ''}
     <div class="field"><span>Duração</span>${chipsHTML('w-min', [...new Set([...DURATIONS, mins])].sort((a, b) => a - b), mins, (v) => `${v} min`)}</div>
     <div class="field"><span>Intensidade</span>${intensityHTML('moderada')}</div>
-    ${m.minutes ? `<p class="tiny muted">O XP conta até o tempo planejado (${m.minutes} min): treinar além do plano não rende mais.</p>` : ''}
+    ${m.minutes ? `<p class="tiny muted">Dia apertado? Escolha um tempo menor: ainda conta como treino feito. O XP conta até o tempo planejado (${m.minutes} min).</p>` : ''}
     <p class="preview" id="w-prev"></p>
     <button class="btn block mt" data-act="workout-done" data-id="${m.id}">${ic('check')} Concluir treino</button>`, (sh) => {
     const upd = () => {

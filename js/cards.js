@@ -10,8 +10,6 @@
 //   tags      'contexto' (levar o hábito a outro lugar) ou 'corrido' (versão para dias apertados)
 //   ask       o que perguntar ao concluir (fica no Grimório)
 //   alt       versão para quem informou mobilidade limitada
-//   quick     registro rápido (não entra na quest diária)
-//   short     nome curto para o botão de registro rápido
 //   src       fonte em SOURCES (a fonte sustenta o "why", não o XP)
 
 export const SOURCES = {
@@ -111,10 +109,6 @@ export const CARDS = [
   { id: 't-revisao', trail: 'treino', name: 'Revise a semana de treino', activity: 'organizacao', days: 'weekly', period: 'noite',
     criterion: 'Olhe o que fez na semana e decida uma coisa para manter e uma para ajustar.', ask: { label: 'O que vai manter?', kind: 'text' },
     why: 'Acompanhar quanto e com que intensidade você treina ajuda a progredir sem exagero.', src: 'guiaAtividade' },
-  { id: 't-curto', trail: 'treino', name: 'Sessão curta de 20 min no dia apertado', activity: 'funcional', minutes: 20, days: 'train', period: 'qualquer', tags: ['corrido'], quick: true, short: 'Treino curto',
-    criterion: 'Quando o dia apertar, 20 minutos da sua sessão em vez de nada: conta como versão curta do treino de hoje.',
-    byPlace: { casa: 'Quando o dia apertar, 20 min em casa: agachamento, flexão (pode ser na parede), prancha e polichinelo, em circuito.', academia: 'Quando o dia apertar, 20 min na academia: os 3 exercícios principais do seu treino, sem acessórios.', 'ar-livre': 'Quando o dia apertar, 20 min ao ar livre: caminhada rápida ou trote leve, no seu ritmo.' },
-    why: 'Fazer alguma atividade é melhor que nenhuma; dá para somar em blocos menores.', src: 'guiaAtividade' },
 
   // ---------------- Sono
   { id: 's-desacelerar', trail: 'sono', ref: 'sono', name: 'Inicie a desaceleração',
@@ -202,7 +196,7 @@ export const OBSTACLES = {
     { k: 'ja', label: 'Já me movimento bastante', keep: ['caminhada'], low: true },
   ],
   treino: [
-    { k: 'falta', label: 'Falto aos treinos', cards: ['t-curto'] },
+    { k: 'falta', label: 'Falto aos treinos', cards: ['t-sessao'] },
     { k: 'exagero', label: 'Exagero e fico moído', cards: ['t-descanso'] },
     { k: 'evolucao', label: 'Não sei se estou evoluindo', cards: ['t-esforco', 't-revisao'] },
     { k: 'ja', label: 'Treino com regularidade', low: true },
