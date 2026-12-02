@@ -21,6 +21,7 @@ export const SOURCES = {
   smokeDeslize: { label: 'Smokefree.gov — Slips and Relapses', url: 'https://smokefree.gov/stay-smokefree-good/stick-with-it/slips-relapses' },
   niaaaDicas: { label: 'NIAAA Rethinking Drinking — Tips to try', url: 'https://rethinkingdrinking.niaaa.nih.gov/thinking-about-change/tips-try' },
   niaaaGuia: { label: 'NIAAA — Rethinking Drinking (PDF)', url: 'https://www.niaaa.nih.gov/sites/default/files/publications/NIAAA_RethinkingDrinking.pdf' },
+  medlineAlcool: { label: 'MedlinePlus (NIH) — How to stop drinking', url: 'https://medlineplus.gov/ency/patientinstructions/000857.htm' },
   caps: { label: 'Ministério da Saúde — CAPS (Centros de Atenção Psicossocial)', url: 'https://www.gov.br/saude/pt-br/composicao/saes/desmad/raps/caps' },
   gollwitzer: { label: 'Gollwitzer (1999), Implementation intentions — American Psychologist', url: 'https://doi.org/10.1037/0003-066X.54.7.493' },
   mark2008: { label: 'Mark, Gudith & Klocke (2008), The cost of interrupted work — CHI', url: 'https://doi.org/10.1145/1357054.1357072' },
@@ -69,7 +70,7 @@ export const CARDS = [
     why: 'Decidir antes evita depender do que estiver à mão quando a fome aperta.', src: 'guiaAlimentar' },
   { id: 'a-compras', trail: 'alimentacao', name: 'Planeje as compras das refeições da semana', activity: 'organizacao', days: 'weekly', period: 'tarde',
     criterion: 'Liste 3 refeições reais da semana e os ingredientes que faltam para elas.',
-    why: 'Planejar o tempo e as compras dá à alimentação o espaço que ela merece (passo 8 do Guia).', src: 'guiaAlimentar' },
+    why: 'O Guia recomenda planejar o uso do tempo para dar à alimentação o espaço que ela merece (passo 8); listar as compras das refeições da semana é parte desse planejamento.', src: 'guiaAlimentar' },
   { id: 'a-aproveitar', trail: 'alimentacao', name: 'Use o que já tem em casa numa refeição escolhida', activity: 'alimentacao', days: 'weekly', period: 'noite',
     criterion: 'Escolha uma refeição da semana e monte o prato com o que já está na geladeira, antes de comprar mais.', ask: { label: 'O que você aproveitou?', kind: 'text' },
     why: 'Planejar as refeições é um dos passos do Guia; decidir qual delas usa o que já está em casa é esse planejamento na prática.', src: 'guiaAlimentar' },
@@ -79,19 +80,20 @@ export const CARDS = [
 
   // ---------------- Movimento no dia
   { id: 'm-levantar', trail: 'movimento', name: 'Interrompa o tempo sentado', activity: 'movimento', days: 'work', period: 'tarde', tags: ['corrido'],
-    criterion: 'Depois de um período longo sentado, levante e se mova por 3 minutos.',
-    alt: { name: 'Interrompa o tempo parado', criterion: 'Depois de um período longo na mesma posição, 3 minutos movendo braços, ombros e tronco, como for confortável.' },
-    why: 'Diminuir o tempo sentado também conta para a saúde, além da atividade física.', src: 'guiaAtividade' },
+    criterion: 'A cada hora sentado, levante e se mova por uns 5 minutos: buscar água, ir ao banheiro, alongar.',
+    alt: { name: 'Interrompa o tempo parado', criterion: 'A cada hora na mesma posição, uns 5 minutos movendo braços, ombros e tronco, como for confortável.' },
+    why: 'O Guia recomenda reduzir o tempo sentado e, quando não der para evitar, se movimentar alguns minutos a cada hora.', src: 'guiaAtividade' },
   { id: 'm-trecho', trail: 'movimento', name: 'Faça a pé um trecho viável do trajeto', activity: 'movimento', days: 'work', period: 'manha', tags: ['contexto'],
     criterion: 'Um ponto antes, a escada em vez do elevador, ou o caminho a pé até a padaria.',
     alt: { name: 'Faça um trecho do trajeto por conta própria', criterion: 'Um trecho que seja viável para você, no seu ritmo e do seu jeito de se deslocar.' },
-    why: 'Deslocar-se a pé ou de bicicleta também é atividade física.', src: 'guiaAtividade' },
+    why: 'O Guia conta o deslocamento (a pé, de bicicleta, patins ou patinete sem motor) como um dos domínios da atividade física.', src: 'guiaAtividade' },
   { id: 'm-intervalo', trail: 'movimento', name: 'Movimente-se 10 min no intervalo', activity: 'movimento', days: 'work', period: 'tarde',
     criterion: 'No intervalo do trabalho, 10 minutos andando, subindo escada ou alongando.',
     alt: { name: 'Alongue-se 10 min no intervalo', criterion: 'Dez minutos de alongamento ou mobilidade sentado, no seu limite de conforto.' },
     why: 'Atividade física pode ser somada em períodos curtos ao longo do dia.', src: 'guiaAtividade' },
   { id: 'm-gosto', trail: 'movimento', name: 'Reserve 20 min para uma atividade de que gosta', activity: 'movimento', days: 'off', period: 'qualquer',
-    criterion: 'Dança, bicicleta, bola, piscina, passeio com o cachorro — o que for prazeroso para você.', ask: { label: 'O que você fez?', kind: 'text', favorite: true },
+    criterion: 'Dança, bicicleta, bola, piscina, passeio com o cachorro — o que for prazeroso para você.',
+    byPlace: { casa: 'Em casa: dançar uma playlist, um vídeo de exercício que você curta, brincar com as crianças ou o cachorro.', 'ar-livre': 'Ao ar livre: bicicleta, trilha, bola, nadar ou passear com o cachorro.' }, ask: { label: 'O que você fez?', kind: 'text', favorite: true },
     why: 'Escolher atividades de que você gosta ajuda a manter a prática.', src: 'guiaAtividade' },
 
   // ---------------- Treino e recuperação
@@ -99,7 +101,7 @@ export const CARDS = [
     why: 'Adultos: ao menos 150 min por semana de atividade moderada, e fortalecimento muscular.', src: 'guiaAtividade' },
   { id: 't-esforco', trail: 'treino', name: 'Anote um exercício e o esforço que sentiu', activity: 'registroTreino', days: 'train', period: 'noite', tags: ['contexto'],
     criterion: 'Depois do treino: um exercício e o esforço de 0 a 10 (5–6 = moderado, dá para conversar com algum esforço).', ask: { label: 'Exercício e esforço', kind: 'rpe' },
-    why: 'A percepção de esforço é um jeito simples de acompanhar a intensidade.', src: 'guiaAtividade' },
+    why: 'A escala de esforço de 0 a 10 é um jeito simples de acompanhar a intensidade: 5–6 é moderado, quando ainda dá para conversar, com dificuldade.', src: 'guiaAtividade' },
   { id: 't-descanso', trail: 'treino', name: 'Cumpra o descanso previsto', activity: 'descanso', days: 'rest', period: 'noite',
     criterion: 'Dia sem treino pesado. Caminhada leve ou alongamento valem; repetir o treino não.',
     why: 'Recuperação faz parte do plano. Aqui o XP é pelo descanso — treino além do planejado não ganha mais.', src: 'guiaAtividade' },
@@ -108,6 +110,7 @@ export const CARDS = [
     why: 'Acompanhar quanto e com que intensidade você treina ajuda a progredir sem exagero.', src: 'guiaAtividade' },
   { id: 't-curto', trail: 'treino', name: 'Sessão curta de 20 min no dia apertado', activity: 'funcional', minutes: 20, days: 'train', period: 'qualquer', tags: ['corrido'], optional: true,
     criterion: 'Quando o dia apertar, 20 minutos da sua sessão em vez de nada.',
+    byPlace: { casa: 'Quando o dia apertar, 20 min em casa: agachamento, flexão (pode ser na parede), prancha e polichinelo, em circuito.', academia: 'Quando o dia apertar, 20 min na academia: os 3 exercícios principais do seu treino, sem acessórios.', 'ar-livre': 'Quando o dia apertar, 20 min ao ar livre: caminhada rápida ou trote leve, no seu ritmo.' },
     why: 'Fazer alguma atividade é melhor que nenhuma; dá para somar em blocos menores.', src: 'guiaAtividade' },
 
   // ---------------- Sono
@@ -169,6 +172,7 @@ export const CARDS = [
 
 // Aviso para quem bebe muito há bastante tempo (aparece ao acompanhar álcool).
 export const ALCOHOL_CARE = 'Se você bebe muito, todos os dias, há bastante tempo, parar de repente pode causar abstinência perigosa. Antes de interromper, procure um médico ou o CAPS AD da sua cidade (no SUS; pergunte na UBS ou ligue 136, a central de informações do SUS).';
+export const ALCOHOL_CARE_SRC = ['medlineAlcool', 'caps'];
 
 // "O que costuma atrapalhar?" — por trilha. cards: cartas que respondem a esse obstáculo;
 // keep: o item vai para manutenção (já é hábito); low: baixa a prioridade da trilha.

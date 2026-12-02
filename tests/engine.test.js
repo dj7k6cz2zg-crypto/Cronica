@@ -884,3 +884,62 @@ test('atualizar dados antigos preserva perfil, histórico, atributos, missões p
   const bk = E.parseBackup(JSON.stringify(E.makeBackup(up)));
   assert.ok(bk.ok); assert.deepEqual(E.totals(bk.state), before);
 });
+
+test('carta da semana: varia ao longo das semanas, respeita recusas e tem semana de teste', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { hidratacao: ['esquece'] }, onboarded: true };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  const seen = new Set();
+  let t = s;
+  for (let w = 0; w < 6; w++) {
+    const d = addDays(MON, 7 * w);
+    const c = E.weeklyCard(t, d);
+    assert.ok(c, `semana ${w}`);
+    assert.ok(!seen.has(c.id), 'não repete em 6 semanas');
+    seen.add(c.id);
+    t = E.answerWeekCard(t, c.id, 'dismiss', d);
+    assert.equal(E.weeklyCard(t, d), null, 'uma por semana');
+  }
+  // "outra" mostra outra carta na mesma semana; aceitar entra por 7 dias de teste
+  const c1 = E.weeklyCard(s, MON);
+  s = E.answerWeekCard(s, c1.id, 'other', MON);
+  const c2 = E.weeklyCard(s, MON);
+  assert.notEqual(c2.id, c1.id);
+  s = E.answerWeekCard(s, c2.id, 'accept', MON);
+  const m = E.findMission(s, `tpl-${c2.id}`);
+  assert.equal(m.status, 'active'); assert.equal(m.trialUntil, addDays(MON, 6));
+  assert.equal(E.trialsEnded(s, addDays(MON, 6)).length, 0);
+  assert.equal(E.trialsEnded(s, addDays(MON, 7))[0].id, m.id);
+  assert.ok(!E.findMission(E.endTrial(s, m.id, true), m.id).trialUntil);
+  assert.equal(E.findMission(E.endTrial(s, m.id, false), m.id).status, 'archived');
+  // recusada não aparece como carta da semana
+  const d = E.declineMission(s, m.id);
+  for (let w = 1; w < 10; w++) assert.notEqual(E.weeklyCard(d, addDays(MON, 7 * w))?.id, c2.id);
+  assert.deepEqual(E.parseBackup(JSON.stringify(E.makeBackup(s))).state.weekCards.map((x) => x.id), [c1.id, c2.id]);
+});
+
+test('capítulo da semana combina ações escolhidas de trilhas diferentes', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { hidratacao: ['esquece'], alimentacao: ['fora'] } };
+  const s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p); // sem semana anterior falhada (senão o capítulo é de retomada)
+  const c = E.suggestChallenge(s, MON);
+  const a = E.findMission(s, c.a), b = E.findMission(s, c.b);
+  assert.equal(c.type, 'variedade');
+  assert.notEqual(E.trailOf(a), E.trailOf(b));
+  assert.ok(a.card || a.because);
+  assert.match(E.challengeText(s, c), /em 2 dias/);
+});
+
+test('experiência e local mudam a proposta de treino e as cartas', () => {
+  const base = { goals: ['gordura'], workDays: [1, 2, 3, 4, 5] };
+  const tr = (x) => E.generatePlan({ ...base, ...x }, MON).missions.find((m) => m.area === 'treino' && m.activity !== 'caminhada' && m.id.startsWith('tpl-mod') || m.id === 'tpl-treino');
+  const ini = tr({ experience: 'inicio', place: 'casa' });
+  assert.equal(ini.activity, 'funcional'); assert.equal(ini.minutes, 30); assert.equal(ini.days.length, 2);
+  assert.match(ini.reason, /começando agora/);
+  const acad = tr({ experience: 'regular', place: 'academia' });
+  assert.equal(acad.activity, 'musculacao'); assert.equal(acad.minutes, 45);
+  const rua = tr({ place: 'ar-livre' });
+  assert.equal(rua.activity, 'corrida');
+  const curto = (place) => E.cardBase(E.CARD['t-curto'], { ...base, place }).criterion;
+  assert.notEqual(curto('casa'), curto('academia'));
+  assert.match(curto('casa'), /em casa/);
+  assert.equal(E.normProfile({ experience: 'x', place: 'lua' }).experience, undefined);
+});

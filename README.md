@@ -63,6 +63,10 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Recaída**: registrar “fumei” ou “bebi” vale 0 XP e não apaga nada (antes custava −10/−6; registros antigos ficam como estavam). Vencer a vontade continua limitado a uma recompensa por dia.
 - **Patentes** não endurecem mais as missões sozinhas, nem impõem intensidade: treino leve fica leve. Quem tinha missões endurecidas na 2.9 volta ao que o plano definia. XP de treino conta até o tempo planejado.
 - **Capítulo da semana** (o desafio semanal) e **Grimório** na Ficha: selos, etapas de domínio, estratégias e marcos, com as ações que os originaram, o que o app aprendeu dos seus registros e uma anotação sua.
+- **Carta da semana** (3.0.1): toda semana uma carta nova para experimentar por 7 dias, das trilhas que fazem sentido para você (preferindo as dos seus obstáculos). Não repete nas 6 semanas seguintes nem traz o que você recusou. No fim do teste, você decide se ela fica. Em Hoje aparece um convite por vez: fim de teste, evolução de domínio, carta da semana ou revisão.
+- **Capítulo da semana** sugere combinar ações que você escolheu, de trilhas diferentes (ex.: água na primeira pausa em 2 dias e vegetal em 2 dias).
+- **Experiência e local do treino** (cadastro e “O que costuma atrapalhar”): começando, retomando ou regular; em casa, academia, ao ar livre ou varia. Mudam a proposta inicial (ex.: começando em casa → funcional 2× de 30 min) e o texto das cartas de treino.
+- Quem acompanha álcool vê o aviso de cuidado com fontes (MedlinePlus/NIH e CAPS do Ministério da Saúde).
 - XP, patentes, prazos e emblemas são **regras de jogo**, não recomendações de saúde.
 
 ## Quests, patentes e marcos

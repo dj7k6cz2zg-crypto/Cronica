@@ -10,9 +10,9 @@ import {
   dayKey, addDays, weekday, weekStart, diffDays, isDayKey, uid, hash, clone,
   fmtDays, periodOf, stripAccents, pad,
 } from './util.js';
-import { CARDS, CARD, REF_CARD, TRAILS, OBSTACLES, SOURCES, TEMPLATE_TRAIL, ALCOHOL_CARE } from './cards.js';
+import { CARDS, CARD, REF_CARD, TRAILS, OBSTACLES, SOURCES, TEMPLATE_TRAIL, ALCOHOL_CARE, ALCOHOL_CARE_SRC } from './cards.js';
 
-export { CARDS, CARD, TRAILS, OBSTACLES, SOURCES, ALCOHOL_CARE };
+export { CARDS, CARD, TRAILS, OBSTACLES, SOURCES, ALCOHOL_CARE, ALCOHOL_CARE_SRC };
 
 export const SCHEMA = 2;
 export const XP_PER_LEVEL = 100;
@@ -426,6 +426,7 @@ export function makeMission(o) {
   if (Array.isArray(o.stageLog)) m.stageLog = o.stageLog.filter((x) => x && Number.isInteger(x.stage) && isDayKey(x.day)).map((x) => ({ stage: x.stage, day: x.day })).slice(-12);
   if (typeof o.favorite === 'string' && o.favorite.trim()) m.favorite = o.favorite.trim().slice(0, 120);
   if (o.optional) m.optional = true;
+  if (isDayKey(o.trialUntil)) m.trialUntil = o.trialUntil;
   if (typeof o.because === 'string' && o.because) m.because = o.because.slice(0, 160);
   if (Array.isArray(o.off)) m.off = o.off.filter((x) => x && isDayKey(x.from)).map((x) => ({ from: x.from, ...(isDayKey(x.to) ? { to: x.to } : {}) })).slice(-20);
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
@@ -1420,7 +1421,7 @@ export function setChallenge(state0, ws, c, today = dayKey()) {
 }
 
 export function suggestChallenge(state, today = dayKey()) {
-  const act = state.missions.filter((m) => m.status === 'active' && m.kind !== 'once' && !m.impulse);
+  const act = state.missions.filter((m) => m.status === 'active' && m.kind !== 'once' && !m.impulse && !m.maintenance);
   if (act.length < 2) return null;
   const prev = addDays(weekStart(today), -7);
   const rated = act.map((m) => ({ m, s: weekStats(state, m, prev, today) }));
@@ -1429,7 +1430,15 @@ export function suggestChallenge(state, today = dayKey()) {
     const b = rated.find((r) => r.m.id !== missed[0].m.id);
     return { type: 'retomada', a: missed[0].m.id, b: b.m.id, n: 2 };
   }
-  const [a, b] = [...act].sort((x, y) => (y.score || 0) - (x.score || 0));
+  // Capítulo com ações que você escolheu (cartas, obstáculos, rotas), de trilhas diferentes:
+  // ex.: "Beba um copo de água na primeira pausa" em 2 dias e "Inclua um vegetal" em 2 dias.
+  const byScore = [...act].sort((x, y) => (y.score || 0) - (x.score || 0));
+  const eligible = byScore.filter((m) => m.kind === 'scheduled' && trailOf(m) && m.days.length >= 2);
+  const chosen = eligible.filter((m) => m.card || m.because);
+  const ca = chosen[0] || null;
+  const cb = ca && (chosen.find((m) => trailOf(m) !== trailOf(ca)) || eligible.find((m) => trailOf(m) !== trailOf(ca)));
+  if (ca && cb) return { type: 'variedade', a: ca.id, b: cb.id, n: Math.min(2, ca.days.length, cb.days.length) };
+  const [a, b] = byScore;
   const common = a.days.filter((d) => b.days.includes(d)).length;
   if (common >= 3 || a.kind === 'habit' || b.kind === 'habit') return { type: 'dupla', a: a.id, b: b.id, n: 3 };
   return { type: 'variedade', a: a.id, b: b.id, n: 2 };
@@ -1589,6 +1598,8 @@ export function normProfile(p0) {
     }
   }
   p.obstacles = ob;
+  if (!EXPERIENCE[p.experience]) delete p.experience;
+  if (!PLACES[p.place]) delete p.place;
   p.declined = Array.isArray(p.declined) ? [...new Set(p.declined.filter((x) => typeof x === 'string'))].slice(-60) : [];
   if (p.obstaclesAsked) p.obstaclesAsked = true; else delete p.obstaclesAsked;
   return p;
@@ -1794,7 +1805,12 @@ export function generatePlan(p0, today = dayKey()) {
         return;
       }
       if (it === 'treino') {
-        if (!mods.length && g.train && !missions.some((m) => m.area === 'treino' && m.activity !== 'caminhada')) add({ ...modalityMission(p, g.train, { perWeek: 3, minutes: 45 }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: 3× por semana — ajuste em Ajustes.` }, 95 - r);
+        if (!mods.length && g.train && !missions.some((m) => m.area === 'treino' && m.activity !== 'caminhada')) {
+          const ex = EXPERIENCE[p.experience] || EXPERIENCE.regular;
+          const key = PLACES[p.place]?.train || g.train;
+          const why = [p.experience && `você está ${ex.label.toLowerCase()}`, p.place && PLACES[p.place].train && `treina ${PLACES[p.place].label.toLowerCase()}`].filter(Boolean).join(' e ');
+          add({ ...modalityMission(p, key, { perWeek: ex.perWeek, minutes: ex.minutes }), reason: `Para ${g.label.toLowerCase()}, treino é a base. Proposta inicial: ${ex.perWeek}× por semana, ${ex.minutes} min${why ? `, porque ${why}` : ''} — ajuste em Ajustes.` }, 95 - r);
+        }
         return;
       }
       addKey(bg, pick, it, 90 - i * 6 - r * 2);
@@ -1940,6 +1956,19 @@ export function upgradeState(st) {
 // ---------------------------------------------------------------- cartas, trilhas e obstáculos
 
 const TRACK_OF_TRAIL = { tabaco: 'cigarro', alcool: 'alcool' };
+
+// Experiência e local do treino: mudam a proposta inicial e as cartas de treino.
+export const EXPERIENCE = {
+  inicio: { label: 'Começando agora', perWeek: 2, minutes: 30 },
+  retomando: { label: 'Retomando depois de uma pausa', perWeek: 3, minutes: 30 },
+  regular: { label: 'Já treino com regularidade', perWeek: 3, minutes: 45 },
+};
+export const PLACES = {
+  casa: { label: 'Em casa', train: 'funcional' },
+  academia: { label: 'Academia', train: 'musculacao' },
+  'ar-livre': { label: 'Ao ar livre', train: 'corrida' },
+  misto: { label: 'Varia', train: null },
+};
 export function trailOf(m) {
   if (!m) return null;
   return m.trail || TEMPLATE_TRAIL[m.template] || (m.template?.startsWith('mod-') ? 'treino' : null);
@@ -1991,11 +2020,12 @@ export function cardBase(c, p0) {
   const rest = ALL_DAYS.filter((d) => !tDays.includes(d));
   const days = { all: ALL_DAYS, work, off: off.length ? off : [0, 6], weekly: [off.length ? off[0] : 0], train: tDays.length ? tDays : [1, 3, 5], rest: tDays.length && rest.length ? rest : [0] }[c.days] || ALL_DAYS;
   const mob = c.alt && (p.obstacles?.movimento || []).includes('mobilidade');
+  const place = c.byPlace?.[p.place];
   const time = c.time === 'screens' ? toTime(toMin(p.sleep || '23:00') - 45) : c.time === 'wake' ? p.wake || null : null;
   return {
     id: `tpl-${c.id}`, template: c.id, card: c.id, trail: c.trail, area: TRAILS[c.trail].area,
     kind: c.optional ? 'habit' : 'scheduled', quick: !!c.optional, activity: c.activity, ...(c.minutes ? { minutes: c.minutes } : {}),
-    name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : c.criterion, days: c.optional ? ALL_DAYS : days,
+    name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : place || c.criterion, days: c.optional ? ALL_DAYS : days,
     period: c.period || 'qualquer', ...(time ? { time } : {}), reason: c.why, adaptive: 'adjust',
   };
 }
@@ -2003,7 +2033,8 @@ export function cardBase(c, p0) {
 // Aplica "O que costuma atrapalhar?" ao plano. Retorna quantas cartas entraram.
 function applyObstacles(p, missions, b, add, seen, declined) {
   let n = 0;
-  const ob = p.obstacles || {};
+  const ob = { ...(p.obstacles || {}) };
+  if (p.experience === 'regular' && !(ob.treino || []).includes('ja')) ob.treino = [...(ob.treino || []), 'ja'];
   for (const [t, ks] of Object.entries(ob)) {
     if (!trackOk(p, t)) continue;
     for (const k of ks) {
@@ -2077,6 +2108,56 @@ export function swapCards(state, m) {
   const p = normProfile(state.profile);
   const active = new Set(state.missions.filter((x) => x.status === 'active').map((x) => x.template));
   return CARDS.filter((c) => c.trail === t && !c.ref && c.id !== m.card && !active.has(c.id) && !p.declined.includes(c.id) && trackOk(p, t));
+}
+
+// ---------------------------------------------------------------- carta da semana (variedade)
+
+/**
+ * Uma carta nova por semana para experimentar, das trilhas que fazem sentido para você,
+ * dando preferência às trilhas dos seus obstáculos. Não repete o que foi oferecido nas
+ * últimas 6 semanas, nem o que você recusou ou já tem.
+ */
+export function weeklyCard(state, today = dayKey()) {
+  if (!state.profile?.onboarded) return null;
+  const ws = weekStart(today);
+  const hist = state.weekCards || [];
+  if (hist.some((x) => x.ws === ws && x.status !== 'skipped')) return null;
+  const p = normProfile(state.profile);
+  const recent = new Set(hist.filter((x) => x.ws > addDays(ws, -42)).map((x) => x.id));
+  const active = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.template));
+  const trails = relevantTrails(p);
+  const hasTrain = trainingDays(p).length > 0;
+  const cands = CARDS.filter((c) => !c.ref && !c.optional && trails.includes(c.trail) && trackOk(p, c.trail) && !active.has(c.id)
+    && !p.declined.includes(c.id) && !recent.has(c.id) && (hasTrain || (c.days !== 'train' && c.days !== 'rest')));
+  if (!cands.length) return null;
+  const obT = new Set(Object.keys(p.obstacles));
+  const hard = new Set(p.hard || []);
+  const score = (c) => (obT.has(c.trail) ? 30 : 0) + (hard.has(TRAILS[c.trail].area) ? 15 : 0) + (parseInt(hash(ws + c.id), 36) % 20);
+  return cands.sort((a, b) => score(b) - score(a))[0];
+}
+/** accept: entra por 7 dias de teste · other: mostra outra · dismiss: nenhuma esta semana. */
+export function answerWeekCard(state0, cardId, answer, today = dayKey()) {
+  if (!CARD[cardId]) return state0;
+  let state = clone(state0);
+  const status = answer === 'accept' ? 'accepted' : answer === 'other' ? 'skipped' : 'dismissed';
+  state.weekCards = [...(state.weekCards || []), { ws: weekStart(today), id: cardId, status }].slice(-60);
+  if (answer === 'accept') {
+    state = addCard(state, cardId, today, { score: 78, because: 'Carta da semana: experimente por 7 dias.' });
+    const m = findMission(state, `tpl-${cardId}`);
+    if (m) m.trialUntil = addDays(today, 6);
+  }
+  return state;
+}
+export const trialsEnded = (state, today = dayKey()) => state.missions.filter((m) => m.status === 'active' && m.trialUntil && m.trialUntil < today);
+/** Fim do teste: ficar (vira missão sua) ou tirar (arquivada; pode voltar no catálogo). */
+export function endTrial(state0, mid, keep) {
+  const state = clone(state0);
+  const m = findMission(state, mid);
+  if (!m) return state0;
+  delete m.trialUntil;
+  if (keep) m.because = 'Ficou depois da semana de teste.';
+  else m.status = 'archived';
+  return state;
 }
 
 // ---------------------------------------------------------------- domínio do hábito
@@ -2441,6 +2522,7 @@ export function parseBackup(input, today = dayKey()) {
         }
       }
     }
+    if (Array.isArray(data.weekCards)) st.weekCards = data.weekCards.filter((x) => x && isDayKey(x.ws) && CARD[x.id] && ['accepted', 'skipped', 'dismissed'].includes(x.status)).map((x) => ({ ws: x.ws, id: x.id, status: x.status })).slice(-60);
     if (data.notes && typeof data.notes === 'object') st.notes = Object.fromEntries(Object.entries(data.notes).filter(([, v]) => typeof v === 'string').map(([k, v]) => [safeId(k), v.slice(0, 280)]));
     if (Array.isArray(data.marcos)) st.marcos = data.marcos.filter((k) => typeof k === 'string' && /^(frame|emblem):[a-z]+$/.test(k));
     if (FRAMES.some((f) => f.id === ds.frame)) st.settings.frame = ds.frame;
@@ -2487,6 +2569,7 @@ export function mergeState(cur0, inc, opts = {}) {
   if ((inc.tier || 0) > (cur.tier || 0)) { cur.tier = inc.tier; cur.tierHistory = inc.tierHistory || cur.tierHistory; }
   cur.marcos = [...new Set([...(cur.marcos || []), ...(inc.marcos || [])])];
   if (inc.strategies && !cur.strategies) cur.strategies = inc.strategies;
+  if (inc.weekCards && !cur.weekCards) cur.weekCards = inc.weekCards;
   if (inc.notes) cur.notes = { ...inc.notes, ...(cur.notes || {}) };
   const sealIds = new Set((cur.seals || []).map((x) => x.id));
   cur.seals = [...(cur.seals || []), ...(inc.seals || []).filter((x) => !sealIds.has(x.id))];

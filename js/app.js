@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -228,7 +228,9 @@ function viewHoje() {
   const f = E.todayFocus(state, new Date());
   if (f.main) {
     const m = f.main.m;
-    html += `<section class="card ornate focus-card"><div class="kicker">Agora${E.trailOf(m) ? ` · ${E.TRAILS[E.trailOf(m)].label}` : ''}</div>
+    const fresh = ui.lastMain && ui.lastMain !== m.id;
+    ui.lastMain = m.id;
+    html += `<section class="card ornate focus-card ${fresh ? 'swap-in' : ''}"><div class="kicker">Agora${E.trailOf(m) ? ` · ${E.TRAILS[E.trailOf(m)].label}` : ''}</div>
       <div class="checklist-card">${checkRow(f.main, d, false)}</div>
       <p class="fc-why">${esc(shortWhy(m))}</p></section>`;
   } else if (items.length && !f.quit.some((it) => it.status === 'pendente')) {
@@ -236,9 +238,13 @@ function viewHoje() {
   }
   if (f.second.length) html += `<div class="section-title"><h2>Depois</h2></div><section class="card list checklist-card">${f.second.map((it) => checkRow(it, d, false)).join('')}</section>`;
   html += f.quit.map((it) => quitCard(it, d)).join('');
-  const off = E.masteryOffers(state, d)[0];
-  const rv = off ? null : E.pendingReviews(state, d)[0]; // uma evolução ou revisão por vez
+  const trial = E.trialsEnded(state, d)[0];
+  const off = trial ? null : E.masteryOffers(state, d)[0];
+  const wc = trial || off ? null : E.weeklyCard(state, d);
+  const rv = trial || off || wc ? null : E.pendingReviews(state, d)[0]; // um convite por vez
+  if (trial) html += trialCard(trial);
   if (off) html += masteryCard(off);
+  if (wc) html += weekCardHTML(wc);
   if (f.rest.length || f.upkeep.length) {
     const open = ui.moreOpen;
     html += `<button class="more-toggle" data-act="more-toggle" aria-expanded="${!!open}">${ic(open ? 'left' : 'right', 'sm')} ${open ? 'Esconder' : 'Ver'} as outras ${f.rest.length ? plural(f.rest.length, 'missão', 'missões') + ' do dia' : ''}${f.upkeep.length ? `${f.rest.length ? ' · ' : ''}${f.upkeep.length} em manutenção` : ''}</button>`;
@@ -291,6 +297,23 @@ function shortWhy(m) {
 const stageTrack = (stage) => `<div class="stage-track">${E.STAGES.map((x, i) => `<span class="${i < stage ? 'done' : ''} ${i === stage ? 'cur' : ''}">${x.name}</span>`).join('')}</div>`;
 const EFFORT_LABEL = { tranquilo: 'fácil', ok: 'na medida', puxado: 'pesado' };
 
+function weekCardHTML(c) {
+  const t = E.TRAILS[c.trail];
+  return `<section class="card ornate week-card"><div class="kicker">Carta da semana · ${esc(t.label)}</div>
+    <div class="row mt-s"><span class="seal">${ic(E.ACTIVITIES[c.activity]?.icon || t.icon)}</span><div class="grow"><h3>${esc(c.name)}</h3><p class="small muted">${esc(c.criterion)}</p></div></div>
+    <p class="tiny muted mt-s">${esc(c.why)}</p>
+    <div class="btn-row mt"><button class="btn small" data-act="wc" data-v="accept" data-c="${c.id}">Experimentar 7 dias</button><button class="btn small ghost" data-act="wc" data-v="other" data-c="${c.id}">Outra</button><button class="btn small quiet" data-act="wc" data-v="dismiss" data-c="${c.id}">Agora não</button></div></section>`;
+}
+
+function trialCard(m) {
+  const x = E.mastery(state, m, today());
+  return `<section class="card ornate week-card"><div class="kicker">Fim da semana de teste</div>
+    <h3 class="mt-s">${esc(m.name)}</h3><p class="small">Você fez ${x.done} de ${x.planned}. Fica no seu dia?</p>
+    <div class="btn-row mt"><button class="btn small" data-act="trial" data-v="keep" data-id="${m.id}">Ficar com ela</button><button class="btn small quiet" data-act="trial" data-v="drop" data-id="${m.id}">Tirar</button></div></section>`;
+}
+
+const careHTML = () => `<div class="care mt"><p class="small">${esc(E.ALCOHOL_CARE)}</p>${E.ALCOHOL_CARE_SRC.map((k) => `<a class="tiny src" href="${esc(E.SOURCES[k].url)}" target="_blank" rel="noopener">${esc(E.SOURCES[k].label)} ↗</a>`).join('<br>')}</div>`;
+
 function masteryCard({ m, x }) {
   const next = E.STAGES[x.stage + 1];
   return `<section class="card review evo"><div class="kicker">Domínio do hábito · ${esc(m.name)}</div>
@@ -329,7 +352,8 @@ function quitCard({ m, status }) {
     <div class="btn-row mt">${resist ? `<button class="btn small" data-act="craving" data-id="${resist.id}">${ic('flame', 'sm')} Bateu vontade agora</button>` : ''}${closed ? '' : `<button class="btn small ghost" data-act="close-day" data-id="${m.id}">Fechar meu dia</button>`}</div>
     ${fav ? `<button class="chip fav mt" data-act="swap-pick" data-id="${resist.id}" data-swap="${fav.id}">★ ${esc(fav.name)}</button>` : ''}
     <p class="tiny muted mt-s">${ins.lines.map(esc).join(' ')}</p>
-    ${status === 'concluida' ? `<button class="link tiny" data-act="undo-mission" data-id="${m.id}">Desfazer fechamento</button>` : ''}</section>`;
+    ${status === 'concluida' ? `<button class="link tiny" data-act="undo-mission" data-id="${m.id}">Desfazer fechamento</button>` : ''}
+    ${k === 'alcool' ? `<button class="link tiny" data-act="alcohol-care">Bebe muito há bastante tempo? Leia antes de parar</button>` : ''}</section>`;
 }
 
 function closeDaySheet(id) {
@@ -351,6 +375,8 @@ function obstaclesSheet() {
   const p = E.normProfile(state.profile);
   openSheet(`<h1>O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O app troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” coloca o hábito em manutenção.</p>
     ${obstaclesHTML(p, 'ob-chip')}
+    <div class="ob-group"><div class="lbl">${ic('dumbbell', 'sm')} Seu treino</div><div class="chips">${Object.entries(E.EXPERIENCE).map(([k, v]) => `<button class="chip ${p.experience === k ? 'on' : ''}" data-act="ob-one" data-g="experience" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>
+      <div class="chips mt-s">${Object.entries(E.PLACES).map(([k, v]) => `<button class="chip ${p.place === k ? 'on' : ''}" data-act="ob-one" data-g="place" data-k="${k}">${esc(v.label)}</button>`).join('')}</div></div>
     <button class="btn block mt" data-act="ob-save">${ic('check')} Ajustar minhas missões</button>`);
 }
 
@@ -1624,6 +1650,8 @@ function renderOnboarding() {
             <div class="lbl">Duração típica</div>${chipSet(`training.mods.${k}.minutes`, [...new Set([30, 45, 60, 75, 90, E.ACTIVITIES[k].minutes])].sort((a, b) => a - b), c.minutes, (v) => `${v} min`, false)}
           </div>` : ''}</div>`;
       }).join('')}</div>`;
+      body += `<div class="field"><span>Sua experiência com treino</span>${chipSet('experience', Object.keys(E.EXPERIENCE), p.experience || null, (k) => E.EXPERIENCE[k].label, false)}</div>
+        <div class="field"><span>Onde costuma treinar?</span>${chipSet('place', Object.keys(E.PLACES), p.place || null, (k) => E.PLACES[k].label, false)}</div>`;
       if (Object.keys(mods).length) body += `<div class="field"><span>Quando prefere treinar?</span>${chipSet('training.period', ['manha', 'noite'], p.training.period || 'noite', { manha: 'Antes do trabalho', noite: 'Depois do trabalho' }, false)}</div>`;
       next = Object.keys(mods).length ? 'Continuar' : 'Não pratico agora';
       break;
@@ -1661,7 +1689,7 @@ function renderOnboarding() {
       hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; registrar que cedeu vale 0 XP — é informação honesta, não punição.';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
-      if (p.track.alcool) body += `<p class="small care mt">${esc(E.ALCOHOL_CARE)}</p>`;
+      if (p.track.alcool) body += careHTML();
       if (quitting) {
         hint = 'Marque um ou mais. Cada um vira um cartão diário (“Um dia sem fumar”) com o botão “Bateu vontade agora” e o “Fechar meu dia”. Registrar que cedeu vale 0 XP e não apaga nada.';
         canNext = E.TRACKABLE.some((k) => p.track[k]); canSkip = false;
@@ -1873,8 +1901,9 @@ const handlers = {
   'ob-save': () => {
     const sh = openSheetEl();
     const obstacles = {};
-    for (const c of $$('.chip.on', sh)) (obstacles[c.dataset.t] ||= []).push(c.dataset.k);
+    for (const c of $$('.chip.on[data-t]', sh)) (obstacles[c.dataset.t] ||= []).push(c.dataset.k);
     const p = { ...state.profile, obstacles, obstaclesAsked: true };
+    for (const g of ['experience', 'place']) { const c = $(`.chip.on[data-g="${g}"]`, sh); if (c) p[g] = c.dataset.k; else delete p[g]; }
     const before = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.id));
     const next = E.applyPlan(state, E.generatePlan(p, today()), p);
     const added = next.missions.filter((m) => m.status === 'active' && !before.has(m.id));
@@ -1926,13 +1955,28 @@ const handlers = {
     await A.levelUp('Domínio: Manter', { level: '★', text: `${m.name} já é seu. Espaço aberto no Hoje para um novo desafio.` });
   },
   'close-day': (t, id) => closeDaySheet(id),
+  'ob-one': (t) => { const on = t.classList.contains('on'); $$(`.chip[data-g="${t.dataset.g}"]`, openSheetEl()).forEach((c) => c.classList.toggle('on', false)); if (!on) t.classList.add('on'); },
+  'alcohol-care': () => openSheet(`<h1>Antes de parar de beber</h1>${careHTML()}<p class="small muted mt">Com acompanhamento, a interrupção é mais segura. O Crônica continua ao seu lado com as estratégias e o “Fechar meu dia”.</p>`),
+  wc: (t) => {
+    const v = t.dataset.v, c = E.CARD[t.dataset.c];
+    if (!guard('wc' + c.id)) return;
+    if (v === 'accept') A.stamp(t);
+    commit(E.answerWeekCard(state, c.id, v, today()), { delay: v === 'accept' ? 300 : 0 });
+    if (v === 'accept') toastText(`“${c.name}” entrou no seu dia por 7 dias. No fim, você decide se fica.`);
+  },
+  trial: (t, id) => {
+    const m = E.findMission(state, id);
+    commit(E.endTrial(state, id, t.dataset.v === 'keep'));
+    toastText(t.dataset.v === 'keep' ? `“${m.name}” agora é sua.` : `“${m.name}” saiu. Ela continua em Sugestões, se quiser voltar.`);
+  },
   'close-pick': (t, id) => {
     if (!guard('cd' + id)) return;
     const o = t.dataset.o;
     const r = E.closeDay(state, id, o, { day: today(), now: Date.now() });
+    const seal = $(`.quit-card:has([data-id="${id}"]) .seal`) || $('.quit-card .seal');
     closeSheet();
     if (!r.ok) { toastText(r.dup === 'relapse' ? 'Hoje já foi fechado com uma recaída registrada.' : 'O dia já está fechado.'); return; }
-    doLog({}, $(`.quit-card [data-id="${id}"]`) || $('.quit-card .seal'), r);
+    doLog({}, seal, r);
   },
   'rate-swap': (t) => {
     commit(E.rateStrategy(state, t.dataset.imp, t.dataset.swap, t.dataset.v), { noRender: true });
@@ -2155,6 +2199,7 @@ const handlers = {
   track: (t) => {
     const fromSettings = !!$('#settings-open');
     setTracking(t.dataset.k, t.dataset.on === '1');
+    if (t.dataset.k === 'alcool' && t.dataset.on === '1') { handlers['alcohol-care'](); return; }
     if (fromSettings) settingsSheet(); else if (t.dataset.close) closeSheet();
   },
 

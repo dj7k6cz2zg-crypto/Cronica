@@ -47,6 +47,8 @@ async function onboard(p, a) {
     await click(`[data-act=onb-mod][data-k=${a.train}]`);
     for (const d of a.trainDays) await click(`.mod.on [data-k="training.mods.${a.train}.days"][data-v="${d}"]`);
   }
+  if (a.exp) await click(`[data-act=onb-chip][data-k=experience][data-v=${a.exp}]`);
+  if (a.place) await click(`[data-act=onb-chip][data-k=place][data-v=${a.place}]`);
   await click('[data-act=onb-next]');
   // rotina: horários (o resto fica no padrão: seg a sex, 09:00–18:00)
   for (const [k, v] of Object.entries(a.times || {})) await p.locator(`[data-onb-input=${k}]`).fill(v);
@@ -81,7 +83,7 @@ async function resist(pg, key, swap) {
 }
 const xpOf = (st, attr) => st.logs.filter((l) => !attr || l.attr === attr).reduce((a, l) => a + l.xp, 0);
 
-const A = { goal: 'gordura', prio: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], train: 'musculacao', trainDays: [1, 2, 4, 5], times: { wake: '06:30', workStart: '08:00', workEnd: '17:30' }, track: ['cigarro', 'alcool'] };
+const A = { exp: 'regular', place: 'academia', goal: 'gordura', prio: ['hidratacao', 'alimentacao', 'sono'], easy: ['treino'], hard: ['hidratacao'], train: 'musculacao', trainDays: [1, 2, 4, 5], times: { wake: '06:30', workStart: '08:00', workEnd: '17:30' }, track: ['cigarro', 'alcool'] };
 const B = { goal: 'foco', prio: ['foco', 'organizacao', 'aprendizado'], easy: [], hard: ['foco'], train: null, times: { wake: '08:30' } };
 
 const ctx = await mkctx();
@@ -111,7 +113,11 @@ await step('Conversa inicial: voltar e pular funcionam', async () => {
   await p.locator('[data-act=onb-back]').click(); // volta ao início
 });
 
-await step('Perfil A completa o questionário', async () => { planA = await onboard(p, A); assert.match(planA.sentence, /água/); });
+await step('Perfil A completa o questionário', async () => {
+  planA = await onboard(p, A); assert.match(planA.sentence, /água/);
+  const st = await getState(p);
+  assert.equal(st.profile.experience, 'regular'); assert.equal(st.profile.place, 'academia');
+});
 
 await step('Perfil B recebe plano diferente', async () => {
   const c2 = await mkctx(); const p2 = await c2.newPage();
@@ -454,6 +460,37 @@ await step('Expansão: usuário antigo responde o que atrapalha; Hoje com 1 prin
     assert.ok(w[0] <= w[1], `${v}: sem rolagem lateral`);
   }
   assert.deepEqual(errs, []);
+  await c.close();
+});
+
+await step('Carta da semana: experimentar 7 dias e decidir no fim do teste', async () => {
+  const c = await mkctx(); const q = await c.newPage();
+  await q.goto(URL0);
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    const prof = { onboarded: true, goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstaclesAsked: true };
+    const s = E.applyPlan(E.emptyState(), E.generatePlan(prof), prof);
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  });
+  await q.reload(); await q.waitForTimeout(400);
+  while (await q.locator('.levelup').count()) { await q.locator('.levelup').click(); await q.waitForTimeout(300); }
+  const first = await q.locator('.week-card [data-v=other]').getAttribute('data-c');
+  await q.locator('.week-card [data-v=other]').click(); await q.waitForTimeout(300);
+  const second = await q.locator('.week-card [data-v=accept]').getAttribute('data-c');
+  assert.notEqual(first, second, '"Outra" mostra outra carta');
+  await q.locator('.week-card [data-v=accept]').click(); await q.waitForTimeout(600);
+  let st = await getStateOf(q);
+  const m = st.missions.find((x) => x.id === `tpl-${second}`);
+  assert.ok(m && m.status === 'active' && m.trialUntil, 'entrou em teste');
+  assert.equal(await q.locator('.week-card').count(), 0, 'uma carta por semana');
+  // fim do teste
+  m.trialUntil = '2026-01-01';
+  await q.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st);
+  await q.reload(); await q.waitForTimeout(400);
+  assert.match(await q.locator('.week-card').innerText(), /Fim da semana de teste/i);
+  await q.locator('.week-card [data-act=trial][data-v=keep]').click(); await q.waitForTimeout(300);
+  st = await getStateOf(q);
+  assert.ok(!st.missions.find((x) => x.id === m.id).trialUntil);
   await c.close();
 });
 
