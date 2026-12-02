@@ -386,12 +386,13 @@ test('até 3 objetivos: checklists se juntam sem repetir, na ordem de importânc
   assert.ok(names.includes('Proteína em 3 refeições') && names.includes('Avance a tarefa mais importante'), names.join(' | '));
   assert.equal(names.filter((n) => /água/.test(n)).length, 1, 'água uma vez só');
   assert.ok(names.includes('Beba 2,5 L de água'), 'maior meta de água entre os objetivos');
-  assert.equal(r.missions.filter((m) => !m.impulse && m.kind !== 'habit').length, 7, '6 + 1 por objetivo extra');
+  assert.equal(r.missions.filter((m) => !m.impulse && m.kind !== 'habit' && m.area !== 'treino').length, 7, '6 + 1 por objetivo extra; o treino informado não ocupa vaga');
+  assert.ok(r.missions.some((m) => m.id === 'tpl-treino'));
   assert.match(r.summary, /^Para ganhar massa muscular e crescer no trabalho, seu checklist:/);
   assert.match(r.missions.find((m) => m.template === 'prioridade').reason, /crescer no trabalho/);
   const three = E.generatePlan({ goals: ['massa', 'carreira', 'sono', 'foco'], workDays: [1, 2, 3, 4, 5] }, MON);
   assert.deepEqual(E.normProfile({ goals: ['massa', 'carreira', 'sono', 'foco'] }).goals, ['massa', 'carreira', 'sono'], 'no máximo 3');
-  assert.ok(three.missions.filter((m) => !m.impulse && m.kind !== 'habit').length <= 8);
+  assert.ok(three.missions.filter((m) => !m.impulse && m.kind !== 'habit' && m.area !== 'treino').length <= 8);
   assert.deepEqual(E.normProfile({ goal: 'saude' }).goals, ['saude'], 'perfil antigo com 1 objetivo continua valendo');
 });
 
@@ -942,4 +943,62 @@ test('experiência e local mudam a proposta de treino e as cartas', () => {
   assert.notEqual(curto('casa'), curto('academia'));
   assert.match(curto('casa'), /em casa/);
   assert.equal(E.normProfile({ experience: 'x', place: 'lua' }).experience, undefined);
+});
+
+test('o Crônica fala de si pelo nome, também nos textos guardados', () => {
+  const old = { ...E.emptyState(), upgraded: 4, missions: [E.makeMission({ id: 'tpl-treino', activity: 'musculacao', kind: 'scheduled', days: [1], criterion: 'Concluir a sessão e dizer a intensidade. O app não prescreve carga.', reason: 'o app sugere', createdDay: MON })] };
+  const up = E.upgradeState(old);
+  assert.equal(up.missions[0].criterion, 'Concluir a sessão e dizer a intensidade. O Crônica não prescreve carga.');
+  assert.equal(up.missions[0].reason, 'o Crônica sugere');
+  assert.equal(up.upgraded, E.UPGRADED);
+  const b = E.parseBackup(JSON.stringify(E.makeBackup(old)));
+  assert.match(b.state.missions[0].criterion, /O Crônica/);
+  const all = JSON.stringify([E.CARDS, E.OBSTACLES, E.ALCOHOL_CARE, E.generatePlan({ goals: ['massa', 'parar', 'carreira'], track: { cigarro: true, alcool: true } }, MON).missions]);
+  assert.ok(!/\b[Oo] app\b/.test(all), 'nenhum "o app" nos textos do núcleo');
+});
+
+test('auditoria 3.0: treino informado não some, sessão curta não paga em dobro, dia sem só à noite, sensíveis e mesclagem', () => {
+  // "Já treino com regularidade" não tira a sessão do plano
+  for (const goals of [['massa', 'foco', 'sono'], ['gordura', 'carreira']]) {
+    const p = { goals, experience: 'regular', workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 45 } } } };
+    assert.ok(E.generatePlan(p, MON).missions.some((m) => m.id === 'tpl-treino'), goals.join());
+  }
+  // sessão curta: versão menor do treino de hoje; depois do treino feito, sem XP extra
+  const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [weekday(MON)], minutes: 45 } } }, onboarded: true };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -3)), p);
+  s = E.addCard(s, 't-curto', addDays(MON, -3));
+  const short = E.logAction(s, { missionId: 'tpl-t-curto', day: MON, now: at(MON, 12) });
+  assert.equal(short.log.type, 'small'); assert.equal(short.log.missionId, 'tpl-treino');
+  assert.equal(E.dayStatus(short.state, E.findMission(short.state, 'tpl-treino'), MON, MON), 'menor', 'conta como feito');
+  const done = E.logAction(s, { missionId: 'tpl-treino', day: MON, now: at(MON, 7) });
+  const extra = E.logAction(done.state, { missionId: 'tpl-t-curto', day: MON, now: at(MON, 12) });
+  assert.equal(extra.log.xp, 0, 'treino além do planejado não rende mais');
+  // dia sem: "passei sem" só à noite; "fumei" a qualquer hora, 0 XP
+  const q = { goals: ['parar'], track: { cigarro: true } };
+  const t = E.applyPlan(E.emptyState(), E.generatePlan(q, addDays(MON, -2)), q);
+  const now = new Date(); const tk = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const morning = new Date(now); morning.setHours(9, 0, 0, 0);
+  assert.equal(E.closeDay(t, 'tpl-limpo-cigarro', 'sem-vontade', { day: tk, now: morning.getTime() }).dup, 'early');
+  assert.ok(E.closeDay(t, 'tpl-limpo-cigarro', 'cedi', { day: tk, now: morning.getTime() }).ok);
+  // resumo da semana oculta cartas de álcool com "ocultar" ligado; recaída sem cor de perda
+  let a = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['parar'], track: { alcool: true }, obstacles: { alcool: ['casa'] } }, addDays(MON, -10)), { goals: ['parar'], track: { alcool: true }, obstacles: { alcool: ['casa'] } });
+  a = E.logAction(a, { missionId: 'tpl-al-alternativa', day: addDays(MON, -6), now: at(addDays(MON, -6)) }).state;
+  const sum = E.weekSummary(a, addDays(weekStart(MON), -7), MON, { hideSensitive: true });
+  assert.ok(!sum.lines.some((l) => /álcool|bebida/i.test(l.text)), JSON.stringify(sum.lines));
+  // mesclar com outro aparelho mantém domínio, estratégias e cartas da semana
+  const base = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
+  let other = E.applyMastery(base, 'tpl-agua', 'accept', MON, { favorite: 'garrafa azul' });
+  other = E.rateStrategy({ ...other, profile: { ...other.profile, track: { cigarro: true } } }, 'cigarro', 'respirar', 'fav');
+  other.weekCards = [{ ws: weekStart(MON), id: 'h-garrafa', status: 'accepted' }];
+  const merged = E.mergeState(base, other).state;
+  assert.equal(E.findMission(merged, 'tpl-agua').stage, 1);
+  assert.equal(E.findMission(merged, 'tpl-agua').favorite, 'garrafa azul');
+  assert.ok(merged.strategies.cigarro.respirar.fav);
+  assert.equal(merged.weekCards.length, 1);
+  // "já faço" desmarcado tira da manutenção
+  const pj = { goals: ['saude'], obstacles: { hidratacao: ['ja'] } };
+  let j = E.applyPlan(E.emptyState(), E.generatePlan(pj, MON), pj);
+  assert.ok(E.findMission(j, 'tpl-agua').maintenance);
+  j = E.applyPlan(j, E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
+  assert.ok(!E.findMission(j, 'tpl-agua').maintenance, 'voltou ao dia a dia');
 });

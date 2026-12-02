@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.1';
+const VERSION = '3.0.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -209,7 +209,7 @@ function viewHoje() {
   const dayXP = E.tierOf(state).dayXP;
   let html = '';
   if (!isStandalone() && !state.settings.hideInstall) {
-    html += `<div class="banner">${ic('download', 'sm')}<span class="grow small">Para usar como app: ${installHow()}.</span><button class="icon-btn sm" data-act="hide-install" aria-label="Fechar">${ic('x', 'sm')}</button></div>`;
+    html += `<div class="banner">${ic('download', 'sm')}<span class="grow small">Para instalar o Crônica: ${installHow()}.</span><button class="icon-btn sm" data-act="hide-install" aria-label="Fechar">${ic('x', 'sm')}</button></div>`;
   }
   if (state.timer) html += timerCard();
   const goal = E.goalsOf(state.profile).length ? E.goalsOf(state.profile).map((k) => E.GOALS[k].label).join(' · ') : null;
@@ -346,7 +346,7 @@ function quitCard({ m, status }) {
   const fav = resist ? E.favoriteSwap(state, k) : null;
   const ins = E.strategyInsight(state, k);
   const closed = status === 'concluida' || status === 'recaida';
-  const txt = status === 'concluida' ? `Dia fechado: ${esc(im.sum)}.` : status === 'recaida' ? 'Dia fechado com honestidade. Amanhã é outro dia.' : 'À noite, feche o dia — sem vontade também conta.';
+  const txt = status === 'concluida' ? `Dia fechado: ${esc(im.sum)}.` : status === 'recaida' ? 'Dia fechado com honestidade. Amanhã é outro dia.' : `A partir das ${E.CLOSE_FROM}h, feche o dia — sem vontade também conta.`;
   return `<section class="card ornate quit-card ${closed ? 'closed' : ''}">
     <div class="row"><span class="seal ${status === 'concluida' ? 'done' : ''}">${ic(m.icon)}</span><div class="grow"><h3>${esc(m.name)}</h3><div class="small muted">${txt}</div></div></div>
     <div class="btn-row mt">${resist ? `<button class="btn small" data-act="craving" data-id="${resist.id}">${ic('flame', 'sm')} Bateu vontade agora</button>` : ''}${closed ? '' : `<button class="btn small ghost" data-act="close-day" data-id="${m.id}">Fechar meu dia</button>`}</div>
@@ -359,10 +359,11 @@ function quitCard({ m, status }) {
 function closeDaySheet(id) {
   const m = E.findMission(state, id);
   const k = m.quit, im = E.IMPULSES[k];
-  openSheet(`<h1>Fechar meu dia</h1><p class="muted small">Como foi hoje com ${esc(im.label.toLowerCase())}?</p>
+  const early = new Date().getHours() < E.CLOSE_FROM;
+  openSheet(`<h1>Fechar meu dia</h1><p class="muted small">Como foi hoje com ${esc(im.label.toLowerCase())}?${early ? ` “Passei sem” fica disponível a partir das ${E.CLOSE_FROM}h.` : ''}</p>
     <div class="opt-list mt">
-      <button class="opt" data-act="close-pick" data-id="${id}" data-o="sem-vontade"><b>Não tive vontade</b><span class="small gold grow right">+${m.xp} XP</span></button>
-      <button class="opt" data-act="close-pick" data-id="${id}" data-o="venci"><b>Tive vontade e passei</b><span class="small gold grow right">+${m.xp} XP</span></button>
+      <button class="opt" data-act="close-pick" data-id="${id}" data-o="sem-vontade" ${early ? 'disabled' : ''}><b>Não tive vontade</b><span class="small gold grow right">+${m.xp} XP</span></button>
+      <button class="opt" data-act="close-pick" data-id="${id}" data-o="venci" ${early ? 'disabled' : ''}><b>Tive vontade e passei</b><span class="small gold grow right">+${m.xp} XP</span></button>
       <button class="opt" data-act="close-pick" data-id="${id}" data-o="cedi"><b>${esc(E.LAPSE_NAME[k])}</b><span class="small muted grow right">registro honesto · 0 XP</span></button>
     </div>
     <p class="tiny muted mt">Registrar que cedeu não custa XP e não apaga nada do que você já conquistou. Um deslize é temporário: perceba o que o provocou e recomece.</p>`);
@@ -373,7 +374,7 @@ function obstaclesHTML(p, act) {
 }
 function obstaclesSheet() {
   const p = E.normProfile(state.profile);
-  openSheet(`<h1>O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O app troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” coloca o hábito em manutenção.</p>
+  openSheet(`<h1>O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O Crônica troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” coloca o hábito em manutenção.</p>
     ${obstaclesHTML(p, 'ob-chip')}
     <div class="ob-group"><div class="lbl">${ic('dumbbell', 'sm')} Seu treino</div><div class="chips">${Object.entries(E.EXPERIENCE).map(([k, v]) => `<button class="chip ${p.experience === k ? 'on' : ''}" data-act="ob-one" data-g="experience" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>
       <div class="chips mt-s">${Object.entries(E.PLACES).map(([k, v]) => `<button class="chip ${p.place === k ? 'on' : ''}" data-act="ob-one" data-g="place" data-k="${k}">${esc(v.label)}</button>`).join('')}</div></div>
@@ -383,10 +384,12 @@ function obstaclesSheet() {
 function askSheet(m, a) {
   openSheet(`<h1>${esc(m.name)}</h1><p class="muted small">${esc(a.label)} — opcional; fica no seu Grimório.</p>
     <input class="input mt" id="ask-note" maxlength="120" placeholder="${a.kind === 'rpe' ? 'Ex.: agachamento 4×8' : 'Escreva em poucas palavras'}">
-    ${a.kind === 'rpe' ? `<div class="field"><span>Esforço de 0 a 10</span>${chipsHTML('ask-rpe', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], null, (v) => v)}<p class="tiny muted mt-s">5–6: moderado (dá para conversar com algum esforço). 7–8: vigoroso.</p></div>` : ''}
+    ${a.kind === 'strategy' && E.TRAILS[m.trail]?.impulse ? `<div class="field"><span>Estratégia para esse gatilho (vira sua favorita)</span><div class="opt-list" id="ask-sw">${E.IMPULSES[E.TRAILS[m.trail].impulse].swaps.map((sw) => `<button class="opt ${E.favoriteSwap(state, E.TRAILS[m.trail].impulse)?.id === sw.id ? 'on' : ''}" data-pick="${sw.id}"><span class="ico">${ic(sw.icon)}</span><b class="grow">${esc(sw.name)}</b></button>`).join('')}</div></div>` : ''}
+    ${a.kind === 'rpe' ? `<div class="field"><span>Esforço de 0 a 10</span>${chipsHTML('ask-rpe', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], null, (v) => v)}<p class="tiny muted mt-s">5–6: moderado (dá para conversar com algum esforço). 7–8: vigoroso.</p></div>` : ''}
     ${a.favorite ? `<button class="chip ${m.favorite ? '' : 'on'} mt" id="ask-fav">★ Guardar como minha favorita</button>` : ''}
     <button class="btn block mt" data-act="ask-done" data-id="${m.id}">${ic('check')} Concluir · +${m.xp} XP</button>`, (sh) => {
     if ($('#ask-rpe', sh)) pickOne($('#ask-rpe', sh));
+    if ($('#ask-sw', sh)) pickOne($('#ask-sw', sh));
     $('#ask-fav', sh)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
   });
 }
@@ -511,11 +514,11 @@ function showApkUpdate(url, latest) {
   el.innerHTML = `<div class="card ornate fu-card">
     <div class="big-crest" aria-hidden="true"></div>
     <h1 class="center">Atualize o Crônica</h1>
-    <p class="center mt-s">Saiu a versão 1.${latest} do app para Android. Para continuar, instale a atualização — seus dados continuam no aparelho.</p>
+    <p class="center mt-s">Saiu a versão 1.${latest} do Crônica para Android. Para continuar, instale a atualização — seus dados continuam no aparelho.</p>
     ${auto ? `<button class="btn block mt" id="fu-go">${ic('download')} Atualizar agora</button>
-      <p class="tiny muted center mt-s">O app baixa a versão nova e abre o instalador: toque em <b>Instalar</b>.</p>`
+      <p class="tiny muted center mt-s">O Crônica baixa a versão nova e abre o instalador: toque em <b>Instalar</b>.</p>`
     : `<a class="btn block mt" href="${esc(url)}">${ic('download')} Baixar a versão nova</a>
-      <p class="tiny muted center mt-s">Abra o arquivo baixado e toque em <b>Instalar</b> (por cima deste app).</p>`}
+      <p class="tiny muted center mt-s">Abra o arquivo baixado e toque em <b>Instalar</b> (por cima do Crônica que você já tem).</p>`}
   </div>`;
   document.body.appendChild(el);
   const go = $('#fu-go', el);
@@ -815,7 +818,7 @@ function activitySheet() {
 
 function impulsesSheet() {
   const ms = state.missions.filter((m) => m.status === 'active' && m.impulse);
-  openSheet(`<h1>Bateu uma vontade?</h1><p class="muted small">Escolha qual. O app te dá uma troca para atravessar os próximos minutos.</p>
+  openSheet(`<h1>Bateu uma vontade?</h1><p class="muted small">Escolha qual. O Crônica te dá uma troca para atravessar os próximos minutos.</p>
     <div class="opt-list mt">${ms.map((m) => `<button class="opt" data-act="craving" data-id="${m.id}">${ic(m.icon)} <span>${esc(E.IMPULSES[m.impulse].want)}</span></button>`).join('')}</div>`);
 }
 
@@ -930,7 +933,7 @@ function missionMenu(id) {
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
     ${wk ? `<div class="workout mt"><b class="gold">${esc(wk.name || 'Treino de hoje')}</b>${wk.items ? `<p class="small">${esc(wk.items).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
     <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (intensidade moderada)` : `${m.xp} XP`}, divididos assim:</p>
-    ${m.kind === 'scheduled' && !m.impulse ? `<p class="small neg mt-s">Se faltar: −${E.missPenalty(m)} XP${m.goal ? ` (começou e não bateu a meta: −${E.missPenalty(m, true)})` : ''}.</p>` : ''}
+    ${m.kind === 'scheduled' && !m.impulse && !m.maintenance ? `<p class="small neg mt-s">Se faltar: −${E.missPenalty(m)} XP${m.goal ? ` (começou e não bateu a meta: −${E.missPenalty(m, true)})` : ''}.</p>` : ''}
     ${m.impulse ? '<p class="small muted mt-s">Registrar que cedeu não custa XP: é informação para você, não punição.</p>' : ''}
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
@@ -1003,7 +1006,7 @@ function modalitySheet(key) {
     ${isNew ? `<div class="chips mt" id="md-key">${options.map((k) => `<button class="chip ${k === k0 ? 'on' : ''}" data-pick="${k}">${ic(E.ACTIVITIES[k].icon, 'sm')} ${E.ACTIVITIES[k].name}</button>`).join('')}</div>` : ''}
     <p class="small muted mt-s" id="md-why">${esc(E.ACTIVITIES[k0].why)} Efeito: ${esc(weightText(E.ACTIVITIES[k0].attrs))}.</p>
     <div class="field"><span>Quantas vezes por semana?</span>${chipsHTML('md-n', [1, 2, 3, 4, 5, 6, 7], cfg.days?.length || cfg.perWeek, (v) => `${v}×`)}</div>
-    <div class="field"><span>Em quais dias? (opcional — senão o app distribui)</span>${chipsHTML('md-days', WEEK, cfg.days || [], (d) => WD_SHORT[d], 'day')}</div>
+    <div class="field"><span>Em quais dias? (opcional — senão o Crônica distribui)</span>${chipsHTML('md-days', WEEK, cfg.days || [], (d) => WD_SHORT[d], 'day')}</div>
     <div class="field"><span>Duração típica</span>${chipsHTML('md-min', DURATIONS, cfg.minutes || E.ACTIVITIES[k0].minutes, (v) => `${v} min`)}</div>
     <div class="field"><span>Treino de cada dia (opcional)</span><div id="md-plan"></div></div>
     <button class="btn block mt" data-act="modality-save" data-k="${isNew ? '' : k0}">${ic('check')} Salvar</button>
@@ -1174,7 +1177,9 @@ function catalogSheet() {
   const cat = E.catalog(p);
   const have = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.template));
   let html = '<h1>Sugestões</h1><p class="muted small">Cartas de missão por trilha: cada uma é uma ação diferente, com critério simples e um porquê. O XP vem do tipo de atividade.</p>';
+  const back = [];
   for (const [t, cs] of Object.entries(E.trailCatalog(state))) {
+    back.push(...cs.filter((x) => x.declined));
     const list = cs.filter((x) => !x.declined);
     if (!list.length) continue;
     html += `<div class="section-title"><h2>${E.TRAILS[t].label}</h2></div>`;
@@ -1189,6 +1194,8 @@ function catalogSheet() {
     html += items.map((x) => `<div class="mission"><span class="ico">${ic(E.ACTIVITIES[x.activity]?.icon || 'shield')}</span><div class="body"><div class="name">${esc(x.name)}</div><div class="sub">${esc(x.criterion)}</div></div>
       <button class="seal" data-act="cat-add" data-area="${a}" data-t="${x.template}" aria-label="Adicionar ${esc(x.name)}">${ic('plus')}</button></div>`).join('');
   }
+  if (back.length) html += `<div class="section-title"><h2>Que você tirou</h2></div>${back.map(({ card: c }) => `<div class="mission"><span class="ico">${ic(E.TRAILS[c.trail].icon)}</span><div class="body"><div class="name">${esc(c.name)}</div><div class="sub">Não cabia na sua realidade. Mudou? Traga de volta.</div></div>
+    <button class="seal" data-act="cat-card" data-c="${c.id}" aria-label="Trazer de volta ${esc(c.name)}">${ic('undo')}</button></div>`).join('')}`;
   html += `<div class="section-title"><h2>Atividade física</h2></div><button class="btn block ghost" data-act="modality">${ic('plus')} Adicionar luta, yoga, corrida…</button>`;
   const off = E.TRACKABLE.filter((k) => !p.track[k]);
   if (off.length) html += `<div class="section-title"><h2>Vontades</h2></div>${off.map((k) => `<div class="mission"><span class="ico">${ic(E.IMPULSES[k].icon)}</span><div class="body"><div class="name">${E.IMPULSES[k].want}</div><div class="sub">${E.IMPULSES[k].sensitive ? 'Privado · ' : ''}${E.IMPULSES[k].swaps.length} trocas sugeridas</div></div>
@@ -1202,8 +1209,9 @@ function addFromCatalog(area, template) {
   const next = clone(state);
   const id = `tpl-${template}`;
   const old = E.findMission(next, id);
-  if (old) old.status = 'active';
+  if (old) { old.status = 'active'; old.edited = true; } // escolhida por você: refazer o plano não tira
   else next.missions.push(...E.scheduleMissions(next.profile, [E.makeMission({ ...x, id, score: E.areaScore(state.profile || {}, area), createdDay: today(), edited: true })]));
+  if (next.profile?.declined) next.profile = { ...next.profile, declined: next.profile.declined.filter((k) => k !== template) };
   closeSheet(); commit(next);
   toastText(`“${x.name}” adicionada.`);
 }
@@ -1292,21 +1300,22 @@ function grimoireHTML() {
   const g = E.grimoire(state);
   return `<div class="section-title"><h2>Grimório</h2></div>
     <section class="card list grimoire">${g.length ? g.slice(0, ui.grimAll ? 99 : 6).map((e) => `<button class="grim-row" data-act="grim" data-id="${esc(e.id)}"><span class="ico">${ic(e.icon || 'book')}</span>
-      <span class="grow left"><span class="name">${esc(e.sensitive && state.settings.hideSensitive && !ui.revealSensitive ? 'Estratégia de disciplina' : e.title)}</span><span class="tiny muted">${e.day ? fmtDayShort(e.day) + ' · ' : ''}${plural(e.logs.length, 'ação', 'ações')}</span></span>${ic('right', 'sm')}</button>`).join('')
+      <span class="grow left"><span class="name">${esc(hiddenGrim(e) ? 'Estratégia de disciplina' : e.title)}</span><span class="tiny muted">${e.day ? fmtDayShort(e.day) + ' · ' : ''}${plural(e.logs.length, 'ação', 'ações')}</span></span>${ic('right', 'sm')}</button>`).join('')
       : '<p class="muted small">Selos, etapas de domínio e estratégias favoritas viram páginas aqui — com as ações que as originaram e o que você aprendeu.</p>'}
     ${g.length > 6 && !ui.grimAll ? `<button class="link small" data-act="grim-all">Ver as ${g.length} páginas</button>` : ''}</section>`;
 }
 
+const hiddenGrim = (e) => e.sensitive && state.settings.hideSensitive && !ui.revealSensitive;
 function grimSheet(id) {
   const e = E.grimoire(state).find((x) => x.id === id);
   if (!e) return;
   const byId = new Map(state.logs.map((l) => [l.id, l]));
   const logs = e.logs.map((x) => byId.get(x)).filter(Boolean).slice(-12).reverse();
-  openSheet(`<div class="row"><span class="seal">${ic(e.icon || 'book')}</span><div class="grow"><div class="kicker">Grimório${e.day ? ` · ${fmtDayShort(e.day)}` : ''}</div><h1>${esc(e.title)}</h1></div></div>
-    <div class="section-title"><h2>O que você aprendeu</h2></div>${e.learned.map((t) => `<p class="small">${esc(t)}</p>`).join('')}
+  openSheet(`<div class="row"><span class="seal">${ic(e.icon || 'book')}</span><div class="grow"><div class="kicker">Grimório${e.day ? ` · ${fmtDayShort(e.day)}` : ''}</div><h1>${esc(hiddenGrim(e) ? 'Estratégia de disciplina' : e.title)}</h1></div></div>
+    <div class="section-title"><h2>O que você aprendeu</h2></div>${hiddenGrim(e) ? '<p class="small muted">Detalhes ocultos (Ajustes › Ocultar cigarro e álcool).</p>' : e.learned.map((t) => `<p class="small">${esc(t)}</p>`).join('')}
     <label class="field"><span>Sua anotação</span><textarea class="input" id="grim-note" maxlength="280" rows="2" placeholder="O que vale lembrar daqui a algumas semanas?">${esc(state.notes?.[e.id] || '')}</textarea></label>
     <button class="btn small ghost" data-act="grim-save" data-id="${esc(e.id)}">${ic('feather', 'sm')} Guardar anotação</button>
-    ${logs.length ? `<div class="section-title"><h2>Ações que a originaram</h2></div>${logs.map((l) => `<div class="log"><span class="t">${fmtDayShort(l.day)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.meta?.note ? `<span class="small muted"> · ${esc(l.meta.note)}</span>` : ''}</span><span class="xp">${l.xp > 0 ? '+' + l.xp : l.xp || ''}</span></div>`).join('')}` : ''}`);
+    ${logs.length ? `<div class="section-title"><h2>Ações que a originaram</h2></div>${logs.map((l) => `<div class="log"><span class="t">${fmtDayShort(l.day)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.meta?.note && !isHiddenLog(l) ? `<span class="small muted"> · ${esc(l.meta.note)}</span>` : ''}</span><span class="xp">${l.xp > 0 ? '+' + l.xp : l.xp || ''}</span></div>`).join('')}` : ''}`);
 }
 
 // Patente, quest, selos e marcos.
@@ -1537,7 +1546,7 @@ function handleImport(text) {
 function migrationHelp() {
   const bm = "javascript:(()=>{const d=localStorage.getItem('trilha-v1');if(!d){alert('Nada salvo como trilha-v1 neste navegador.');return}navigator.clipboard.writeText(d).then(()=>alert('Dados da Trilha copiados. Abra o Crônica: Ajustes, Colar dados.'),()=>prompt('Copie este texto:',d))})()";
   openSheet(`<h1>Trazer dados da Trilha</h1>
-    <p class="small">O Crônica lê o formato <code>trilha-v1</code>, mas está em outro endereço e não consegue ler o armazenamento do endereço antigo. No iPhone, o app da Tela de Início também guarda dados separado do Safari.</p>
+    <p class="small">O Crônica lê o formato <code>trilha-v1</code>, mas está em outro endereço e não consegue ler o armazenamento do endereço antigo. No iPhone, o Crônica da Tela de Início também guarda dados separado do Safari.</p>
     <p class="small mt"><b class="gold">1.</b> Se a Trilha tiver exportação: exporte e use <i>Importar</i>.</p>
     <p class="small mt"><b class="gold">2.</b> Se você usava pelo Safari: crie um favorito, troque o endereço dele por este atalho, abra a Trilha no Safari e toque no favorito. Depois: <i>Colar dados</i>.</p>
     <textarea class="input tiny mt-s" readonly rows="4">${esc(bm)}</textarea>
@@ -1615,7 +1624,7 @@ function renderOnboarding() {
       </div><input type="file" id="import-file-onb" accept="application/json,.json,text/plain" hidden></div>`;
     case 'objetivo':
       q = 'Quais são seus objetivos?';
-      hint = 'Escolha até 3, na ordem de importância. O app junta os checklists sem repetir itens — dá para trocar qualquer item depois.';
+      hint = 'Escolha até 3, na ordem de importância. O Crônica junta os checklists sem repetir itens — dá para trocar qualquer item depois.';
       p.goals ||= p.goal ? [p.goal] : [];
       body = `<div class="opt-list">${Object.entries(E.GOALS).map(([k, g]) => { const i = p.goals.indexOf(k); return `<button class="opt ${i >= 0 ? 'on' : ''}" data-act="onb-set-goal" data-v="${k}"><span><b>${g.label}</b><br><span class="small muted">${g.hint}</span></span>${i >= 0 ? `<span class="badge">${i + 1}</span>` : ''}</button>`; }).join('')}</div>`;
       canNext = p.goals.length > 0; canSkip = false;
@@ -1658,7 +1667,7 @@ function renderOnboarding() {
     }
     case 'rotina': {
       q = 'Como é a sua rotina?';
-      hint = 'O app calcula seu tempo livre e encaixa cada missão num horário. Criar hábito é encaixar na vida real — sem dia de folga das metas.';
+      hint = 'O Crônica calcula seu tempo livre e encaixa cada missão num horário. Criar hábito é encaixar na vida real — sem dia de folga das metas.';
       const t = (k, label) => `<label class="tfield"><span>${label}</span><input class="input" type="time" data-onb-input="${k}" value="${esc(p[k] || '')}"></label>`;
       // Folga: cada horário pode ser "Varia".
       const tv = (k, flag, label) => `<div class="tfield"><span>${label}</span>${p[flag]
@@ -1686,7 +1695,7 @@ function renderOnboarding() {
     case 'vontades': {
       const quitting = (p.goals || []).includes('parar');
       q = quitting ? 'Qual hábito você quer parar?' : 'Quer acompanhar alguma vontade?';
-      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o app te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; registrar que cedeu vale 0 XP — é informação honesta, não punição.';
+      hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o Crônica te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; registrar que cedeu vale 0 XP — é informação honesta, não punição.';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
       if (p.track.alcool) body += careHTML();
@@ -1916,12 +1925,16 @@ const handlers = {
     const note = $('#ask-note', sh)?.value.trim();
     const rpe = $('#ask-rpe', sh) ? Number(picked($('#ask-rpe', sh))) : NaN;
     const fav = $('#ask-fav', sh)?.classList.contains('on');
+    const swId = $('#ask-sw', sh) ? picked($('#ask-sw', sh)) : null;
     if (!guard('c' + id)) return;
     closeSheet();
     if (fav && note) commit(E.applyMastery(state, id, 'favorite', today(), { favorite: note }), { noRender: true });
+    const imp = E.TRAILS[E.findMission(state, id)?.trail]?.impulse;
+    const sw = swId && imp ? E.IMPULSES[imp].swaps.find((x) => x.id === swId) : null;
+    if (sw) commit(E.rateStrategy(state, imp, sw.id, 'fav'), { noRender: true });
     const meta = {};
-    if (note) meta.note = note;
-    if (Number.isInteger(rpe) && rpe > 0) meta.rpe = rpe;
+    if (note || sw) meta.note = [note, sw && `→ ${sw.name}`].filter(Boolean).join(' ');
+    if (Number.isInteger(rpe) && rpe >= 0) meta.rpe = rpe;
     doLog({ missionId: id, ...(Object.keys(meta).length ? { meta } : {}) }, $(`.cbox[data-id="${id}"]`));
   },
   ms: async (t, id) => {
@@ -1975,7 +1988,7 @@ const handlers = {
     const r = E.closeDay(state, id, o, { day: today(), now: Date.now() });
     const seal = $(`.quit-card:has([data-id="${id}"]) .seal`) || $('.quit-card .seal');
     closeSheet();
-    if (!r.ok) { toastText(r.dup === 'relapse' ? 'Hoje já foi fechado com uma recaída registrada.' : 'O dia já está fechado.'); return; }
+    if (!r.ok) { toastText(r.dup === 'early' ? `O dia sem se fecha a partir das ${E.CLOSE_FROM}h, quando ele já aconteceu. Até lá, use “Bateu vontade agora” se precisar.` : r.dup === 'relapse' ? 'Hoje já foi fechado com uma recaída registrada.' : 'O dia já está fechado.'); return; }
     doLog({}, seal, r);
   },
   'rate-swap': (t) => {

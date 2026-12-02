@@ -14,3 +14,5 @@
 - Três níveis distintos: nível geral (jornada), nível do atributo (100 XP/nível) e domínio do hábito (Descobrir → Repetir → Adaptar → Manter, proposto e aceito/mantido/adiado pela pessoa; “Manter” sai das prioridades e não cobra falta). Hoje mostra 1 missão principal + até 2; o resto fica acessível.
 - Variedade: **Carta da semana** (`weeklyCard`, 7 dias de teste, sem repetir em 6 semanas). Um convite por vez em Hoje. Perfil tem `experience` e `place` do treino.
 - O desafio semanal se chama **Capítulo da semana**; o Grimório (Ficha) guarda selos, etapas de domínio, estratégias favoritas e anotações, com as ações que os originaram.
+- Nos textos do app, ele se refere a si mesmo como **o Crônica** (“o Crônica calcula…”), nunca “o app”. “app” só para outros aplicativos (ex.: app Arquivos).
+- “Passei sem” no fechamento do dia sem fumar/beber só a partir das 18h (`CLOSE_FROM`); “fumei/bebi” a qualquer hora, 0 XP. Sessão curta (t-curto) conta como versão menor do treino do dia; sem treino pendente, não rende XP. Sessões de treino informadas não ocupam vaga no limite do checklist.

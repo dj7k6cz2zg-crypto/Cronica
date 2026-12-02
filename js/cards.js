@@ -9,6 +9,7 @@
 //   tags      'contexto' (levar o hábito a outro lugar) ou 'corrido' (versão para dias apertados)
 //   ask       o que perguntar ao concluir (fica no Grimório)
 //   alt       versão para quem informou mobilidade limitada
+//   quick     registro rápido (não entra no checklist do dia)
 //   src       fonte em SOURCES (a fonte sustenta o "why", não o XP)
 
 export const SOURCES = {
@@ -108,8 +109,8 @@ export const CARDS = [
   { id: 't-revisao', trail: 'treino', name: 'Revise a semana de treino', activity: 'organizacao', days: 'weekly', period: 'noite',
     criterion: 'Olhe o que fez na semana e decida uma coisa para manter e uma para ajustar.', ask: { label: 'O que vai manter?', kind: 'text' },
     why: 'Acompanhar quanto e com que intensidade você treina ajuda a progredir sem exagero.', src: 'guiaAtividade' },
-  { id: 't-curto', trail: 'treino', name: 'Sessão curta de 20 min no dia apertado', activity: 'funcional', minutes: 20, days: 'train', period: 'qualquer', tags: ['corrido'], optional: true,
-    criterion: 'Quando o dia apertar, 20 minutos da sua sessão em vez de nada.',
+  { id: 't-curto', trail: 'treino', name: 'Sessão curta de 20 min no dia apertado', activity: 'funcional', minutes: 20, days: 'train', period: 'qualquer', tags: ['corrido'], quick: true,
+    criterion: 'Quando o dia apertar, 20 minutos da sua sessão em vez de nada: conta como versão curta do treino de hoje.',
     byPlace: { casa: 'Quando o dia apertar, 20 min em casa: agachamento, flexão (pode ser na parede), prancha e polichinelo, em circuito.', academia: 'Quando o dia apertar, 20 min na academia: os 3 exercícios principais do seu treino, sem acessórios.', 'ar-livre': 'Quando o dia apertar, 20 min ao ar livre: caminhada rápida ou trote leve, no seu ritmo.' },
     why: 'Fazer alguma atividade é melhor que nenhuma; dá para somar em blocos menores.', src: 'guiaAtividade' },
 
@@ -140,11 +141,11 @@ export const CARDS = [
     why: 'Fazer um plano concreto para o que ficou pendente reduz a interferência dessas tarefas na cabeça.', src: 'masicampo' },
 
   // ---------------- Tabaco (opcional)
-  { id: 'tb-gatilho', trail: 'tabaco', name: 'Identifique um gatilho de hoje', activity: 'autocontrole', days: 'all', period: 'noite', tags: ['corrido'], sensitive: true,
+  { id: 'tb-gatilho', trail: 'tabaco', name: 'Identifique um gatilho de hoje', activity: 'autocontrole', days: 'all', period: 'noite', tags: ['corrido'],
     criterion: 'Anote uma situação em que a vontade apareceu (ou apareceria): café, estresse, depois de comer…', ask: { label: 'Qual gatilho?', kind: 'text' },
     why: 'Conhecer seus gatilhos e ter estratégias para eles ajuda a controlar a vontade.', src: 'smokeGatilhos' },
-  { id: 'tb-resposta', trail: 'tabaco', name: 'Prepare sua resposta para um gatilho', activity: 'autocontrole', days: 'weekly', period: 'noite', tags: ['contexto'], sensitive: true,
-    criterion: 'Para o gatilho mais comum, escolha a estratégia que vai usar e deixe-a como favorita.', ask: { label: 'Gatilho → resposta', kind: 'text' },
+  { id: 'tb-resposta', trail: 'tabaco', name: 'Prepare sua resposta para um gatilho', activity: 'autocontrole', days: 'weekly', period: 'noite', tags: ['contexto'],
+    criterion: 'Para o gatilho mais comum, escolha a estratégia que vai usar: ela vira sua favorita e fica a um toque na próxima vontade.', ask: { label: 'Qual é o gatilho e qual estratégia vai usar?', kind: 'strategy' },
     why: 'Ter um plano pronto para a vontade ajuda a atravessá-la.', src: 'smokeVontade' },
   { id: 'tb-estrategia', trail: 'tabaco', ref: 'resist-cigarro', name: 'Use sua estratégia quando a vontade de fumar aparecer',
     why: 'Ter estratégias para a vontade ajuda a controlá-la.', src: 'smokeVontade' },
@@ -152,16 +153,16 @@ export const CARDS = [
     why: 'Um deslize é um tropeço temporário: entender o gatilho e recomeçar logo.', src: 'smokeDeslize' },
 
   // ---------------- Álcool (opcional, independente do tabaco)
-  { id: 'al-evento', trail: 'alcool', name: 'Planeje sua escolha antes de um evento', activity: 'autocontrole', days: 'off', period: 'tarde', tags: ['contexto'], sensitive: true,
+  { id: 'al-evento', trail: 'alcool', name: 'Planeje sua escolha antes de um evento', activity: 'autocontrole', days: 'off', period: 'tarde', tags: ['contexto'],
     criterion: 'Antes de sair: decida quanto (ou se) vai beber e o que vai pedir no lugar.', ask: { label: 'Seu plano', kind: 'text' },
     why: 'Planejar antes das situações de bebida ajuda a cumprir o que você decidiu.', src: 'niaaaDicas' },
-  { id: 'al-alternativa', trail: 'alcool', name: 'Deixe uma bebida sem álcool à mão', activity: 'autocontrole', days: 'all', period: 'noite', tags: ['corrido'], sensitive: true,
+  { id: 'al-alternativa', trail: 'alcool', name: 'Deixe uma bebida sem álcool à mão', activity: 'autocontrole', days: 'all', period: 'noite', tags: ['corrido'],
     criterion: 'Tenha pronta uma alternativa de que goste: água com gás e limão, chá gelado, cerveja zero.', ask: { label: 'Qual alternativa?', kind: 'text', favorite: true },
     why: 'Alternar com bebidas sem álcool é uma das estratégias para beber menos.', src: 'niaaaGuia' },
-  { id: 'al-apoio', trail: 'alcool', name: 'Combine apoio com alguém', activity: 'autocontrole', days: 'weekly', period: 'tarde', sensitive: true,
+  { id: 'al-apoio', trail: 'alcool', name: 'Combine apoio com alguém', activity: 'autocontrole', days: 'weekly', period: 'tarde',
     criterion: 'Conte a alguém de confiança o seu plano e combine como essa pessoa pode ajudar.',
     why: 'Pedir apoio a outras pessoas ajuda a lidar com a tentação.', src: 'niaaaDicas' },
-  { id: 'al-revisao', trail: 'alcool', name: 'Revise qual estratégia funcionou', activity: 'organizacao', days: 'weekly', period: 'noite', sensitive: true,
+  { id: 'al-revisao', trail: 'alcool', name: 'Revise qual estratégia funcionou', activity: 'organizacao', days: 'weekly', period: 'noite',
     criterion: 'Olhe a semana: qual estratégia funcionou e qual vai repetir.', ask: { label: 'O que funcionou?', kind: 'text' },
     why: 'Acompanhar o plano e revisá-lo toda semana ajuda a mantê-lo.', src: 'niaaaDicas' },
   { id: 'al-estrategia', trail: 'alcool', ref: 'resist-alcool', name: 'Use sua estratégia quando a vontade de beber aparecer',
