@@ -339,7 +339,7 @@ await step('Importar o mesmo backup duas vezes não duplica', async () => {
   assert.equal(await p.locator('.attr:has-text("INTELIGÊNCIA")').count(), 1, 'atributo antigo preservado na Ficha');
 });
 
-await step('Marcar tudo completa o dia (+bônus) e o histórico vira checklist', async () => {
+await step('Marcar tudo zera a quest diária (+bônus) e o Histórico registra', async () => {
   await p.locator('.tabbar [data-v=hoje]').click();
   for (let guardN = 0; guardN < 10; guardN++) {
     const box = p.locator('.cbox:not(.done)').first();
@@ -361,7 +361,7 @@ await step('Marcar tudo completa o dia (+bônus) e o histórico vira checklist',
   if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-checklist.png', fullPage: true });
   await p.locator('.tabbar [data-v=historico]').click();
   assert.ok(await p.locator('.day-h .st:has-text("Zerada")').count());
-  assert.ok(await p.locator('.hc.ok').count() >= 3);
+  // a lista de hoje não se repete no Histórico (já está na tela Hoje)
   // desmarcar um item tira o bônus
   await p.locator('.tabbar [data-v=hoje]').click();
   await p.locator('.cbox.done[data-id=tpl-salada]').click();
@@ -390,7 +390,7 @@ await step('Quest: firmar 10 dias, falhar um dia zera e custa XP; aparência só
   while (await p.locator('.levelup').count()) { await p.locator('.levelup').click(); await p.waitForTimeout(300); }
   await p.locator('.tabbar [data-v=ficha]').click();
   assert.ok(await p.locator('.tier-track .cur').count() === 1);
-  await p.locator('.hero [data-act=looks]').click();
+  await p.locator('.marcos[data-act=looks]').click();
   assert.ok(await p.locator('.look[data-v=lendario]:disabled').count() === 1, 'moldura bloqueada não pode ser escolhida');
   await p.locator('.sheet-x').click();
   await p.waitForTimeout(300);

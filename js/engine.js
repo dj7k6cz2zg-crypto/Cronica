@@ -1249,21 +1249,6 @@ function lastEffort(state, m, ws) {
   return m.reviews?.[ws]?.effort || ls[0]?.meta.effort || null;
 }
 
-// Dificuldade é separada do nível: depende do histórico recente e do esforço relatado.
-export function difficulty(state, m, today = dayKey()) {
-  const ws = weekStart(today);
-  const prev = addDays(ws, -7);
-  const a = weekStats(state, m, prev, today);
-  const eff = lastEffort(state, m, prev) || lastEffort(state, m, ws);
-  const rate = a.planned ? a.done / a.planned : null;
-  const target = m.triggers?.length ? `${m.triggers.length}×/dia` : m.kind === 'scheduled' ? `${m.days.length}×/semana` : null;
-  let label = 'Conhecendo seu ritmo';
-  if (eff === 'puxado' || (rate != null && rate < 0.5)) label = 'Desafiadora';
-  else if (eff === 'tranquilo' && rate != null && rate >= 1) label = 'Leve';
-  else if (rate != null) label = 'Moderada';
-  return { label, target, rate, effort: eff };
-}
-
 // Revisão semanal: olha a semana anterior e propõe ajuste — nunca aplica sozinho.
 export function reviewFor(state, m, today = dayKey()) {
   if (m.status !== 'active' || m.kind !== 'scheduled' || m.adaptive === 'none') return null;
@@ -1453,6 +1438,7 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
   const days = new Set(weekDays(ws));
   const logs = state.logs.filter((l) => days.has(l.day));
   const lines = [];
+  const sched = [];
   for (const m of state.missions) {
     if (m.impulse) continue;
     if (hide && isSensitiveMission(m)) continue;
@@ -1465,12 +1451,7 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
       }
     } else if (m.kind === 'scheduled') {
       const s = weekStats(state, m, ws, today);
-      if (s.planned || s.extra) {
-        let t = `${m.name}: ${s.done} de ${s.planned} planejada${s.planned === 1 ? '' : 's'}`;
-        if (s.extra) t += `, +${s.extra} fora do plano`;
-        if (s.moved) t += `, ${s.moved} reagendada${s.moved > 1 ? 's' : ''}`;
-        lines.push({ text: t + '.' });
-      }
+      if (s.planned) sched.push({ m, s });
     } else if (m.focusTimer) {
       const f = logs.filter((l) => l.missionId === m.id);
       if (f.length) {
@@ -1481,6 +1462,15 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
       const f = logs.filter((l) => l.missionId === m.id);
       if (f.length) lines.push({ text: `${m.name}: ${f.length} registro${f.length > 1 ? 's' : ''}.` });
     }
+  }
+  // Um balanço só (os dias, um por um, já aparecem logo abaixo no Histórico).
+  if (sched.length) {
+    const planned = sched.reduce((a, x) => a + x.s.planned, 0), done = sched.reduce((a, x) => a + Math.min(x.s.done, x.s.planned), 0);
+    const low = sched.filter((x) => x.s.done / x.s.planned < 0.5).sort((a, b) => a.s.done / a.s.planned - b.s.done / b.s.planned).slice(0, 2);
+    const top = sched.filter((x) => x.s.planned >= 2 && x.s.done >= x.s.planned).slice(0, 3);
+    lines.unshift({ text: `Missões do plano: ${done} de ${planned} feitas.` });
+    if (top.length) lines.push({ text: `Em dia: ${top.map((x) => x.m.name).join(', ')}.` });
+    if (low.length) lines.push({ text: `Pedindo atenção: ${low.map((x) => `${x.m.name} (${x.s.done} de ${x.s.planned})`).join(', ')}.` });
   }
   const acts = logs.filter((l) => l.type === 'activity');
   if (acts.length) {
@@ -1509,36 +1499,6 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
   let xp = 0;
   for (const l of logs) { xp += l.xp || 0; for (const [k, v] of Object.entries(logSplit(l))) xpBy[k] = (xpBy[k] || 0) + v; }
   return { lines, xp, xpBy, count: logs.length };
-}
-
-export function insights(state, today = dayKey()) {
-  const from = addDays(today, -27);
-  const prevFrom = addDays(today, -55);
-  const working = [], struggling = [];
-  for (const m of state.missions) {
-    if (m.status !== 'active' || !(m.kind === 'scheduled' || m.triggers?.length)) continue;
-    let planned = 0, done = 0;
-    for (let i = 0; i < 28; i++) {
-      const d = addDays(from, i);
-      if (d > today) break;
-      const s = dayStatus(state, m, d, today);
-      if (s === 'concluida' || s === 'menor' || (s === 'parcial' && !m.goal)) { planned++; done++; }
-      else if (s === 'perdida' || s === 'recaida' || (s === 'parcial' && m.goal && d < today)) planned++;
-    }
-    if (planned >= 3) {
-      const rate = done / planned;
-      const item = { m, planned, done, rate, streak: streak(state, m, today) };
-      if (rate >= 0.7) working.push(item); else if (rate < 0.5) struggling.push(item);
-    }
-  }
-  const evo = {};
-  for (const l of state.logs) {
-    const slot = l.day >= from && l.day <= today ? 'now' : l.day >= prevFrom && l.day < from ? 'before' : null;
-    if (!slot) continue;
-    for (const [k, v] of Object.entries(logSplit(l))) { evo[k] ||= { now: 0, before: 0 }; evo[k][slot] += v; }
-  }
-  working.sort((a, b) => b.rate - a.rate);
-  return { working, struggling, evo };
 }
 
 // ---------------------------------------------------------------- perfil e plano
@@ -2427,11 +2387,6 @@ export function grimoire(state) {
     const v = state.strategies[imp][fav.id] || { tries: 0, helped: 0 };
     out.push({ id: `estr:${imp}`, kind: 'estrategia', icon: fav.icon, title: `${IMPULSES[imp].label}: ${fav.name}`, day: logs.length ? logs[logs.length - 1].day : null, sensitive: !!IMPULSES[imp].sensitive, logs: logs.map((l) => l.id),
       learned: [v.tries ? `Ajudou em ${v.helped} de ${v.tries} vezes que você avaliou.` : 'Sua estratégia escolhida para a próxima vontade.', ...strategyInsight(state, imp).lines.filter((t) => !t.startsWith('“'))] });
-  }
-  for (const k of state.marcos || []) {
-    const [kind, id] = k.split(':');
-    const x = (kind === 'frame' ? FRAMES : EMBLEMS).find((y) => y.id === id);
-    if (x) out.push({ id: `marco:${k}`, kind: 'marco', icon: kind === 'emblem' ? x.icon : 'star', title: `${kind === 'frame' ? 'Moldura' : 'Emblema'} ${x.name}`, day: null, logs: [], learned: [`Conquistado por: ${reqText(x.req).toLowerCase()}.`] });
   }
   return out.sort((a, b) => (b.day || '') .localeCompare(a.day || ''));
 }

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.4';
+const VERSION = '3.0.5';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -144,7 +144,9 @@ const shortName = (m) => (m.impulse ? E.IMPULSES[m.impulse].short : m.name);
 
 // Barra de baixo: só o que não está no checklist (vontades, atividade extra, boa escolha).
 function renderDock() {
-  const imp = state.missions.filter((m) => m.status === 'active' && m.impulse && (!E.HABIT_WHEN[m.impulse] || E.habitToday(state.profile, m.impulse, today())));
+  // Vontade com "Um dia sem…" na lista de hoje já tem o botão lá; aqui só as outras.
+  const inList = new Set(view === 'hoje' ? E.dayChecklist(state, today(), today()).filter((it) => it.m.quit).map((it) => it.m.quit) : []);
+  const imp = state.missions.filter((m) => m.status === 'active' && m.impulse && !inList.has(m.impulse) && (!E.HABIT_WHEN[m.impulse] || E.habitToday(state.profile, m.impulse, today())));
   const habits = state.missions.filter((m) => m.status === 'active' && m.kind === 'habit' && !m.impulse && !m.triggers?.length);
   const q = (m) => `<button class="qbtn" data-act="${m.impulse ? 'craving' : 'quick'}" data-id="${m.id}" aria-label="${esc(m.impulse ? E.IMPULSES[m.impulse].want : m.name)}"><span class="seal">${ic(m.icon)}</span><span class="lbl">${esc(shortName(m))}</span></button>`;
   const btns = habits.map(q);
@@ -218,11 +220,11 @@ function viewHoje() {
   const goal = E.goalsOf(state.profile).length ? E.goalsOf(state.profile).map((k) => E.GOALS[k].label).join(' · ') : null;
   if (!goal) html += `<section class="card ornate"><div class="kicker">Novo</div><p class="mt-s">Escolha seu objetivo e o Crônica monta sua quest diária de missões para ele.</p><button class="btn block mt" data-act="choose-goal">${ic('star')} Escolher objetivo</button></section>`;
   html += `<section class="card ornate daycard ${full ? 'full' : ''}">
-    <div class="row"><div class="grow"><div class="kicker">Quest diária${goal ? ` · ${esc(goal)}` : ''}</div>
+    <div class="row"><div class="grow"><div class="kicker">Quest diária</div>
     <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— zerada!' : 'feitas'}</div></div>
     <div class="dc-bonus ${full && items.length >= 2 ? 'on' : ''}">${ic('star')}<span>+${dayXP} XP</span></div></div>
     <div class="bar thick mt-s"><i style="width:${items.length ? (done / items.length) * 100 : 0}%"></i></div>
-    <p class="tiny muted mt-s">${full ? (items.length >= 2 ? 'Quest diária zerada: bônus garantido.' : 'Quest diária zerada (bônus só com 2+ itens).') : items.length >= 2 ? `Zere a quest diária (todos os itens) para ganhar +${dayXP} XP de bônus.` : `Com 2 ou mais itens no dia, zerar a quest diária vale +${dayXP} XP.`} <span class="gold">Patente ${E.tierOf(state).name}</span>.</p>
+    <p class="tiny muted mt-s">${full ? (items.length >= 2 ? 'Quest diária zerada: bônus garantido.' : 'Quest diária zerada (bônus só com 2+ itens).') : items.length >= 2 ? `Zere a quest diária (todos os itens) para ganhar +${dayXP} XP de bônus.` : `Com 2 ou mais itens no dia, zerar a quest diária vale +${dayXP} XP.`}</p>
   </section>`;
   if (state.profile?.onboarded && !state.profile.obstaclesAsked && !S.isDemo()) {
     html += `<section class="card ornate ask-ob"><div class="kicker">Novo</div><p class="mt-s">O que costuma atrapalhar? Conte em poucos toques e suas missões se ajustam à sua realidade.</p>
@@ -802,7 +804,7 @@ function activitySheet() {
   const my = new Set(state.missions.filter((m) => m.status === 'active' && m.activity).map((m) => m.activity));
   keys.sort((a, b) => (my.has(b) ? 1 : 0) - (my.has(a) ? 1 : 0));
   const sel = keys[0];
-  openSheet(`<h1>Registrar atividade</h1><p class="muted small">O XP vem do tipo, da duração e da intensidade. Se a sessão estava planejada para hoje, ela é concluída.</p>
+  openSheet(`<h1>Registrar atividade</h1><p class="muted small">O que você fez agora. Se era o treino de hoje, ele já conta como feito.</p>
     <div class="chips mt" id="a-key">${keys.map((k) => `<button class="chip ${k === sel ? 'on' : ''}" data-pick="${k}">${ic(E.ACTIVITIES[k].icon, 'sm')} ${E.ACTIVITIES[k].name}</button>`).join('')}</div>
     <div class="field"><span>Duração</span>${chipsHTML('a-min', DURATIONS, E.ACTIVITIES[sel].minutes, (v) => `${v} min`)}</div>
     <div class="field" id="a-int-f"><span>Intensidade</span>${intensityHTML()}</div>
@@ -893,7 +895,6 @@ function missionMenu(id) {
   if (!m) return;
   const d = today();
   const st = E.dayStatus(state, m, d, d);
-  const diff = E.difficulty(state, m, d);
   const mk = state.dayMarks[d]?.[m.id];
   const done = m.kind === 'once' ? E.onceDone(state, m) : st === 'concluida' || st === 'menor';
   const why = [m.reason, m.activity && E.ACTIVITIES[m.activity].why].filter(Boolean).join(' ');
@@ -948,7 +949,6 @@ function missionMenu(id) {
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
     ${whyBox}${domBox}
-    <div class="row wrap small mt">${diff.target ? `<span class="tag">Meta ${diff.target}</span>` : ''}<span class="tag">Dificuldade: ${diff.label}</span>${m.kind === 'scheduled' || m.triggers ? `<span class="tag">${ic('flame', 'sm')} ${E.streak(state, m, d)}</span>` : ''}</div>
     <div class="mt">${acts}</div>${cardActs}
     <button class="btn block quiet mt" data-act="${mk2 ? 'modality' : 'edit-mission'}" data-id="${m.id}" ${mk2 ? `data-k="${mk2}"` : ''}>${ic('scroll')} ${mk2 ? 'Frequência, dias e treinos' : 'Editar, pausar ou arquivar'}</button>`);
 }
@@ -1090,7 +1090,6 @@ function viewMissoes() {
         <div class="btn-row mt"><button class="btn small" data-act="ch-accept" data-c='${esc(JSON.stringify(sug))}'>Aceitar</button><button class="btn small ghost" data-act="ch-edit">Escolher outro</button></div></section>`;
     }
   }
-  html += `<p class="tiny muted center mt">O XP de cada missão é definido pelo tipo de atividade. Pausar e arquivar preservam o histórico.</p>`;
   return html;
 }
 
@@ -1186,7 +1185,7 @@ function catalogSheet() {
   const p = E.normProfile(state.profile);
   const cat = E.catalog(p);
   const have = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.template));
-  let html = '<h1>Sugestões</h1><p class="muted small">Cartas de missão por trilha: cada uma é uma ação diferente, com critério simples e um porquê. O XP vem do tipo de atividade.</p>';
+  let html = '<h1>Sugestões</h1><p class="muted small">Escolha uma ação para colocar no seu dia.</p>';
   const back = [];
   for (const [t, cs] of Object.entries(E.trailCatalog(state))) {
     back.push(...cs.filter((x) => x.declined));
@@ -1352,7 +1351,7 @@ function fichaProgress(level) {
   const seals = [...(state.seals || [])].sort((a, b) => b.days - a.days || (a.day < b.day ? 1 : -1));
   h += `<div class="section-title"><h2>Quests e selos</h2></div><section class="card">`;
   if (q?.status === 'active') { const n = E.questProgress(state, q, today()); h += `<button class="stat-line link-row" data-act="quest-menu"><span>${ic('flame', 'sm')} Quest de ${q.days} dias</span><b class="gold">${n}/${q.days}</b></button>`; }
-  else h += `<button class="btn small block" data-act="quest-new">${ic('flame')} Firmar quest</button>`;
+
   h += `<div class="seals mt">${E.QUEST_LENGTHS.map((n) => { const c = seals.filter((x) => x.days === n).length; const last = seals.find((x) => x.days === n); return last ? `<button class="seal-badge on" data-act="grim" data-id="${esc(last.id)}" aria-label="Selo de ${n} dias no Grimório"><b>${n}</b><i>dias</i>${c > 1 ? `<em>×${c}</em>` : ''}</button>` : `<span class="seal-badge"><b>${n}</b><i>dias</i></span>`; }).join('')}</div>
     <p class="tiny muted mt-s">${seals.length ? `${plural(seals.length, 'selo conquistado', 'selos conquistados')}.` : 'Complete uma quest para ganhar o primeiro selo.'}</p></section>`;
   const ms = E.milestones(state);
@@ -1375,9 +1374,8 @@ function viewFicha() {
       <div class="al">Nível ${l.level}</div><div class="bar thin grow-in"><i style="width:${l.pct * 100}%"></i></div>
       <div class="af">${l.into}/100 · faltam ${l.remaining}</div></button>`;
   };
-  const ins = E.insights(state, today());
   let html = `<section class="card ornate hero">
-    <button class="medal fr-${frameOf()}" data-act="looks" aria-label="Mudar aparência">${medalSVG(li.pct, frameOf())}<div class="num">${li.level}</div>${emblemOf().id !== 'cronica' ? `<span class="emb">${ic(emblemOf().icon, 'sm')}</span>` : ''}</button>
+    <div class="medal fr-${frameOf()}">${medalSVG(li.pct, frameOf())}<div class="num">${li.level}</div>${emblemOf().id !== 'cronica' ? `<span class="emb">${ic(emblemOf().icon, 'sm')}</span>` : ''}</div>
     <div class="tiny muted">Nível geral · sua jornada inteira</div><div class="name">${esc(p.name || 'Aventureiro')}</div><div class="rank">${E.titleFor(li.level)} · patente ${E.tierOf(state).name}</div>
     <div class="bar thick grow-in"><i style="width:${li.pct * 100}%"></i></div>
     <div class="row small mt-s"><span class="grow left">${t.total} XP no total</span><span class="gold">${li.into}/100 · faltam ${li.remaining}</span></div>
@@ -1386,28 +1384,6 @@ function viewFicha() {
   html += dominioHTML() + grimoireHTML() + fichaProgress(li.level);
   if (legacy.length) html += `<div class="section-title"><h2>Herdados da Trilha</h2></div><div class="attrs">${legacy.map(card).join('')}</div>`;
 
-  const evo = Object.entries(ins.evo).filter(([, v]) => v.now || v.before).sort((a, b) => b[1].now - a[1].now);
-  html += `<div class="section-title"><h2>Em que você evoluiu</h2></div><section class="card">${evo.length ? evo.map(([a, v]) => {
-    const diff = v.now - v.before;
-    return `<div class="stat-line"><span>${gl(a, 'sm')} ${esc(E.attrName(a, state))}</span><span><b class="gold">+${v.now}</b> <span class="small muted">28 dias${v.before ? ` · ${diff >= 0 ? '▲' : '▼'}${Math.abs(diff)}` : ''}</span></span></div>`;
-  }).join('') : '<p class="muted">Seus primeiros registros aparecem aqui.</p>'}</section>`;
-
-  html += `<div class="section-title"><h2>O que está funcionando</h2></div><section class="card">${ins.working.length ? ins.working.map((w) => `<div class="stat-line"><span>${ic(w.m.icon, 'sm')} ${esc(w.m.name)}</span><span class="gold">${Math.round(w.rate * 100)}%${w.streak > 1 ? ` · ${ic('flame', 'sm')}${w.streak}` : ''}</span></div>`).join('')
-    : '<p class="muted">Com algumas semanas de registros, os hábitos com 70%+ de constância aparecem aqui.</p>'}
-    ${ins.struggling.length ? `<hr class="divider"><p class="small muted">Pedindo ajuste: ${ins.struggling.map((s) => `<button class="link" data-act="mission-menu" data-id="${s.m.id}">${esc(s.m.name)}</button>`).join(', ')}</p>` : ''}</section>`;
-
-  const rv = E.pendingReviews(state, today()).find((r) => r.kind === 'increase');
-  const sug = E.suggestChallenge(state, today());
-  html += `<div class="section-title"><h2>Próximo passo</h2></div><section class="card ornate">`;
-  if (rv) html += `<p><b>${esc(rv.m.name)}</b>: ${rv.stats.done}/${rv.stats.planned} e tranquilo. Proposta: ${rv.to}× por semana.</p><button class="btn small mt" data-act="tab" data-v="hoje">Ver proposta</button>`;
-  else if (ins.struggling[0]) html += `<p><b>Retomada:</b> “${esc(ins.struggling[0].m.name)}” está em ${ins.struggling[0].done}/${ins.struggling[0].planned}. Que tal outro dia ou um horário mais fácil por uma semana?</p><button class="btn small mt" data-act="mission-menu" data-id="${ins.struggling[0].m.id}">Ajustar</button>`;
-  else if (state.challenges?.[weekStart(today())]) {
-    const c = state.challenges[weekStart(today())];
-    const pr = E.challengeProgress(state, c, weekStart(today()));
-    html += `<p><b>${E.CHALLENGE_TYPES[c.type].name}</b> em andamento: ${pr.value}/${pr.goal}${pr.done ? ' — cumprido!' : ''}.</p><button class="btn small mt" data-act="tab" data-v="missoes">Ver capítulo</button>`;
-  } else if (sug) html += `<p><b>${E.CHALLENGE_TYPES[sug.type].name}:</b> ${esc(E.challengeText(state, sug))}</p><button class="btn small mt" data-act="ch-edit">Montar capítulo</button>`;
-  else html += '<p class="muted">Adicione ao menos duas missões para receber um capítulo da semana.</p>';
-  html += `</section><p class="tiny muted center mt">Nível = XP acumulado (100 por nível). Dificuldade = histórico recente e esforço relatado. Cada atividade distribui seu XP pelos atributos que desenvolve.</p>`;
   return html;
 }
 
@@ -1454,13 +1430,14 @@ function viewHistorico() {
   for (let i = 6; i >= 0; i--) {
     const day = addDays(ws, i);
     if (day > d) continue;
-    const ag = E.dayChecklist(state, day, d);
+    const ag = day === d ? [] : E.dayChecklist(state, day, d); // hoje já está na tela Hoje; aqui só os registros
     const logs = state.logs.filter((l) => l.day === day).sort((a, b) => b.ts - a.ts);
+    if (day === d && !logs.length) continue;
     const label = day === d ? 'Hoje' : day === addDays(d, -1) ? 'Ontem' : fmtDayLong(day);
     if (!ag.length && !logs.length) { html += `<div class="day-h"><span>${label}</span><span class="tiny muted">sem missão</span></div>`; continue; }
     const nDone = ag.filter((it) => it.status === 'concluida' || it.status === 'menor').length;
-    const fullDay = ag.length > 0 && E.isDayComplete(state, day, today());
-    html += `<div class="day-h"><span>${label}</span>${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Zerada' : `${nDone}/${ag.length}`}</span>` : ''}</div><section class="card compact">`;
+    const fullDay = (ag.length > 0 || day === d) && E.isDayComplete(state, day, today());
+    html += `<div class="day-h"><span>${label}</span>${day === d && fullDay ? '<span class="st concluida">Zerada</span>' : ''}${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Zerada' : `${nDone}/${ag.length}`}</span>` : ''}</div><section class="card compact">`;
     if (ag.length) html += `<div class="hist-check">${ag.map((it) => {
       const ok = it.status === 'concluida' || it.status === 'menor';
       const gp = it.m.goal ? E.goalProgress(state, it.m, day) : null;

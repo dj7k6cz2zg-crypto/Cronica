@@ -193,7 +193,9 @@ test('resumo semanal com números reais e privacidade', () => {
   s = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: ws, now: at(ws, 20) }).state;
   s = E.logAction(s, { missionId: 'tpl-resist-doce', day: ws, now: at(ws, 21) }).state;
   const sum = E.weekSummary(s, ws, MON, { hideSensitive: false });
-  assert.ok(sum.lines.some((l) => l.text === 'Beba 2 L de água: 3 de 7 planejadas.'), JSON.stringify(sum.lines));
+  assert.ok(sum.lines.some((l) => /^Missões do plano: \d+ de \d+ feitas\.$/.test(l.text)), JSON.stringify(sum.lines));
+  assert.ok(sum.lines.some((l) => /^Pedindo atenção: .+ \(0 de \d+\)/.test(l.text)), JSON.stringify(sum.lines));
+  assert.ok(!sum.lines.some((l) => /Beba 2 L de água: /.test(l.text)), "não repete a lista de cada dia");
   assert.ok(sum.lines.some((l) => /sem fumar/.test(l.text)));
   const hid = E.weekSummary(s, ws, MON, { hideSensitive: true });
   assert.ok(hid.lines.some((l) => /1 sem doce, 1 privada/.test(l.text)));
