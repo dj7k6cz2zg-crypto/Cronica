@@ -67,6 +67,8 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Capítulo da semana** sugere combinar ações que você escolheu, de trilhas diferentes (ex.: água na primeira pausa em 2 dias e vegetal em 2 dias).
 - **Experiência e local do treino** (cadastro e “O que costuma atrapalhar”): começando, retomando ou regular; em casa, academia, ao ar livre ou varia. Mudam a proposta inicial (ex.: começando em casa → funcional 2× de 30 min) e o texto das cartas de treino.
 - Quem acompanha álcool vê o aviso de cuidado com fontes (MedlinePlus/NIH e CAPS do Ministério da Saúde).
+- **Quando você bebe ou fuma** (3.0.3): só no fim de semana, em festas, em dias específicos, só quando bebe ou todo dia. As missões de álcool e cigarro aparecem só nesses dias, e a pergunta de dificuldade é sobre não beber/fumar nessas ocasiões — sem tom de dependência. O aviso médico só aparece para quem bebe quase todo dia.
+- **Hoje** mostra as missões do dia numa lista só, a de agora primeiro, com o porquê. Hábitos dominados ficam na mesma lista como “já é seu · opcional”.
 - XP, patentes, prazos e emblemas são **regras de jogo**, não recomendações de saúde.
 
 ## Quests, patentes e marcos

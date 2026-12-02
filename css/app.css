@@ -203,7 +203,7 @@ p { margin: 0; }
 .dock-inner::-webkit-scrollbar { display: none; }
 .qbtn { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 76px; background: none; border: 0; padding: 0; color: var(--parch); }
 .qbtn .seal { width: 52px; height: 52px; }
-.qbtn .lbl { font-size: 12.5px; line-height: 1.1; text-align: center; color: var(--parch-2); }
+.qbtn .lbl { font-size: 12.5px; line-height: 1.15; text-align: center; color: var(--parch-2); white-space: normal; overflow-wrap: anywhere; max-width: 88px; }
 
 /* ---------- barra de abas ---------- */
 .tabbar {
@@ -640,7 +640,7 @@ button.medal { display: block; background: none; border: 0; padding: 0; color: i
 .focus-card.done-all p { margin: 0; color: var(--gold-hi); }
 .more-toggle { display: flex; align-items: center; gap: 6px; width: 100%; margin: 14px 0 6px; padding: 10px 4px; background: none; border: 0; border-top: 1px solid var(--line-soft); color: var(--gold); font: inherit; font-size: 15px; text-align: left; }
 .stage-track { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; margin-top: 6px; }
-.stage-track span { font-family: var(--display); font-size: 10.5px; letter-spacing: .02em; text-align: center; padding: 4px 2px; border-radius: 8px; border: 1px solid var(--line-soft); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-track span { font-family: var(--display); font-size: 10px; letter-spacing: 0; text-align: center; padding: 4px 1px; border-radius: 8px; border: 1px solid var(--line-soft); color: var(--muted); overflow-wrap: anywhere; }
 .stage-track span.done { color: var(--parch-2); border-color: var(--line); background: rgba(201,162,74,.08); }
 .stage-track span.cur { color: #1a120a; background: linear-gradient(180deg, var(--gold-hi), var(--gold)); border-color: #f6e2a6; }
 .evo { border-color: var(--gold); }
@@ -675,3 +675,14 @@ button.seal-badge { background: radial-gradient(circle at 50% 30%, var(--gold-hi
 @keyframes swapIn { from { opacity: 0; transform: translateY(10px) scale(.98); box-shadow: 0 0 0 1px var(--gold), 0 0 30px rgba(236,209,140,.45); } }
 .quit-card .seal.done { animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
 @media (prefers-reduced-motion: reduce) { .focus-card.swap-in, .quit-card .seal.done { animation: none; } }
+
+/* ---------- lista única do dia ---------- */
+.check .why-line { margin-top: 6px; font-size: 14px; font-style: italic; color: var(--parch-2); line-height: 1.35; }
+.check.swap-in { animation: swapIn .55s cubic-bezier(.2,.8,.2,1) both; }
+.quit-row .body { flex: 1; min-width: 0; }
+.quit-row .name-btn { display: block; width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; }
+.quit-row .btn-row { flex-wrap: wrap; }
+.quit-row .chip.fav { border-color: var(--gold); }
+.when { margin-top: 12px; }
+.when .lbl { font-family: var(--display); font-size: 13px; color: var(--gold); letter-spacing: .04em; margin-bottom: 6px; }
+@media (prefers-reduced-motion: reduce) { .check.swap-in { animation: none; } }

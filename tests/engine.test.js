@@ -31,7 +31,7 @@ test('objetivo e respostas geram checklists diferentes e concretos', () => {
   assert.ok(E.generatePlan({ ...profileB, wake: '07:00' }, MON).missions.some((m) => m.name === 'Planeje o dia'), 'com manhã livre, planeja de manhã');
   assert.ok(nb.includes('Venci a vontade de fumar'));
   assert.notEqual(a.summary, b.summary);
-  assert.match(a.summary, /Para perder gordura, seu checklist: /);
+  assert.match(a.summary, /Para perder gordura, sua quest diária: /);
   assert.ok(a.missions.filter((m) => !m.impulse && m.kind !== 'habit').length <= 6, 'checklist enxuto');
   const agua = a.missions.find((m) => m.template === 'agua');
   assert.deepEqual(agua.goal, { target: 2000, step: 250, unit: 'ml' });
@@ -388,7 +388,7 @@ test('até 3 objetivos: checklists se juntam sem repetir, na ordem de importânc
   assert.ok(names.includes('Beba 2,5 L de água'), 'maior meta de água entre os objetivos');
   assert.equal(r.missions.filter((m) => !m.impulse && m.kind !== 'habit' && m.area !== 'treino').length, 7, '6 + 1 por objetivo extra; o treino informado não ocupa vaga');
   assert.ok(r.missions.some((m) => m.id === 'tpl-treino'));
-  assert.match(r.summary, /^Para ganhar massa muscular e crescer no trabalho, seu checklist:/);
+  assert.match(r.summary, /^Para ganhar massa muscular e crescer no trabalho, sua quest diária:/);
   assert.match(r.missions.find((m) => m.template === 'prioridade').reason, /crescer no trabalho/);
   const three = E.generatePlan({ goals: ['massa', 'carreira', 'sono', 'foco'], workDays: [1, 2, 3, 4, 5] }, MON);
   assert.deepEqual(E.normProfile({ goals: ['massa', 'carreira', 'sono', 'foco'] }).goals, ['massa', 'carreira', 'sono'], 'no máximo 3');
@@ -1001,4 +1001,25 @@ test('auditoria 3.0: treino informado não some, sessão curta não paga em dobr
   assert.ok(E.findMission(j, 'tpl-agua').maintenance);
   j = E.applyPlan(j, E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
   assert.ok(!E.findMission(j, 'tpl-agua').maintenance, 'voltou ao dia a dia');
+});
+
+test('beber só no fim de semana e fumar só quando bebe: missões só nesses dias, sem aviso de dependência', () => {
+  const p = { goals: ['parar'], track: { alcool: true, cigarro: true }, when: { alcool: { mode: 'fds' }, cigarro: { mode: 'bebendo' } }, obstacles: { alcool: ['eventos'], tabaco: ['bebendo'] }, workDays: [1, 2, 3, 4, 5] };
+  assert.deepEqual(E.habitDays(E.normProfile(p), 'alcool'), [5, 6, 0]);
+  assert.deepEqual(E.habitDays(E.normProfile(p), 'cigarro'), [5, 6, 0], 'fuma quando bebe → mesmos dias');
+  const ms = E.generatePlan(p, MON).missions;
+  for (const id of ['limpo-alcool', 'limpo-cigarro', 'al-evento', 'tb-resposta']) {
+    const m = ms.find((x) => x.template === id);
+    assert.ok(m, id);
+    assert.ok(m.days.every((d) => [5, 6, 0].includes(d)), `${id}: ${m.days}`);
+  }
+  assert.ok(!E.habitToday(E.normProfile(p), 'alcool', MON), 'segunda-feira não é dia de beber');
+  assert.ok(E.habitToday(E.normProfile(p), 'alcool', addDays(MON, 5)));
+  assert.equal(E.needsCare(E.normProfile(p)), false);
+  assert.equal(E.needsCare(E.normProfile({ ...p, when: { alcool: { mode: 'diario' } } })), true);
+  assert.deepEqual(E.habitDays(E.normProfile({ ...p, when: { alcool: { mode: 'dias', days: [4, 6] } } }), 'alcool'), [4, 6]);
+  // sem resposta, continua como antes (todos os dias)
+  assert.equal(E.habitDays(E.normProfile({ track: { alcool: true } }), 'alcool').length, 7);
+  const txt = JSON.stringify([E.OBSTACLES.alcool, E.OBSTACLES.tabaco, ms.map((m) => [m.name, m.criterion, m.because])]);
+  assert.ok(!/manutenção|trabalho/i.test(txt.replace(/"[^"]*Escolhida porque[^"]*"/g, '')), 'sem termos de sistema e sem beber no trabalho');
 });

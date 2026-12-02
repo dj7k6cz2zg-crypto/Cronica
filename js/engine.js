@@ -429,6 +429,7 @@ export function makeMission(o) {
   if (typeof o.favorite === 'string' && o.favorite.trim()) m.favorite = o.favorite.trim().slice(0, 120);
   if (isDayKey(o.trialUntil)) m.trialUntil = o.trialUntil;
   if (typeof o.because === 'string' && o.because) m.because = o.because.slice(0, 160);
+  if (typeof o.short === 'string' && o.short) m.short = o.short.slice(0, 24);
   if (Array.isArray(o.off)) m.off = o.off.filter((x) => x && isDayKey(x.from)).map((x) => ({ from: x.from, ...(isDayKey(x.to) ? { to: x.to } : {}) })).slice(-20);
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
   m.xp = missionXP({ ...m, xp: m.xp ?? o.xp });
@@ -1272,7 +1273,7 @@ export function difficulty(state, m, today = dayKey()) {
   const eff = lastEffort(state, m, prev) || lastEffort(state, m, ws);
   const rate = a.planned ? a.done / a.planned : null;
   const target = m.triggers?.length ? `${m.triggers.length}×/dia` : m.kind === 'scheduled' ? `${m.days.length}×/semana` : null;
-  let label = 'Em calibração';
+  let label = 'Conhecendo seu ritmo';
   if (eff === 'puxado' || (rate != null && rate < 0.5)) label = 'Desafiadora';
   else if (eff === 'tranquilo' && rate != null && rate >= 1) label = 'Leve';
   else if (rate != null) label = 'Moderada';
@@ -1519,7 +1520,7 @@ export function weekSummary(state, ws, today = dayKey(), opt = {}) {
     lines.push({ text: `Você segurou a vontade ${imp.length} vez${imp.length > 1 ? 'es' : ''} (${parts.join(', ')}).` });
   }
   const full = [...days].filter((d) => logs.some((l) => l.id === `dia:${d}`)).length;
-  if (full) lines.unshift({ text: `${full} dia${full > 1 ? 's' : ''} com o checklist completo.` });
+  if (full) lines.unshift({ text: `${full} ${full > 1 ? 'dias' : 'dia'} com a quest diária zerada.` });
   const xpBy = {};
   let xp = 0;
   for (const l of logs) { xp += l.xp || 0; for (const [k, v] of Object.entries(logSplit(l))) xpBy[k] = (xpBy[k] || 0) + v; }
@@ -1616,6 +1617,12 @@ export function normProfile(p0) {
   }
   p.obstacles = ob;
   if (!EXPERIENCE[p.experience]) delete p.experience;
+  const when = {};
+  for (const [k, def] of Object.entries(HABIT_WHEN)) {
+    const w = p.when?.[k];
+    if (w && def.modes[w.mode]) when[k] = { mode: w.mode, ...(w.mode === 'dias' ? { days: (Array.isArray(w.days) ? w.days : []).map(Number).filter((d, i, a) => d >= 0 && d <= 6 && a.indexOf(d) === i) } : {}) };
+  }
+  if (Object.keys(when).length) p.when = when; else delete p.when;
   if (!PLACES[p.place]) delete p.place;
   p.declined = Array.isArray(p.declined) ? [...new Set(p.declined.filter((x) => typeof x === 'string'))].slice(-60) : [];
   if (p.obstaclesAsked) p.obstaclesAsked = true; else delete p.obstaclesAsked;
@@ -1751,7 +1758,7 @@ const RESIST_CRITERION = 'Na vontade, o Crônica dá uma troca (sua favorita a u
 // Objetivo "parar": um item diário por hábito, marcado no fim do dia.
 export function quitMission(key, p = {}, today = dayKey(), score = 92) {
   const i = IMPULSES[key];
-  return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
+  return makeMission({ id: `tpl-limpo-${key}`, template: `limpo-${key}`, area: 'impulsos', kind: 'scheduled', activity: 'abstinencia', quit: key, name: i.clean, days: habitDays(normProfile(p), key), period: 'noite', anchor: 'antes de dormir',
     criterion: QUIT_CRITERION,
     reason: `Para parar com ${i.label.toLowerCase()}, um dia de cada vez. Quando a vontade bater, use o botão “${i.want}” para receber uma troca.`, score, createdDay: today });
 }
@@ -1925,7 +1932,7 @@ export function planSummary(p0, missions) {
   const other = items.filter((m) => m.days.length < 7).map((m) => `${low(m.name)} (${fmtDays(m.days)})`);
   const all = [...daily, ...other];
   const list = all.length > 1 ? `${all.slice(0, -1).join(', ')} e ${all[all.length - 1]}` : all[0] || 'registros rápidos';
-  return `Para ${goalsLabel(p)}, seu checklist: ${list}.`;
+  return `Para ${goalsLabel(p)}, sua quest diária: ${list}.`;
 }
 
 // Aplica um plano novo preservando histórico: missões do plano anterior que
@@ -1959,7 +1966,7 @@ export function applyPlan(state0, plan, profile) {
   return state;
 }
 
-export const UPGRADED = 5;
+export const UPGRADED = 6;
 // Atualiza dados salvos por versões anteriores do Crônica (perfil e missões).
 export function upgradeState(st) {
   if (!st || st.upgraded === UPGRADED) return st;
@@ -1974,6 +1981,11 @@ export function upgradeState(st) {
   for (const m of s.missions) if (!m.edited) { if (m.quit) m.criterion = QUIT_CRITERION; else if (m.impulse && m.id.startsWith('tpl-resist-')) m.criterion = RESIST_CRITERION; }
   // 4 → 5: o Crônica fala de si pelo nome nos textos guardados nas missões.
   for (const m of s.missions) for (const k of ['criterion', 'reason']) if (typeof m[k] === 'string') m[k] = m[k].replace(/\b([Oo]) app\b/g, '$1 Crônica');
+  // 5 → 6: sem termos de sistema nos textos; dias de cigarro/álcool seguem o perfil.
+  for (const m of s.missions) {
+    if (typeof m.because === 'string') m.because = m.because.replace(/^Em manutenção: (.*?)\.?$/, 'Já é seu: $1. Fica opcional e ainda rende XP.');
+    if (m.card === 't-curto' && !m.short) m.short = 'Treino curto';
+  }
   s.upgraded = UPGRADED;
   return s;
 }
@@ -1981,6 +1993,26 @@ export function upgradeState(st) {
 // ---------------------------------------------------------------- cartas, trilhas e obstáculos
 
 const TRACK_OF_TRAIL = { tabaco: 'cigarro', alcool: 'alcool' };
+
+// Quando a pessoa costuma beber ou fumar: missões dessas trilhas só nesses dias.
+export const HABIT_WHEN = {
+  alcool: { q: 'Quando você costuma beber?', modes: { fds: 'Só no fim de semana', eventos: 'Em festas e encontros', dias: 'Em dias específicos', diario: 'Quase todo dia' } },
+  cigarro: { q: 'Quando você costuma fumar?', modes: { bebendo: 'Só quando bebo', dias: 'Em dias específicos', diario: 'Todo dia' } },
+};
+const WEEKEND = [5, 6, 0];
+/** Dias da semana em que o hábito costuma acontecer (sem resposta: todos). */
+export function habitDays(p, key) {
+  const w = p?.when?.[key];
+  if (!w) return ALL_DAYS;
+  if (w.mode === 'diario') return ALL_DAYS;
+  if (w.mode === 'fds') return WEEKEND;
+  if (w.mode === 'eventos') return [5, 6];
+  if (w.mode === 'bebendo') return p.track?.alcool && p.when?.alcool && p.when.alcool.mode !== 'diario' ? habitDays(p, 'alcool') : WEEKEND;
+  if (w.mode === 'dias') return w.days?.length ? [...w.days].sort(byWeekOrder) : WEEKEND;
+  return ALL_DAYS;
+}
+export const habitToday = (p, key, day = dayKey()) => habitDays(p, key).includes(weekday(day));
+export const needsCare = (p) => p?.when?.alcool?.mode === 'diario';
 
 // Experiência e local do treino: mudam a proposta inicial e as cartas de treino.
 export const EXPERIENCE = {
@@ -2048,14 +2080,17 @@ export function cardBase(c, p0) {
   const off = ALL_DAYS.filter((d) => !r.workDays.includes(d));
   const tDays = trainingDays(p);
   const rest = ALL_DAYS.filter((d) => !tDays.includes(d));
-  const days = { all: ALL_DAYS, work, off: off.length ? off : [0, 6], weekly: [off.length ? off[0] : 0], train: tDays.length ? tDays : [1, 3, 5], rest: tDays.length && rest.length ? rest : [0] }[c.days] || ALL_DAYS;
+  const hk = TRAILS[c.trail]?.impulse;
+  const hd = hk ? habitDays(p, hk) : ALL_DAYS;
+  const days = { all: ALL_DAYS, work, off: off.length ? off : [0, 6], weekly: [off.length ? off[0] : 0], train: tDays.length ? tDays : [1, 3, 5], rest: tDays.length && rest.length ? rest : [0],
+    habit: hd, habitFirst: [hd[0]], habitAfter: [(hd[hd.length - 1] + 1) % 7] }[c.days] || ALL_DAYS;
   const mob = c.alt && (p.obstacles?.movimento || []).includes('mobilidade');
   const place = c.byPlace?.[p.place];
   const time = c.time === 'screens' ? toTime(toMin(p.sleep || '23:00') - 45) : c.time === 'wake' ? p.wake || null : null;
   return {
     id: `tpl-${c.id}`, template: c.id, card: c.id, trail: c.trail, area: TRAILS[c.trail].area,
     kind: c.quick ? 'habit' : 'scheduled', quick: !!c.quick, activity: c.activity, ...(c.minutes ? { minutes: c.minutes } : {}),
-    name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : place || c.criterion, days: c.quick ? ALL_DAYS : days,
+    ...(c.short ? { short: c.short } : {}), name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : place || c.criterion, days: c.quick ? ALL_DAYS : days,
     period: c.period || 'qualquer', ...(time ? { time } : {}), reason: c.why, adaptive: 'adjust',
   };
 }
@@ -2087,7 +2122,7 @@ function applyObstacles(p, missions, b, add, seen, declined) {
       // "Já faço": o item vai para manutenção e a trilha cede espaço às outras.
       for (const tpl of o.keep || []) {
         const m = missions.find((x) => x.template === tpl);
-        if (m) { m.maintenance = true; m.keepByOb = true; m.stage = 3; m.because = `Em manutenção: você disse “${o.label}”.`; }
+        if (m) { m.maintenance = true; m.keepByOb = true; m.stage = 3; m.because = `Já é seu: você disse “${o.label}”. Fica opcional e ainda rende XP.`; }
       }
       if (o.low) for (const m of missions) if (trailOf(m) === t && !m.maintenance) m.score = (m.score || 0) - 35;
     }
@@ -2156,9 +2191,10 @@ export function weeklyCard(state, today = dayKey()) {
   const recent = new Set(hist.filter((x) => x.ws > addDays(ws, -42)).map((x) => x.id));
   const active = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.template));
   const trails = relevantTrails(p);
-  const hasTrain = trainingDays(p).length > 0;
+  const tDays = trainingDays(p);
+  const hasTrain = tDays.length > 0, hasRest = hasTrain && tDays.length < 7;
   const cands = CARDS.filter((c) => !c.ref && !c.quick && trails.includes(c.trail) && trackOk(p, c.trail) && !active.has(c.id)
-    && !p.declined.includes(c.id) && !recent.has(c.id) && (hasTrain || (c.days !== 'train' && c.days !== 'rest')));
+    && !p.declined.includes(c.id) && !recent.has(c.id) && (hasTrain || c.days !== 'train') && (hasRest || c.days !== 'rest'));
   if (!cands.length) return null;
   const obT = new Set(Object.keys(p.obstacles));
   const hard = new Set(p.hard || []);

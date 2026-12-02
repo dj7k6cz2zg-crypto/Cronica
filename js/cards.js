@@ -5,11 +5,13 @@
 //   trail     trilha (TRAILS)
 //   ref       usa um item que já existia no plano (agua, salada, sono, foco, treino…)
 //   activity  tipo de atividade (define XP e atributos em engine.js)
-//   days      all | work | off | weekly | train | rest
+//   days      all | work | off | weekly | train | rest | habit (dias em que você costuma beber/fumar)
+//             | habitFirst (1º desses dias) | habitAfter (dia seguinte ao último)
 //   tags      'contexto' (levar o hábito a outro lugar) ou 'corrido' (versão para dias apertados)
 //   ask       o que perguntar ao concluir (fica no Grimório)
 //   alt       versão para quem informou mobilidade limitada
-//   quick     registro rápido (não entra no checklist do dia)
+//   quick     registro rápido (não entra na quest diária)
+//   short     nome curto para o botão de registro rápido
 //   src       fonte em SOURCES (a fonte sustenta o "why", não o XP)
 
 export const SOURCES = {
@@ -109,7 +111,7 @@ export const CARDS = [
   { id: 't-revisao', trail: 'treino', name: 'Revise a semana de treino', activity: 'organizacao', days: 'weekly', period: 'noite',
     criterion: 'Olhe o que fez na semana e decida uma coisa para manter e uma para ajustar.', ask: { label: 'O que vai manter?', kind: 'text' },
     why: 'Acompanhar quanto e com que intensidade você treina ajuda a progredir sem exagero.', src: 'guiaAtividade' },
-  { id: 't-curto', trail: 'treino', name: 'Sessão curta de 20 min no dia apertado', activity: 'funcional', minutes: 20, days: 'train', period: 'qualquer', tags: ['corrido'], quick: true,
+  { id: 't-curto', trail: 'treino', name: 'Sessão curta de 20 min no dia apertado', activity: 'funcional', minutes: 20, days: 'train', period: 'qualquer', tags: ['corrido'], quick: true, short: 'Treino curto',
     criterion: 'Quando o dia apertar, 20 minutos da sua sessão em vez de nada: conta como versão curta do treino de hoje.',
     byPlace: { casa: 'Quando o dia apertar, 20 min em casa: agachamento, flexão (pode ser na parede), prancha e polichinelo, em circuito.', academia: 'Quando o dia apertar, 20 min na academia: os 3 exercícios principais do seu treino, sem acessórios.', 'ar-livre': 'Quando o dia apertar, 20 min ao ar livre: caminhada rápida ou trote leve, no seu ritmo.' },
     why: 'Fazer alguma atividade é melhor que nenhuma; dá para somar em blocos menores.', src: 'guiaAtividade' },
@@ -141,10 +143,10 @@ export const CARDS = [
     why: 'Fazer um plano concreto para o que ficou pendente reduz a interferência dessas tarefas na cabeça.', src: 'masicampo' },
 
   // ---------------- Tabaco (opcional)
-  { id: 'tb-gatilho', trail: 'tabaco', name: 'Identifique um gatilho de hoje', activity: 'autocontrole', days: 'all', period: 'noite', tags: ['corrido'],
+  { id: 'tb-gatilho', trail: 'tabaco', name: 'Identifique um gatilho de hoje', activity: 'autocontrole', days: 'habit', period: 'noite', tags: ['corrido'],
     criterion: 'Anote uma situação em que a vontade apareceu (ou apareceria): café, estresse, depois de comer…', ask: { label: 'Qual gatilho?', kind: 'text' },
     why: 'Conhecer seus gatilhos e ter estratégias para eles ajuda a controlar a vontade.', src: 'smokeGatilhos' },
-  { id: 'tb-resposta', trail: 'tabaco', name: 'Prepare sua resposta para um gatilho', activity: 'autocontrole', days: 'weekly', period: 'noite', tags: ['contexto'],
+  { id: 'tb-resposta', trail: 'tabaco', name: 'Prepare sua resposta para um gatilho', activity: 'autocontrole', days: 'habitFirst', period: 'tarde', tags: ['contexto'],
     criterion: 'Para o gatilho mais comum, escolha a estratégia que vai usar: ela vira sua favorita e fica a um toque na próxima vontade.', ask: { label: 'Qual é o gatilho e qual estratégia vai usar?', kind: 'strategy' },
     why: 'Ter um plano pronto para a vontade ajuda a atravessá-la.', src: 'smokeVontade' },
   { id: 'tb-estrategia', trail: 'tabaco', ref: 'resist-cigarro', name: 'Use sua estratégia quando a vontade de fumar aparecer',
@@ -153,16 +155,16 @@ export const CARDS = [
     why: 'Um deslize é um tropeço temporário: entender o gatilho e recomeçar logo.', src: 'smokeDeslize' },
 
   // ---------------- Álcool (opcional, independente do tabaco)
-  { id: 'al-evento', trail: 'alcool', name: 'Planeje sua escolha antes de um evento', activity: 'autocontrole', days: 'off', period: 'tarde', tags: ['contexto'],
+  { id: 'al-evento', trail: 'alcool', name: 'Planeje sua escolha antes de sair', activity: 'autocontrole', days: 'habit', period: 'tarde', tags: ['contexto'],
     criterion: 'Antes de sair: decida quanto (ou se) vai beber e o que vai pedir no lugar.', ask: { label: 'Seu plano', kind: 'text' },
     why: 'Planejar antes das situações de bebida ajuda a cumprir o que você decidiu.', src: 'niaaaDicas' },
-  { id: 'al-alternativa', trail: 'alcool', name: 'Deixe uma bebida sem álcool à mão', activity: 'autocontrole', days: 'all', period: 'noite', tags: ['corrido'],
-    criterion: 'Tenha pronta uma alternativa de que goste: água com gás e limão, chá gelado, cerveja zero.', ask: { label: 'Qual alternativa?', kind: 'text', favorite: true },
+  { id: 'al-alternativa', trail: 'alcool', name: 'Tenha uma bebida sem álcool que você goste', activity: 'autocontrole', days: 'habit', period: 'tarde', tags: ['corrido'],
+    criterion: 'Para intercalar ou trocar: água com gás e limão, refrigerante zero, cerveja zero, chá gelado.', ask: { label: 'Qual alternativa?', kind: 'text', favorite: true },
     why: 'Alternar com bebidas sem álcool é uma das estratégias para beber menos.', src: 'niaaaGuia' },
-  { id: 'al-apoio', trail: 'alcool', name: 'Combine apoio com alguém', activity: 'autocontrole', days: 'weekly', period: 'tarde',
+  { id: 'al-apoio', trail: 'alcool', name: 'Combine apoio com alguém', activity: 'autocontrole', days: 'habitFirst', period: 'manha',
     criterion: 'Conte a alguém de confiança o seu plano e combine como essa pessoa pode ajudar.',
     why: 'Pedir apoio a outras pessoas ajuda a lidar com a tentação.', src: 'niaaaDicas' },
-  { id: 'al-revisao', trail: 'alcool', name: 'Revise qual estratégia funcionou', activity: 'organizacao', days: 'weekly', period: 'noite',
+  { id: 'al-revisao', trail: 'alcool', name: 'Revise qual estratégia funcionou', activity: 'organizacao', days: 'habitAfter', period: 'noite',
     criterion: 'Olhe a semana: qual estratégia funcionou e qual vai repetir.', ask: { label: 'O que funcionou?', kind: 'text' },
     why: 'Acompanhar o plano e revisá-lo toda semana ajuda a mantê-lo.', src: 'niaaaDicas' },
   { id: 'al-estrategia', trail: 'alcool', ref: 'resist-alcool', name: 'Use sua estratégia quando a vontade de beber aparecer',
@@ -172,11 +174,12 @@ export const CARDS = [
 ];
 
 // Aviso para quem bebe muito há bastante tempo (aparece ao acompanhar álcool).
+// Só aparece para quem diz beber quase todo dia.
 export const ALCOHOL_CARE = 'Se você bebe muito, todos os dias, há bastante tempo, parar de repente pode causar abstinência perigosa. Antes de interromper, procure um médico ou o CAPS AD da sua cidade (no SUS; pergunte na UBS ou ligue 136, a central de informações do SUS).';
 export const ALCOHOL_CARE_SRC = ['medlineAlcool', 'caps'];
 
 // "O que costuma atrapalhar?" — por trilha. cards: cartas que respondem a esse obstáculo;
-// keep: o item vai para manutenção (já é hábito); low: baixa a prioridade da trilha.
+// keep: o item vira "já é seu" (opcional); low: baixa a prioridade da trilha.
 export const OBSTACLES = {
   hidratacao: [
     { k: 'esquece', label: 'Esqueço de beber no trabalho', cards: ['h-garrafa', 'h-pausa'] },
@@ -218,14 +221,15 @@ export const OBSTACLES = {
     { k: 'fim', label: 'Encerro sem saber onde parei', cards: ['f-amanha'] },
   ],
   tabaco: [
+    { k: 'bebendo', label: 'Quando bebo, acabo fumando', cards: ['tb-resposta'] },
+    { k: 'roda', label: 'Quando alguém do lado acende', cards: ['tb-resposta'] },
     { k: 'gatilho', label: 'Não sei bem o que me faz fumar', cards: ['tb-gatilho'] },
-    { k: 'situacao', label: 'Certas situações: café, estresse, bebida', cards: ['tb-resposta'] },
     { k: 'forte', label: 'A vontade vem forte e rápida', cards: ['tb-resposta'] },
   ],
   alcool: [
-    { k: 'eventos', label: 'Festas e encontros', cards: ['al-evento'] },
-    { k: 'casa', label: 'Beber em casa no fim do dia', cards: ['al-alternativa'] },
-    { k: 'pressao', label: 'Pressão de amigos', cards: ['al-apoio'] },
+    { k: 'eventos', label: 'Em festa ou encontro, é difícil não beber', cards: ['al-evento'] },
+    { k: 'passo', label: 'Quando começo, passo do ponto', cards: ['al-alternativa'] },
+    { k: 'pressao', label: 'Os amigos insistem', cards: ['al-apoio'] },
     { k: 'balanco', label: 'Não sei o que funciona para mim', cards: ['al-revisao'] },
   ],
 };

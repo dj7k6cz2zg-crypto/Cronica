@@ -66,7 +66,6 @@ async function onboard(p, a) {
   const names = await p.locator('.onb .mission .name').allInnerTexts();
   await click('[data-act=onb-next]');
   await p.waitForTimeout(300);
-  await p.evaluate(() => localStorage.setItem('cronica-mais', '1')); // mostra todas as missões do dia nos testes
   await p.reload(); await p.waitForTimeout(300);
   return { sentence, names };
 }
@@ -410,8 +409,10 @@ await step('Expansão: usuário antigo responde o que atrapalha; Hoje com 1 prin
   });
   await q.reload(); await q.waitForTimeout(400);
   while (await q.locator('.levelup').count()) { await q.locator('.levelup').click(); await q.waitForTimeout(300); }
-  assert.equal(await q.locator('.focus-card').count(), 1, 'uma missão principal');
-  assert.ok(await q.locator('.section-title:has-text("Depois") + .card .check').count() <= 2, 'até duas secundárias');
+  assert.equal(await q.locator('#app .checklist-card').count(), 1, 'missões do dia numa lista só, sem divisórias');
+  assert.equal(await q.locator('.check.is-next').count(), 1, 'uma missão principal, com o porquê');
+  assert.equal(await q.locator('.check.is-next .why-line').count(), 1);
+  assert.equal(await q.locator('.check.is-next ~ .check .why-line').count(), 0);
   await q.locator('.ask-ob [data-act=obstacles]').click();
   await q.locator('.sheet [data-act=ob-chip][data-t=alimentacao][data-k=fora]').click();
   await q.locator('.sheet [data-act=ob-save]').click(); await q.waitForTimeout(500);
@@ -420,7 +421,6 @@ await step('Expansão: usuário antigo responde o que atrapalha; Hoje com 1 prin
   assert.ok(rest && rest.status === 'active' && /Almoço fora/.test(rest.because), 'obstáculo virou missão, com o porquê');
   assert.equal(await q.locator('.ask-ob').count(), 0);
   // concluir carta que pergunta algo: a resposta vai para o Grimório
-  await q.evaluate(() => localStorage.setItem('cronica-mais', '1')); await q.reload(); await q.waitForTimeout(300);
   await q.locator('.cbox[data-id=tpl-a-restaurante]').click();
   await q.locator('#ask-note').fill('Prato feito com salada');
   await q.locator('[data-act=ask-done]').click(); await q.waitForTimeout(600);
@@ -434,19 +434,19 @@ await step('Expansão: usuário antigo responde o que atrapalha; Hoje com 1 prin
   await q.locator('.sheet-x').click(); await q.waitForTimeout(300);
   // um dia sem fumar: vontade, estratégia e fechar o dia no mesmo cartão
   const xp0 = xpOf(st);
-  await q.locator('.quit-card [data-act=craving]').click();
+  await q.locator('.quit-row [data-act=craving]').click();
   await q.locator('[data-act=swap-pick][data-swap=respirar]').click(); await q.locator('[data-act=swap-done]').click(); await q.waitForTimeout(600);
   await q.locator('#toast-root [data-act=rate-swap][data-v=fav]').click(); await q.waitForTimeout(300);
   st = await getStateOf(q);
   assert.ok(st.strategies.cigarro.respirar.fav);
-  assert.equal(await q.locator('.quit-card .chip.fav:has-text("Respire")').count(), 1, 'favorita a um toque');
+  assert.equal(await q.locator('.quit-row .chip.fav:has-text("Respire")').count(), 1, 'favorita a um toque');
   const xp1 = xpOf(st);
   assert.ok(xp1 > xp0);
-  await q.locator('.quit-card [data-act=close-day]').click();
+  await q.locator('.quit-row [data-act=close-day]').click();
   await q.locator('[data-act=close-pick][data-o=cedi]').click(); await q.waitForTimeout(600);
   st = await getStateOf(q);
   assert.equal(xpOf(st), xp1, 'fumei: 0 XP, vitória anterior preservada');
-  assert.match(await q.locator('.quit-card').innerText(), /honestidade/);
+  assert.match(await q.locator('.quit-row').innerText(), /honestidade/);
   // grimório
   await q.locator('.tabbar [data-v=ficha]').click(); await q.waitForTimeout(300);
   assert.ok(await q.locator('.grim-row').count() >= 1);

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.2';
+const VERSION = '3.0.3';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -23,7 +23,7 @@ let state;
 let view = 'hoje';
 let lastView = null;
 let onb = null;
-const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null, moreOpen: (() => { try { return localStorage.getItem('cronica-mais') === '1'; } catch { return false; } })() };
+const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null };
 const tapGuard = {};
 
 // ------------------------------------------------------------------ início
@@ -140,16 +140,17 @@ function weightText(w) {
 
 // ------------------------------------------------------------------ Hoje
 
-const shortName = (m) => (m.impulse ? E.IMPULSES[m.impulse].short : m.name.length > 22 ? m.name.slice(0, 21) + '…' : m.name);
+const shortName = (m) => (m.impulse ? E.IMPULSES[m.impulse].short : m.short || m.name);
 
 // Barra de baixo: só o que não está no checklist (vontades, atividade extra, boa escolha).
 function renderDock() {
-  const imp = state.missions.filter((m) => m.status === 'active' && m.impulse);
+  const imp = state.missions.filter((m) => m.status === 'active' && m.impulse && (!E.HABIT_WHEN[m.impulse] || E.habitToday(state.profile, m.impulse, today())));
   const habits = state.missions.filter((m) => m.status === 'active' && m.kind === 'habit' && !m.impulse && !m.triggers?.length);
   const q = (m) => `<button class="qbtn" data-act="${m.impulse ? 'craving' : 'quick'}" data-id="${m.id}" aria-label="${esc(m.impulse ? E.IMPULSES[m.impulse].want : m.name)}"><span class="seal">${ic(m.icon)}</span><span class="lbl">${esc(shortName(m))}</span></button>`;
   const btns = habits.map(q);
-  if (imp.length <= 2) btns.push(...imp.map(q));
-  else btns.push(`<button class="qbtn" data-act="impulses" aria-label="Bateu uma vontade"><span class="seal">${ic('shield')}</span><span class="lbl">Vontade</span></button>`);
+  // Até 4 botões cabem inteiros; mais que isso, as vontades se juntam em "Vontade".
+  if (imp.length && habits.length + imp.length + 2 <= 4) btns.push(...imp.map(q));
+  else if (imp.length) btns.push(`<button class="qbtn" data-act="impulses" aria-label="Bateu uma vontade"><span class="seal">${ic('shield')}</span><span class="lbl">Vontade</span></button>`);
   btns.push(`<button class="qbtn" data-act="activity" aria-label="Registrar atividade física"><span class="seal">${ic('pulse')}</span><span class="lbl">Atividade</span></button>`);
   btns.push(`<button class="qbtn" data-act="free-log" aria-label="Registrar boa escolha"><span class="seal">${ic('feather')}</span><span class="lbl">Boa escolha</span></button>`);
   return `<div class="dock"><div class="dock-inner">${btns.join('')}</div></div>`;
@@ -174,6 +175,7 @@ function missionSub(m, d, status) {
 
 // Linha do checklist: caixa de marcar à esquerda, contador à direita quando há meta.
 function checkRow({ m, status }, d, isNext) {
+  if (isNext && ui.lastMain !== m.id) { ui.swapIn = !!ui.lastMain; ui.lastMain = m.id; } else ui.swapIn = false;
   const done = status === 'concluida' || status === 'menor';
   const gp = m.goal ? E.goalProgress(state, m, d) : null;
   let box;
@@ -189,12 +191,13 @@ function checkRow({ m, status }, d, isNext) {
     const on = E.triggerDone(state, m.id, d, i);
     return `<button class="chip ${on ? 'on' : ''}" data-act="${on ? 'undo-trigger' : 'trigger'}" data-id="${m.id}" data-idx="${i}">${on ? ic('check', 'sm') : ic(m.icon, 'sm')} ${esc(t)}</button>`;
   }).join('')}</div>`;
-  return `<div class="check ${done ? 'is-done' : ''} ${isNext ? 'is-next' : ''}">
+  return `<div class="check ${done ? 'is-done' : ''} ${isNext ? 'is-next' : ''} ${isNext && ui.swapIn ? 'swap-in' : ''}">
     ${box}
     <button class="body" data-act="mission-menu" data-id="${m.id}">
-      <div class="name">${esc(m.name)}${isNext ? ' <span class="now">agora</span>' : ''}</div>
+      <div class="name">${esc(m.name)}${isNext ? ' <span class="now">agora</span>' : ''}${m.maintenance ? ' <span class="tag">já é seu · opcional</span>' : ''}</div>
       <div class="sub">${missionSub(m, d, status)}</div>
       ${extra}
+      ${isNext ? `<div class="why-line">${esc(shortWhy(m))}</div>` : ''}
     </button>
     ${side}
   </div>`;
@@ -213,7 +216,7 @@ function viewHoje() {
   }
   if (state.timer) html += timerCard();
   const goal = E.goalsOf(state.profile).length ? E.goalsOf(state.profile).map((k) => E.GOALS[k].label).join(' · ') : null;
-  if (!goal) html += `<section class="card ornate"><div class="kicker">Novo</div><p class="mt-s">Escolha seu objetivo e o Crônica monta um checklist diário de missões para ele.</p><button class="btn block mt" data-act="choose-goal">${ic('star')} Escolher objetivo</button></section>`;
+  if (!goal) html += `<section class="card ornate"><div class="kicker">Novo</div><p class="mt-s">Escolha seu objetivo e o Crônica monta sua quest diária de missões para ele.</p><button class="btn block mt" data-act="choose-goal">${ic('star')} Escolher objetivo</button></section>`;
   html += `<section class="card ornate daycard ${full ? 'full' : ''}">
     <div class="row"><div class="grow"><div class="kicker">Quest diária${goal ? ` · ${esc(goal)}` : ''}</div>
     <div class="dc-count"><b>${done}</b> de ${items.length} ${full ? '— zerada!' : 'feitas'}</div></div>
@@ -226,36 +229,26 @@ function viewHoje() {
       <div class="btn-row mt"><button class="btn small" data-act="obstacles">Responder</button><button class="btn small quiet" data-act="ob-skip">Agora não</button></div></section>`;
   }
   const f = E.todayFocus(state, new Date());
-  if (f.main) {
-    const m = f.main.m;
-    const fresh = ui.lastMain && ui.lastMain !== m.id;
-    ui.lastMain = m.id;
-    html += `<section class="card ornate focus-card ${fresh ? 'swap-in' : ''}"><div class="kicker">Agora${E.trailOf(m) ? ` · ${E.TRAILS[E.trailOf(m)].label}` : ''}</div>
-      <div class="checklist-card">${checkRow(f.main, d, false)}</div>
-      <p class="fc-why">${esc(shortWhy(m))}</p></section>`;
-  } else if (items.length && !f.quit.some((it) => it.status === 'pendente')) {
-    html += `<section class="card focus-card done-all"><p class="center">${ic('star')} Tudo feito por hoje. Seu personagem agradece.</p></section>`;
-  }
-  if (f.second.length) html += `<div class="section-title"><h2>Depois</h2></div><section class="card list checklist-card">${f.second.map((it) => checkRow(it, d, false)).join('')}</section>`;
-  html += f.quit.map((it) => quitCard(it, d)).join('');
   const trial = E.trialsEnded(state, d)[0];
   const off = trial ? null : E.masteryOffers(state, d)[0];
   const wc = trial || off ? null : E.weeklyCard(state, d);
   const rv = trial || off || wc ? null : E.pendingReviews(state, d)[0]; // um convite por vez
+  // Uma lista só: a de agora primeiro (com o porquê), depois as próximas, as feitas e as opcionais.
+  const isDone = (it) => it.status === 'concluida' || it.status === 'menor' || it.status === 'recaida';
+  const pending = [f.main, ...f.second, ...f.rest.filter((it) => !isDone(it))].filter(Boolean);
+  const quitOpen = f.quit.filter((it) => !isDone(it)), quitDone = f.quit.filter(isDone);
+  const rows = [
+    ...pending.map((it) => checkRow(it, d, it === f.main)),
+    ...quitOpen.map(quitRow),
+    ...f.rest.filter(isDone).map((it) => checkRow(it, d, false)),
+    ...quitDone.map(quitRow),
+    ...f.upkeep.map((it) => checkRow(it, d, false)),
+  ];
+  if (rows.length) html += `<section class="card list checklist-card">${rows.join('')}</section>`;
+  else html += `<section class="card"><p class="muted">Nenhuma missão marcada para hoje. Use “Atividade” ou “Boa escolha” para registrar o que fizer.</p></section>`;
   if (trial) html += trialCard(trial);
   if (off) html += masteryCard(off);
   if (wc) html += weekCardHTML(wc);
-  if (f.rest.length || f.upkeep.length) {
-    const open = ui.moreOpen;
-    html += `<button class="more-toggle" data-act="more-toggle" aria-expanded="${!!open}">${ic(open ? 'left' : 'right', 'sm')} ${open ? 'Esconder' : 'Ver'} as outras ${f.rest.length ? plural(f.rest.length, 'missão', 'missões') + ' do dia' : ''}${f.upkeep.length ? `${f.rest.length ? ' · ' : ''}${f.upkeep.length} em manutenção` : ''}</button>`;
-    if (open) {
-      if (f.rest.length) html += `<section class="card list checklist-card">${f.rest.map((it) => checkRow(it, d, false)).join('')}</section>`;
-      if (f.upkeep.length) html += `<div class="section-title"><h2>Em manutenção</h2></div><section class="card list">${f.upkeep.map(({ m, status }) => `<div class="mission"><span class="ico">${ic(m.icon)}</span><button class="body" data-act="mission-menu" data-id="${m.id}"><div class="name">${esc(m.name)} ${status === 'concluida' ? '<span class="st concluida">Feita</span>' : ''}</div><div class="sub"><span>Já é seu · opcional, ainda rende XP</span></div></button></div>`).join('')}</section>`;
-    }
-  }
-  if (!items.length && !f.upkeep.length) {
-    html += `<section class="card"><p class="muted">Nenhuma missão marcada para hoje. Use “Atividade” ou “Boa escolha” para registrar o que fizer.</p></section>`;
-  }
   html += questCard();
   if (rv) html += reviewCard(rv);
   if (state.challenges?.[weekStart(d)]) html += challengeCard(d);
@@ -312,6 +305,17 @@ function trialCard(m) {
     <div class="btn-row mt"><button class="btn small" data-act="trial" data-v="keep" data-id="${m.id}">Ficar com ela</button><button class="btn small quiet" data-act="trial" data-v="drop" data-id="${m.id}">Tirar</button></div></section>`;
 }
 
+// "Quando você costuma beber/fumar?" — as missões dessa área só aparecem nesses dias.
+function whenHTML(p, k, mode) {
+  const w = p.when?.[k] || {};
+  const H = E.HABIT_WHEN[k];
+  const chip = (v, label, on, extra = '') => mode === 'onb'
+    ? `<button class="chip ${on ? 'on' : ''}" data-act="onb-chip" data-k="when.${k}.${extra ? 'days' : 'mode'}" data-v="${v}" data-multi="${extra ? 1 : 0}" data-num="${extra ? 1 : 0}">${label}</button>`
+    : `<button class="chip ${on ? 'on' : ''}" data-act="${extra ? 'when-day' : 'when-mode'}" data-k="${k}" data-v="${v}">${label}</button>`;
+  return `<div class="when" data-k="${k}"><div class="lbl">${esc(H.q)}</div><div class="chips">${Object.entries(H.modes).map(([v, l]) => chip(v, esc(l), w.mode === v)).join('')}</div>
+    ${w.mode === 'dias' ? `<div class="chips mt-s">${WEEK.map((d) => chip(d, WD_SHORT[d], (w.days || []).includes(d), 'd')).join('')}</div>` : ''}</div>`;
+}
+
 const careHTML = () => `<div class="care mt"><p class="small">${esc(E.ALCOHOL_CARE)}</p>${E.ALCOHOL_CARE_SRC.map((k) => `<a class="tiny src" href="${esc(E.SOURCES[k].url)}" target="_blank" rel="noopener">${esc(E.SOURCES[k].label)} ↗</a>`).join('<br>')}</div>`;
 
 function masteryCard({ m, x }) {
@@ -340,20 +344,25 @@ function keepSheet(id) {
 }
 
 // "Um dia sem fumar/beber": vontade, estratégia favorita e fechamento do dia no mesmo cartão.
-function quitCard({ m, status }) {
+function quitRow({ m, status }) {
   const k = m.quit, im = E.IMPULSES[k];
   const resist = state.missions.find((x) => x.impulse === k && x.status === 'active');
   const fav = resist ? E.favoriteSwap(state, k) : null;
   const ins = E.strategyInsight(state, k);
   const closed = status === 'concluida' || status === 'recaida';
-  const txt = status === 'concluida' ? `Dia fechado: ${esc(im.sum)}.` : status === 'recaida' ? 'Dia fechado com honestidade. Amanhã é outro dia.' : `A partir das ${E.CLOSE_FROM}h, feche o dia — sem vontade também conta.`;
-  return `<section class="card ornate quit-card ${closed ? 'closed' : ''}">
-    <div class="row"><span class="seal ${status === 'concluida' ? 'done' : ''}">${ic(m.icon)}</span><div class="grow"><h3>${esc(m.name)}</h3><div class="small muted">${txt}</div></div></div>
-    <div class="btn-row mt">${resist ? `<button class="btn small" data-act="craving" data-id="${resist.id}">${ic('flame', 'sm')} Bateu vontade agora</button>` : ''}${closed ? '' : `<button class="btn small ghost" data-act="close-day" data-id="${m.id}">Fechar meu dia</button>`}</div>
-    ${fav ? `<button class="chip fav mt" data-act="swap-pick" data-id="${resist.id}" data-swap="${fav.id}">★ ${esc(fav.name)}</button>` : ''}
-    <p class="tiny muted mt-s">${ins.lines.map(esc).join(' ')}</p>
-    ${status === 'concluida' ? `<button class="link tiny" data-act="undo-mission" data-id="${m.id}">Desfazer fechamento</button>` : ''}
-    ${k === 'alcool' ? `<button class="link tiny" data-act="alcohol-care">Bebe muito há bastante tempo? Leia antes de parar</button>` : ''}</section>`;
+  const txt = status === 'concluida' ? `Dia fechado: ${esc(im.sum)}.` : status === 'recaida' ? 'Dia fechado com honestidade. Amanhã é outro dia.' : `A partir das ${E.CLOSE_FROM}h, marque o quadrado para fechar o dia — sem vontade também conta.`;
+  const box = status === 'concluida' ? `<button class="cbox done" data-act="undo-mission" data-id="${m.id}" aria-label="Fechado. Tocar para desfazer">${ic('check')}</button>`
+    : status === 'recaida' ? `<span class="cbox fail" aria-label="Fechado com recaída">${ic('x')}</span>`
+    : `<button class="cbox" data-act="close-day" data-id="${m.id}" aria-label="Fechar meu dia">${ic('check')}</button>`;
+  return `<div class="check quit-row ${closed ? 'is-done' : ''}">
+    ${box}
+    <div class="body"><button class="name-btn" data-act="mission-menu" data-id="${m.id}"><div class="name">${esc(m.name)}</div></button>
+      <div class="sub"><span>${txt}</span></div>
+      ${resist ? `<div class="btn-row mt-s"><button class="btn small" data-act="craving" data-id="${resist.id}">${ic('flame', 'sm')} Bateu vontade agora</button></div>` : ''}
+      ${fav ? `<button class="chip fav mt-s" data-act="swap-pick" data-id="${resist.id}" data-swap="${fav.id}">★ ${esc(fav.name)}</button>` : ''}
+      ${ins.kind === 'pattern' ? `<p class="tiny muted mt-s">${ins.lines.map(esc).join(' ')}</p>` : ''}
+      ${k === 'alcool' && E.needsCare(state.profile) ? `<button class="link tiny" data-act="alcohol-care">Bebe quase todo dia? Leia antes de parar</button>` : ''}
+    </div></div>`;
 }
 
 function closeDaySheet(id) {
@@ -374,8 +383,9 @@ function obstaclesHTML(p, act) {
 }
 function obstaclesSheet() {
   const p = E.normProfile(state.profile);
-  openSheet(`<h1>O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O Crônica troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” coloca o hábito em manutenção.</p>
+  openSheet(`<h1 id="ob-open">O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O Crônica troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” marca o hábito como seu: ele fica opcional e ainda rende XP.</p>
     ${obstaclesHTML(p, 'ob-chip')}
+    ${Object.keys(E.HABIT_WHEN).filter((k) => p.track[k]).map((k) => `<div class="ob-group">${whenHTML(p, k, 'set')}</div>`).join('')}
     <div class="ob-group"><div class="lbl">${ic('dumbbell', 'sm')} Seu treino</div><div class="chips">${Object.entries(E.EXPERIENCE).map(([k, v]) => `<button class="chip ${p.experience === k ? 'on' : ''}" data-act="ob-one" data-g="experience" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>
       <div class="chips mt-s">${Object.entries(E.PLACES).map(([k, v]) => `<button class="chip ${p.place === k ? 'on' : ''}" data-act="ob-one" data-g="place" data-k="${k}">${esc(v.label)}</button>`).join('')}</div></div>
     <button class="btn block mt" data-act="ob-save">${ic('check')} Ajustar minhas missões</button>`);
@@ -594,7 +604,7 @@ function doLog(opts, el, pre) {
   const r = pre || E.logAction(state, { ...opts, day: opts.day || today(), now: Date.now() });
   if (!r.ok) {
     A.shake(sealOf(el));
-    toastText({ rapid: 'Toque repetido ignorado — já registrado.', id: 'Isso já foi registrado.', inactive: 'Missão pausada ou arquivada: retome para registrar.', relapse: 'Hoje teve recaída registrada — esse dia não conta. Amanhã é outro dia.' }[r.dup] || 'Não foi possível registrar.');
+    toastText({ rapid: 'Já registrado.', id: 'Isso já foi registrado.', inactive: 'Missão pausada ou arquivada: retome para registrar.', relapse: 'Hoje teve recaída registrada — esse dia não conta. Amanhã é outro dia.' }[r.dup] || 'Não foi possível registrar.');
     return null;
   }
   const seal = sealOf(el);
@@ -645,7 +655,7 @@ async function gainToast(r, opts = {}) {
   const head = opts.undo ? `Desfeito${delta ? ` · ${delta > 0 ? '+' : ''}${delta} XP` : ''}` : log.type === 'relapse' ? 'Registrado com honestidade · 0 XP' : delta > 0 ? `<span id="toast-xp">+0</span> XP` : delta < 0 ? `<span class="neg">${delta} XP</span>` : 'Registrado · sem XP extra hoje';
   const t = showToast(`<div class="head"><span class="seal sm">${gl(main.attr)}</span>
       <div class="grow"><div class="gain">${opts.title ? esc(opts.title) + ' · ' : ''}${head}</div>
-      <div class="small muted ellipsis">${esc(name)}</div></div>
+      <div class="small muted">${esc(name)}</div></div>
       <span class="lv" id="toast-lv">Nv ${li.level} · ${li.into}/100</span></div>
     ${split ? `<div class="split">${esc(split)}</div>` : ''}
     <button class="bar toast-bar" data-act="attr" data-a="${esc(main.attr)}" aria-label="O que fez ${esc(E.attrName(main.attr, state))} subir"><i id="toast-bar" style="width:${li.pct * 100}%"></i></button>
@@ -916,7 +926,7 @@ function missionMenu(id) {
   }
   if (m.status === 'active' && m.impulse) acts += `<button class="btn block" data-act="craving" data-id="${m.id}">${ic(m.icon)} ${esc(E.IMPULSES[m.impulse].want)}</button>`;
   else if (m.status === 'active' && m.kind === 'habit' && !m.focusTimer && !m.triggers?.length) acts += `<button class="btn block" data-act="quick" data-id="${m.id}" data-close="1">${ic('plus')} Registrar agora</button>`;
-  if (m.status === 'active' && m.maintenance) acts += `<p class="small muted mt">Em manutenção: já é seu. Fica fora das prioridades do dia e não cobra falta.</p><button class="btn block quiet mt" data-act="ms" data-d="resume" data-id="${m.id}">Voltar ao dia a dia</button>`;
+  if (m.status === 'active' && m.maintenance) acts += `<p class="small muted mt">Já é seu: fica opcional no seu dia, não cobra falta e ainda rende XP.</p><button class="btn block quiet mt" data-act="ms" data-d="resume" data-id="${m.id}">Voltar ao dia a dia</button>`;
   const mk2 = modKey(m);
   const w = E.whyOf(m);
   const whyBox = `<div class="why-box mt"><div class="kicker">Por que esta missão?</div>
@@ -1216,6 +1226,19 @@ function addFromCatalog(area, template) {
   toastText(`“${x.name}” adicionada.`);
 }
 
+// Muda quando a pessoa costuma beber/fumar e reencaixa as missões dessas áreas.
+function setWhen(k, fn) {
+  const p = E.normProfile(state.profile);
+  const w = fn(p.when?.[k] || {});
+  const when = { ...(p.when || {}) };
+  if (w.mode) when[k] = w; else delete when[k];
+  const np = { ...state.profile, when };
+  commit(E.applyPlan(state, E.generatePlan(np, today()), np));
+  if ($('#settings-open')) settingsSheet();
+  else if ($('#ob-open')) obstaclesSheet();
+  if (k === 'alcool' && w.mode === 'diario') handlers['alcohol-care']();
+}
+
 function setTracking(key, on) {
   const next = clone(state);
   next.profile = { ...E.normProfile(next.profile), onboarded: state.profile?.onboarded ?? true };
@@ -1478,7 +1501,7 @@ function settingsSheet() {
     <button class="btn block ghost mt" data-act="modality">${ic('plus')} Adicionar atividade</button>
 
     <div class="section-title"><h2>Vontades acompanhadas</h2></div>
-    ${E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="track" data-k="${k}" data-on="${p.track[k] ? 0 : 1}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')}
+    ${E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="track" data-k="${k}" data-on="${p.track[k] ? 0 : 1}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>${p.track[k] && E.HABIT_WHEN[k] ? whenHTML(p, k, 'set') : ''}`).join('')}
     <div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar detalhes"></button></div>
 
     <div class="section-title"><h2>Perfil e plano</h2></div>
@@ -1624,7 +1647,7 @@ function renderOnboarding() {
       </div><input type="file" id="import-file-onb" accept="application/json,.json,text/plain" hidden></div>`;
     case 'objetivo':
       q = 'Quais são seus objetivos?';
-      hint = 'Escolha até 3, na ordem de importância. O Crônica junta os checklists sem repetir itens — dá para trocar qualquer item depois.';
+      hint = 'Escolha até 3, na ordem de importância. O Crônica junta as missões sem repetir — dá para trocar qualquer item depois.';
       p.goals ||= p.goal ? [p.goal] : [];
       body = `<div class="opt-list">${Object.entries(E.GOALS).map(([k, g]) => { const i = p.goals.indexOf(k); return `<button class="opt ${i >= 0 ? 'on' : ''}" data-act="onb-set-goal" data-v="${k}"><span><b>${g.label}</b><br><span class="small muted">${g.hint}</span></span>${i >= 0 ? `<span class="badge">${i + 1}</span>` : ''}</button>`; }).join('')}</div>`;
       canNext = p.goals.length > 0; canSkip = false;
@@ -1698,7 +1721,9 @@ function renderOnboarding() {
       hint = 'Quando a vontade bater, toque no botão (ex.: “Quero fumar”) e o Crônica te dá uma troca concreta — água com gás, uma caminhada, uma fruta — para atravessar os minutos difíceis. Opções independentes e desligadas por padrão. Vencer a vontade soma XP; registrar que cedeu vale 0 XP — é informação honesta, não punição.';
       body = E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="onb-track" data-k="${k}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>`).join('')
         + `<div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar nos resumos"></button></div>`;
-      if (p.track.alcool) body += careHTML();
+      p.when ||= {};
+      for (const k of Object.keys(E.HABIT_WHEN)) if (p.track[k]) body += whenHTML(p, k, 'onb');
+      if (E.needsCare(p)) body += careHTML();
       if (quitting) {
         hint = 'Marque um ou mais. Cada um vira um cartão diário (“Um dia sem fumar”) com o botão “Bateu vontade agora” e o “Fechar meu dia”. Registrar que cedeu vale 0 XP e não apaga nada.';
         canNext = E.TRACKABLE.some((k) => p.track[k]); canSkip = false;
@@ -1707,7 +1732,7 @@ function renderOnboarding() {
     }
     case 'atrapalha':
       q = 'O que costuma atrapalhar?';
-      hint = 'Até 2 por área. Quem almoça fora recebe uma missão diferente de quem esquece de comprar — e “já faço” coloca o hábito em manutenção.';
+      hint = 'Até 2 por área. Quem almoça fora recebe uma missão diferente de quem esquece de comprar — e “já faço” marca o hábito como seu, opcional.';
       p.obstacles ||= {};
       body = obstaclesHTML(p, 'onb-ob');
       break;
@@ -1899,7 +1924,6 @@ const handlers = {
   'hide-install': () => commit({ ...state, settings: { ...state.settings, hideInstall: true } }),
 
   complete: completeAction,
-  'more-toggle': () => { ui.moreOpen = !ui.moreOpen; try { localStorage.setItem('cronica-mais', ui.moreOpen ? '1' : '0'); } catch {} render(); },
   obstacles: () => obstaclesSheet(),
   'ob-skip': () => commit({ ...state, profile: { ...state.profile, obstaclesAsked: true } }),
   'ob-chip': (t) => {
@@ -1918,7 +1942,7 @@ const handlers = {
     const added = next.missions.filter((m) => m.status === 'active' && !before.has(m.id));
     const kept = next.missions.filter((m) => m.maintenance && m.status === 'active' && !E.findMission(state, m.id)?.maintenance);
     closeSheet(); commit(next);
-    toastText(added.length || kept.length ? [added.length && `Novas: ${added.map((m) => m.name).join(', ')}`, kept.length && `Em manutenção: ${kept.map((m) => m.name).join(', ')}`].filter(Boolean).join('. ') + '.' : 'Suas missões já respondem a isso.');
+    toastText(added.length || kept.length ? [added.length && `Novas: ${added.map((m) => m.name).join(', ')}`, kept.length && `Já são seus (opcionais): ${kept.map((m) => m.name).join(', ')}`].filter(Boolean).join('. ') + '.' : 'Suas missões já respondem a isso.');
   },
   'ask-done': (t, id) => {
     const sh = openSheetEl();
@@ -1968,6 +1992,8 @@ const handlers = {
     await A.levelUp('Domínio: Manter', { level: '★', text: `${m.name} já é seu. Espaço aberto no Hoje para um novo desafio.` });
   },
   'close-day': (t, id) => closeDaySheet(id),
+  'when-mode': (t) => setWhen(t.dataset.k, (w) => ({ mode: w.mode === t.dataset.v ? null : t.dataset.v, days: w.days || [] })),
+  'when-day': (t) => setWhen(t.dataset.k, (w) => { const d = Number(t.dataset.v); const days = (w.days || []).includes(d) ? w.days.filter((x) => x !== d) : [...(w.days || []), d]; return { ...w, days }; }),
   'ob-one': (t) => { const on = t.classList.contains('on'); $$(`.chip[data-g="${t.dataset.g}"]`, openSheetEl()).forEach((c) => c.classList.toggle('on', false)); if (!on) t.classList.add('on'); },
   'alcohol-care': () => openSheet(`<h1>Antes de parar de beber</h1>${careHTML()}<p class="small muted mt">Com acompanhamento, a interrupção é mais segura. O Crônica continua ao seu lado com as estratégias e o “Fechar meu dia”.</p>`),
   wc: (t) => {
@@ -1986,7 +2012,7 @@ const handlers = {
     if (!guard('cd' + id)) return;
     const o = t.dataset.o;
     const r = E.closeDay(state, id, o, { day: today(), now: Date.now() });
-    const seal = $(`.quit-card:has([data-id="${id}"]) .seal`) || $('.quit-card .seal');
+    const seal = $(`.quit-row .cbox[data-id="${id}"]`) || $('.quit-row .cbox');
     closeSheet();
     if (!r.ok) { toastText(r.dup === 'early' ? `O dia sem se fecha a partir das ${E.CLOSE_FROM}h, quando ele já aconteceu. Até lá, use “Bateu vontade agora” se precisar.` : r.dup === 'relapse' ? 'Hoje já foi fechado com uma recaída registrada.' : 'O dia já está fechado.'); return; }
     doLog({}, seal, r);
@@ -2212,7 +2238,6 @@ const handlers = {
   track: (t) => {
     const fromSettings = !!$('#settings-open');
     setTracking(t.dataset.k, t.dataset.on === '1');
-    if (t.dataset.k === 'alcool' && t.dataset.on === '1') { handlers['alcohol-care'](); return; }
     if (fromSettings) settingsSheet(); else if (t.dataset.close) closeSheet();
   },
 
