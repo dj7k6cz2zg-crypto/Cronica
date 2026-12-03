@@ -14,6 +14,8 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (p === '/Cronica') { res.writeHead(301, { Location: '/Cronica/' }); return res.end(); }
+  if (p.startsWith('/Cronica/')) p = p.slice('/Cronica'.length); // mesmo caminho do GitHub Pages
   if (p.endsWith('/')) p += 'index.html';
   const f = path.join(ROOT, p);
   if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -265,24 +267,19 @@ await step('Vontade: trocas sugeridas, cronômetro da troca e "cedi" sem puniç�
   assert.match(await p.locator('#toast-root').innerText(), /honestidade · 0 XP/);
 });
 
-await step('Dia que passou: missões não feitas custam XP e o app avisa', async () => {
+await step('Dia que passou: falta não tira XP; dia sem registro aparece como "sem registro"', async () => {
   const st = await getState(p);
   const d0 = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 2); return d.toISOString().slice(0, 10); });
   st.penaltiesSince = d0;
   for (const m of st.missions) if (m.createdDay >= d0) m.createdDay = '2026-01-01';
-  st.logs = st.logs.filter((l) => l.type !== 'penalty');
   const xp0 = xpOf(st);
   await setState(p, st); await p.reload(); await p.waitForTimeout(1200);
   const s2 = await getState(p);
-  const pens = s2.logs.filter((l) => l.type === 'penalty');
-  assert.ok(pens.length > 0, 'faltas cobradas');
-  assert.ok(pens.every((l) => l.xp < 0 && l.day < s2.logs.at(-1).day || true));
-  assert.equal(xpOf(s2), xp0 + pens.reduce((a, l) => a + l.xp, 0));
-  assert.match(await p.locator('#toast-root').innerText(), /ficar(am|ou) sem fazer/);
-  await p.reload(); await p.waitForTimeout(800);
-  assert.equal((await getState(p)).logs.filter((l) => l.type === 'penalty').length, pens.length, 'não cobra duas vezes');
+  assert.equal(s2.logs.filter((l) => l.type === 'penalty').length, 0, 'nenhum desconto');
+  assert.equal(xpOf(s2), xp0, 'XP conquistado intacto');
+  assert.ok(!(await p.locator('.toast.bad').count()), 'sem cobrança ao abrir');
   await p.locator('.tabbar [data-v=historico]').click();
-  assert.ok(await p.locator('.log .xp.neg').count() > 0, 'histórico mostra as faltas em vermelho');
+  assert.ok(await p.locator('.day-h:has-text("sem registro")').count() > 0, 'dia sem nenhum registro é "sem registro"');
   await p.locator('.tabbar [data-v=hoje]').click();
 });
 
@@ -370,7 +367,7 @@ await step('Marcar tudo zera a quest diária (+bônus) e o Histórico registra',
   assert.equal(await p.locator('[data-act=toggle-free], [data-act=busy]').count(), 0, 'dia livre e dia corrido não existem mais');
 });
 
-await step('Quest: firmar 10 dias, falhar um dia zera e custa XP; aparência só com marco conquistado', async () => {
+await step('Quest: firmar 10 dias, um dia sem zerar faz a quest recomeçar sem custo; aparência só com marco conquistado', async () => {
   await p.locator('.tabbar [data-v=hoje]').click();
   await p.locator('[data-act=quest-new]').click();
   await p.locator('#q-len [data-pick="10"]').click();
@@ -383,10 +380,10 @@ await step('Quest: firmar 10 dias, falhar um dia zera e custa XP; aparência só
   const d2 = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   st.quest = { ...st.quest, start: d2, since: d2, checked: d2 };
   await p.evaluate((s) => localStorage.setItem('cronica-v2', JSON.stringify(s)), st); await p.reload();
-  await p.locator('.toast.bad').waitFor({ timeout: 6000 });
+  await p.locator('#toast-root:has-text("expirou")').waitFor({ timeout: 6000 });
   st = await getState(p);
   assert.equal(st.quest.attempt, 2);
-  assert.ok(st.logs.some((l) => l.id.startsWith('quebra:') && l.xp === -15));
+  assert.ok(!st.logs.some((l) => l.xp < 0), 'a quest expira sem tirar XP');
   while (await p.locator('.levelup').count()) { await p.locator('.levelup').click(); await p.waitForTimeout(300); }
   await p.locator('.tabbar [data-v=ficha]').click();
   assert.ok(await p.locator('.tier-track .cur').count() === 1);
@@ -538,6 +535,43 @@ await step('Funciona offline depois do primeiro carregamento', async () => {
   const fontsOk = await p.evaluate(() => document.fonts.check('16px Cinzel'));
   assert.ok(fontsOk, 'fonte do app disponível offline');
   await ctx.setOffline(false);
+});
+
+await step('Instalação limpa em /Cronica/ abre offline; atualização espera o painel fechar e preserva o foco', async () => {
+  const c = await mkctx(); const q = await c.newPage();
+  const errs = []; q.on('pageerror', (e) => errs.push(e.message));
+  await q.goto(URL0 + 'Cronica/');
+  await q.evaluate(() => navigator.serviceWorker.ready);
+  await q.reload(); await q.waitForTimeout(500);
+  const cached = await q.evaluate(async () => { const k = (await caches.keys()).find((x) => x.startsWith('cronica-')); return (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname); });
+  for (const f of ['/Cronica/index.html', '/Cronica/js/app.js', '/Cronica/js/cards.js', '/Cronica/icons/icon-192.png', '/Cronica/fonts/cinzel-latin-600-normal.woff2']) assert.ok(cached.includes(f), `${f} no cache`);
+  await c.setOffline(true);
+  await q.reload(); await q.waitForTimeout(800);
+  assert.match(await q.locator('#app').innerText(), /Crônica/i, 'abriu sem rede em /Cronica/');
+  await c.setOffline(false);
+  // sessão de foco em andamento + painel aberto: a versão nova espera, depois recarrega sem perder o foco
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    const prof = { onboarded: true, goals: ['foco'], workDays: [1, 2, 3, 4, 5], obstaclesAsked: true };
+    const s = E.applyPlan(E.emptyState(), E.generatePlan(prof), prof);
+    const m = s.missions.find((x) => x.focusTimer);
+    s.timer = { id: 'tm1', missionId: m.id, minutes: 25, task: 'Relatório', startedAt: Date.now(), endsAt: Date.now() + 25 * 60000 };
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  });
+  await q.reload(); await q.waitForTimeout(500);
+  while (await q.locator('.levelup').count()) { await q.locator('.levelup').click(); await q.waitForTimeout(250); }
+  assert.equal(await q.locator('.timer').count(), 1);
+  await q.locator('[data-act=settings]').click(); await q.waitForTimeout(300);
+  await q.evaluate(() => { window.__antes = 1; navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'cronica-atualizado' } })); });
+  await q.waitForTimeout(2500);
+  assert.equal(await q.evaluate(() => window.__antes), 1, 'não recarrega com painel aberto');
+  await q.locator('.sheet-x').click();
+  await q.waitForFunction(() => !window.__antes, null, { timeout: 6000 });
+  await q.waitForTimeout(500);
+  assert.equal(await q.locator('.timer').count(), 1, 'foco continua depois da atualização');
+  assert.match(await q.locator('.timer').innerText(), /Relatório/);
+  assert.deepEqual(errs, []);
+  await c.close();
 });
 
 await step('Layout em tela pequena (320px) sem rolagem lateral', async () => {

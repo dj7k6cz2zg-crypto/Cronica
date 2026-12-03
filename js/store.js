@@ -6,7 +6,7 @@ export const DEMO_KEY = 'cronica-demo';
 export const LEGACY_KEY = 'trilha-v1';
 
 export const isDemo = () => new URLSearchParams(location.search).has('demo');
-const activeKey = () => (isDemo() ? DEMO_KEY : KEY);
+export const activeKey = () => (isDemo() ? DEMO_KEY : KEY);
 
 function safeGet(k) {
   try { return localStorage.getItem(k); } catch { return null; }

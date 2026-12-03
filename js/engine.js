@@ -144,15 +144,15 @@ export const GOALS = {
 };
 export const DAY_XP = 20;
 
-// Patentes: ao subir de nível geral, o bônus por zerar a quest diária aumenta,
-// a falta pesa um pouco mais e novos visuais aparecem. Nunca volta atrás; as
-// missões não mudam sozinhas.
+// Patentes: ao subir de nível geral, o bônus por zerar a quest diária aumenta e
+// novos visuais e títulos aparecem. Nunca volta atrás; as missões não mudam sozinhas.
+// (Regra de jogo: patente mede participação, não saúde.)
 export const TIERS = [
-  { min: 1, name: 'Aprendiz', dayXP: 20, miss: 0.5 },
-  { min: 5, name: 'Escudeiro', dayXP: 25, miss: 0.55 },
-  { min: 10, name: 'Cavaleiro', dayXP: 30, miss: 0.6 },
-  { min: 20, name: 'Campeão', dayXP: 40, miss: 0.7 },
-  { min: 30, name: 'Lenda', dayXP: 50, miss: 0.8 },
+  { min: 1, name: 'Aprendiz', dayXP: 20 },
+  { min: 5, name: 'Escudeiro', dayXP: 25 },
+  { min: 10, name: 'Cavaleiro', dayXP: 30 },
+  { min: 20, name: 'Campeão', dayXP: 40 },
+  { min: 30, name: 'Lenda', dayXP: 50 },
 ];
 export function tierForLevel(level) { let t = 0; TIERS.forEach((x, i) => { if (level >= x.min) t = i; }); return t; }
 export const tierOf = (state) => TIERS[Math.min(TIERS.length - 1, state?.tier || 0)];
@@ -228,17 +228,21 @@ for (const i of Object.values(IMPULSES)) i.short = i.want;
 export const SWAP_XP = 5;
 
 // ---------------------------------------------------------------- faltas e recaídas
-// Falhar custa XP — na medida certa para pesar, sem tirar a vontade de voltar:
-// missão não feita perde metade do XP que daria; meta com contador começada e
-// não batida perde 1/4. Recaída (“fumei”, “bebi”) é informação honesta: vale 0 XP,
-// não desconta nada e não apaga escolhas anteriores (desde a versão 3.0; registros
-// antigos com XP negativo continuam no histórico como estavam).
-export const PENALTY = { miss: 0.5, partial: 0.25, lookback: 7 };
-export const RELAPSE_XP = { cigarro: 0, alcool: 0, doce: 0, fastfood: 0, redes: 0, outro: 0 };
+// Desde a 3.1 nenhuma falha tira XP já conquistado: a missão não feita perde o bônus
+// do dia e a sequência; a quest de sequência expira e recomeça. Recaída (“fumei”,
+// “bebi”) é informação honesta: 0 XP, sem desconto, e as escolhas feitas antes no dia
+// continuam valendo. Só o "dia sem" daquele dia — que deixou de ser verdade — é anulado,
+// e volta se a recaída for desfeita. Registros antigos com XP negativo ficam como estavam.
 export const LAPSE_NAME = { cigarro: 'Fumei', alcool: 'Bebi', doce: 'Comi doce', fastfood: 'Comi fast food', redes: 'Rolei o feed à toa', outro: 'Cedi ao impulso' };
-export function missPenalty(m, partial = false, tier = TIERS[0]) {
-  const rate = (tier?.miss ?? PENALTY.miss) / PENALTY.miss; // patentes altas pesam mais
-  return partial ? Math.max(1, Math.round(missionXP(m) * PENALTY.partial * rate)) : Math.max(2, Math.round(missionXP(m) * PENALTY.miss * rate));
+// "Dia sem" fechado e recaída no mesmo dia não convivem: o fechamento fica anulado (não apagado).
+function reconcileQuitDay(state, key, day) {
+  const quit = state.missions.find((m) => m.quit === key);
+  const c = quit && state.logs.find((l) => l.id === `c:${quit.id}:${day}`);
+  if (!c) return false;
+  const relapsed = relapsedOn(state, key, day);
+  if (relapsed && !c.voided) { c.voided = true; c.xp0 = c.xp; c.xp = 0; return true; }
+  if (!relapsed && c.voided) { c.xp = c.xp0 ?? c.xp; delete c.voided; delete c.xp0; }
+  return false;
 }
 const relapsedOn = (state, key, day) => state.logs.some((l) => l.type === 'relapse' && l.day === day && l.impulse === key);
 export const TRACKABLE = ['cigarro', 'alcool', 'doce', 'fastfood', 'redes'];
@@ -529,13 +533,18 @@ export function dayStatus(state, m, day, today = dayKey()) {
   if (mk?.type === 'rescheduled') return 'reagendada';
   if (!isScheduled(state, m, day)) return null;
   if (m.goal && goalProgress(state, m, day).value > 0) return 'parcial';
-  if (day < today) return 'perdida';
+  if (day < today) return dayHasInfo(state, day) ? 'perdida' : 'sem-info';
   if (day === today) return 'pendente';
   return 'planejada';
 }
+// Houve algum registro da pessoa naquele dia? Sem nenhum, o dia é "sem informação".
+const AUTO_LOG = new Set(['penalty', 'day', 'quest', 'challenge']);
+export function dayHasInfo(state, day) {
+  return state.logs.some((l) => l.day === day && !AUTO_LOG.has(l.type));
+}
 
 export const STATUS_LABEL = {
-  concluida: 'Concluída', menor: 'Concluída', reagendada: 'Reagendada',
+  concluida: 'Concluída', menor: 'Versão mínima', reagendada: 'Reagendada', 'sem-info': 'Sem registro',
   pendente: 'Pendente', perdida: 'Não feita', planejada: 'Planejada', parcial: 'Em andamento', recaida: 'Recaída',
 };
 
@@ -614,7 +623,7 @@ export function logAction(state0, opts) {
   const day = opts.day || dayKey(new Date(now));
   const state = clone(state0);
   const before = snapshot(state);
-  let log;
+  let log, voided = false;
 
   // Atividade registrada na hora: se houver missão marcada para hoje com a mesma
   // atividade, conta como conclusão dela (sem registro duplo).
@@ -659,6 +668,7 @@ export function logAction(state0, opts) {
       delete log.rule;
       if (opts.meta) log.meta = opts.meta;
       state.logs.push(log);
+      voided = reconcileQuitDay(state, k, day);
     } else if (m.quit && relapsedOn(state, m.quit, day)) {
       return { state: state0, ok: false, dup: 'relapse' };
     } else if (m.goal) {
@@ -725,7 +735,7 @@ export function logAction(state0, opts) {
   const quest = day === dayKey(new Date(now)) ? reconcileQuest(state, day) : null;
   const after = snapshot(state);
   const finalLog = state.logs.find((l) => l.id === log.id);
-  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone, quest };
+  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone, quest, voided };
 }
 
 // Mantém a conclusão de uma meta com contador coerente com o total registrado.
@@ -777,6 +787,7 @@ export function undoLog(state0, id, today = dayKey()) {
   const before = snapshot(state);
   const [log] = state.logs.splice(i, 1);
   if (log.rule) rebalance(state, log.day, log.rule.group);
+  if (log.type === 'relapse' && log.impulse) reconcileQuitDay(state, log.impulse, log.day); // recaída por engano: o "dia sem" volta
   if (log.link) { // vontade vencida e sua troca saem juntas
     const j = state.logs.findIndex((l) => l.id === log.link);
     if (j >= 0) { const [ln] = state.logs.splice(j, 1); if (ln.rule) rebalance(state, ln.day, ln.rule.group); }
@@ -798,7 +809,6 @@ export function undoLog(state0, id, today = dayKey()) {
 
 export const QUEST_LENGTHS = [5, 10, 15, 30, 60];
 export const questXP = (days) => days * 5;
-export const questBreakXP = (days) => Math.min(30, 5 + days);
 const QUEST_W = { disciplina: 0.5, vitalidade: 0.25, foco: 0.25 };
 
 // Dias seguidos com a quest diária zerada, desde o início da tentativa atual.
@@ -814,15 +824,11 @@ export function startQuest(state0, days, today = dayKey()) {
   state.quest = { id: uid('q'), days, start: today, checked: today, attempt: 1, best: 0, status: 'active', since: today };
   return state;
 }
-/** Desistir conta como falha (custa o mesmo XP), exceto no próprio dia em que foi firmada. */
+/** Desistir encerra a quest (sem custo); o melhor resultado fica guardado. */
 export function abandonQuest(state0, today = dayKey()) {
   const state = clone(state0);
   const q = state.quest;
   if (q?.status !== 'active') return state;
-  if (today > q.since) {
-    const id = `quebra:${q.id}:${q.attempt}`;
-    if (!state.logs.some((l) => l.id === id)) state.logs.push({ id, day: today, ts: Date.now(), name: `Quest de ${q.days} dias abandonada`, w: QUEST_W, attr: 'disciplina', xp: -questBreakXP(q.days), type: 'penalty', missionId: null });
-  }
   state.quest = { ...q, status: 'abandoned', best: Math.max(q.best || 0, questProgress(state, q, today)) };
   return state;
 }
@@ -864,9 +870,8 @@ export function settleQuest(state0, today = dayKey()) {
     if (!items.length || isDayComplete(state, d, today)) continue;
     const count = questProgress(state, { ...q }, addDays(d, -1));
     q.best = Math.max(q.best || 0, count);
-    const log = { id: `quebra:${q.id}:${q.attempt}`, day: d, ts: new Date(d + 'T23:59:30').getTime(), name: `Quest de ${q.days} dias quebrada`, w: QUEST_W, attr: 'disciplina', xp: -questBreakXP(q.days), type: 'penalty', missionId: null };
-    if (!state.logs.some((l) => l.id === log.id)) state.logs.push(log);
-    events.push({ type: 'broke', day: d, count, days: q.days, xp: log.xp });
+    // A quest expira e recomeça: perde-se o caminho até o selo, nunca XP já conquistado.
+    events.push({ type: 'broke', day: d, count, days: q.days, xp: 0, info: dayHasInfo(state, d) });
     q.attempt += 1;
     q.start = today; // recomeça hoje: uma quebra só, mesmo depois de dias sem abrir o app
     break;
@@ -1814,31 +1819,14 @@ export function generatePlan(p0, today = dayKey()) {
 }
 
 /**
- * Cobra as faltas dos dias que já passaram (desde que o recurso foi ativado,
- * no máximo 7 dias para trás). Idempotente: cada falta tem id próprio.
- * Não cobra: dia de criação da missão, itens reagendados, missões pausadas,
- * dias antes de ativar, e o "dia sem" quando já houve registro de recaída.
+ * Desde a 3.1, faltar não tira XP já conquistado: a consequência é perder o bônus
+ * do dia e a sequência. Registros antigos de falta continuam no histórico como estavam.
+ * Mantida para marcar desde quando o Crônica acompanha os dias (penaltiesSince).
  */
 export function applyPenalties(state0, today = dayKey()) {
   const state = clone(state0);
-  if (!state.penaltiesSince) { state.penaltiesSince = today; return { state, added: [] }; }
-  const added = [];
-  let d = state.penaltiesSince > addDays(today, -PENALTY.lookback) ? state.penaltiesSince : addDays(today, -PENALTY.lookback);
-  for (; d < today; d = addDays(d, 1)) {
-    for (const m of state.missions) {
-      if (!activeOn(m, d) || m.kind !== 'scheduled' || m.impulse || m.maintenance || d <= m.createdDay) continue;
-      const id = `pen:${m.id}:${d}`;
-      if (state.logs.some((l) => l.id === id)) continue;
-      const st = dayStatus(state, m, d, today);
-      const partial = st === 'parcial' && !!m.goal;
-      if (st !== 'perdida' && !partial) continue;
-      const w = weightsOf(m);
-      const log = { id, day: d, ts: new Date(d + 'T23:59:00').getTime(), name: `Faltou: ${m.name}`, w, attr: primaryAttr(w), xp: -missPenalty(m, partial, tierAt(state, d)), type: 'penalty', missionId: m.id, ...(partial ? { partial: true } : {}) };
-      state.logs.push(log);
-      added.push(log);
-    }
-  }
-  return { state, added };
+  if (!state.penaltiesSince) state.penaltiesSince = today;
+  return { state, added: [] };
 }
 
 // Dá horário a missões avulsas (Sugestões, vontades ligadas depois).
@@ -2192,7 +2180,7 @@ export function mastery(state, m, today = dayKey()) {
   const from = [addDays(today, -21), m.createdDay || today, m.stageSince || ''].sort().pop();
   let planned = 0, done = 0;
   for (let d = from; d <= today; d = addDays(d, 1)) {
-    if (completionOf(state, m.id, d)) { planned++; done++; } else if (d < today && isScheduled(state, m, d)) planned++;
+    if (completionOf(state, m.id, d)) { planned++; done++; } else if (d < today && isScheduled(state, m, d) && dayHasInfo(state, d)) planned++; // dia sem registro não conta contra
   }
   const rate = planned ? done / planned : 0;
   const effort = recentEffort(state, m);
@@ -2307,9 +2295,10 @@ export function closeDay(state0, mid, outcome, opts = {}) {
   const resist = state.missions.find((x) => x.impulse === m.quit && x.status === 'active');
   const log = { id: uid('l'), day, ts: now, name: LAPSE_NAME[m.quit] || 'Cedi', w: im.attrs, attr: primaryAttr(im.attrs), xp: 0, type: 'relapse', impulse: m.quit, missionId: resist?.id || m.id, outcome: 'cedi', ...(im.sensitive ? { sensitive: m.quit } : {}) };
   state.logs.push(log);
+  const voided = reconcileQuitDay(state, m.quit, day);
   const dayDone = reconcileDay(state, day, now);
   const quest = day === dayKey(new Date(now)) ? reconcileQuest(state, day) : null;
-  return { state, ok: true, log, gains: gainsBetween(before, snapshot(state)), dayDone, quest, reward: null };
+  return { state, ok: true, log, gains: gainsBetween(before, snapshot(state)), dayDone, quest, reward: null, voided };
 }
 
 // ---------------------------------------------------------------- foco de hoje
@@ -2425,6 +2414,7 @@ function cleanLog(l, warn) {
   if (FREE_CATS[l.cat]) out.cat = l.cat;
   if (INTENSITY[l.intensity]) out.intensity = l.intensity;
   if (l.bonus) out.bonus = true;
+  if (l.voided && Number.isFinite(Number(l.xp0))) { out.voided = true; out.xp0 = Math.round(Number(l.xp0)); }
   if (l.partial) out.partial = true;
   if (['sem-vontade', 'venci', 'cedi'].includes(l.outcome)) out.outcome = l.outcome;
   if (typeof l.swap === 'string') out.swap = l.swap.replace(/[^\w]/g, '').slice(0, 20);

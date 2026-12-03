@@ -508,12 +508,13 @@ test('revisão 2: correções de agenda, bônus, trocas e privacidade', () => {
   assert.ok(!g.includes('salada') && g.includes('proteina'), g.join(','));
   assert.equal(E.generatePlan({ goals: ['gordura'], variants: { salada: 1 } }, MON).missions.find((m) => m.template === 'proteina').variantOf, 'salada');
 
-  // contador incompleto em dia passado conta como planejado e não feito
+  // contador incompleto em dia passado conta como planejado e não feito; dia sem nenhum registro não conta
   let c = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, addDays(MON, -14)), { goals: ['saude'] });
   const ws = addDays(weekStart(MON), -7);
   c = E.logAction(c, { missionId: 'tpl-agua', day: ws, now: at(ws) }).state;
   const st = E.weekStats(c, E.findMission(c, 'tpl-agua'), ws, MON);
-  assert.equal(st.planned, 7); assert.equal(st.done, 0);
+  assert.equal(st.planned, 1); assert.equal(st.done, 0);
+  assert.equal(E.dayStatus(c, E.findMission(c, 'tpl-agua'), addDays(ws, 1), MON), 'sem-info');
 
   // "Rever respostas" mantém o que você adicionou pelas Sugestões; perfil antigo não perde padrões
   let k = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, MON), { goals: ['saude'] });
@@ -529,48 +530,28 @@ test('revisão 2: correções de agenda, bônus, trocas e privacidade', () => {
   assert.ok(!E.weekSummary(q, weekStart(MON), MON, { hideSensitive: true }).lines.some((l) => /fumar/.test(l.text)));
 });
 
-test('faltas custam XP: missão não feita, meta pela metade, recaída — sem cobrar retroativo', () => {
+test('falhas não tiram XP conquistado: falta, meta pela metade e recaída; dia sem registro é "sem informação"', () => {
   const p = { goals: ['massa', 'parar'], track: { cigarro: true }, workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
   let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -10)), p);
-  // 1º uso: só marca a data de início, sem cobrar nada do passado
-  let r = E.applyPenalties(s, addDays(MON, -3));
-  assert.equal(r.added.length, 0); s = r.state;
-  assert.equal(s.penaltiesSince, addDays(MON, -3));
-  // sexta (-3): bebeu 1 de 2,5 L, não treinou, recaída de cigarro; o resto feito
+  s = E.applyPenalties(s, addDays(MON, -3)).state;
   const fri = addDays(MON, -3);
-  const treino = E.findMission(s, 'tpl-treino');
   s = E.logAction(s, { missionId: 'tpl-agua', day: fri, now: at(fri, 9) }).state;
   const lapse = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: fri, now: at(fri, 20), relapse: true });
-  assert.equal(lapse.log.xp, 0, 'recaída: registro honesto, 0 XP'); assert.equal(lapse.log.name, 'Fumei');
-  assert.equal(lapse.gains.total.after, lapse.gains.total.before, 'não desconta XP');
+  assert.equal(lapse.log.xp, 0); assert.equal(lapse.log.name, 'Fumei');
   s = lapse.state;
   assert.equal(E.dayStatus(s, E.findMission(s, 'tpl-limpo-cigarro'), fri, fri), 'recaida');
-  assert.equal(E.logAction(s, { missionId: 'tpl-limpo-cigarro', day: fri, now: at(fri, 22) }).dup, 'relapse', 'não dá para marcar o dia sem depois de recair');
-  for (const m of s.missions.filter((x) => x.kind === 'scheduled' && !['tpl-treino', 'tpl-agua', 'tpl-limpo-cigarro'].includes(x.id) && E.isScheduled(s, x, fri))) s = E.logAction(s, { missionId: m.id, day: fri, now: at(fri, 12), complete: true }).state;
-  // segunda: cobra a sexta (e o fim de semana, se houver item marcado)
-  r = E.applyPenalties(s, MON);
-  const byId = Object.fromEntries(r.added.filter((l) => l.day === fri).map((l) => [l.missionId, l]));
-  assert.equal(byId['tpl-treino'].xp, -E.missPenalty(treino), 'treino não feito: metade do XP');
-  assert.equal(byId['tpl-agua'].xp, -Math.max(1, Math.round(10 * 0.25)), 'água começada: 1/4');
-  assert.ok(!byId['tpl-limpo-cigarro'], 'dia fechado como recaída não vira falta');
-  const g = Object.fromEntries(Object.entries(E.distribute(byId['tpl-treino'].xp, E.weightsOf(treino))));
-  assert.ok(g.forca < 0, 'tira dos mesmos atributos');
-  // idempotente
-  assert.equal(E.applyPenalties(r.state, MON).added.length, 0);
-  // pode cair de nível (e nunca abaixo de zero na barra)
-  assert.ok(E.levelInfo(-50).level === 1);
-  // resumo mostra faltas
-  const sum = E.weekSummary(r.state, addDays(weekStart(MON), -7), MON, { hideSensitive: false });
-  assert.ok(sum.lines.some((l) => /falta/.test(l.text)) && sum.lines.some((l) => /recaída/.test(l.text)), JSON.stringify(sum.lines));
-  // reagendado não é falta; backup preserva faltas e a data de início
-  let q = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, addDays(MON, -10)), { goals: ['saude'] });
-  q.penaltiesSince = addDays(MON, -5);
-  q = E.reschedule(q, 'tpl-fruta', addDays(MON, -2), addDays(MON, 1));
-  assert.ok(!E.applyPenalties(q, MON).added.some((l) => l.missionId === 'tpl-fruta' && l.day === addDays(MON, -2)));
-  const back = E.parseBackup(JSON.stringify(E.makeBackup(r.state)));
-  assert.ok(back.ok && back.state.logs.some((l) => l.type === 'penalty' && l.xp < 0) && back.state.penaltiesSince === r.state.penaltiesSince);
+  const xp = E.totals(s).total;
+  const r = E.applyPenalties(s, MON);
+  assert.equal(r.added.length, 0, 'nenhum desconto');
+  assert.equal(E.totals(r.state).total, xp);
+  // sexta teve registros: o treino não feito é falha confirmada; sábado sem nenhum registro é sem informação
+  assert.equal(E.dayStatus(r.state, E.findMission(r.state, 'tpl-treino'), fri, MON), 'perdida');
+  const sat = addDays(fri, 1);
+  assert.equal(E.dayStatus(r.state, E.findMission(r.state, 'tpl-agua'), sat, MON), 'sem-info');
+  // registros antigos com XP negativo continuam como estavam
+  const old = { ...r.state, logs: [...r.state.logs, { id: 'pen:x', day: fri, ts: 1, name: 'Faltou: x', attr: 'forca', w: { forca: 1 }, xp: -5, type: 'penalty' }] };
+  assert.equal(E.parseBackup(JSON.stringify(E.makeBackup(old))).state.logs.find((l) => l.id === 'pen:x').xp, -5);
 });
-
 test('quest de sequência: zerar a quest diária N dias seguidos; falhou zera; concluiu ganha selo', () => {
   let s = E.emptyState();
   for (const id of ['a', 'b']) s.missions.push(E.makeMission({ id, activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
@@ -584,7 +565,7 @@ test('quest de sequência: zerar a quest diária N dias seguidos; falhou zera; c
   assert.equal(r.events[0].type, 'broke'); assert.equal(r.events[0].count, 2);
   s = r.state;
   assert.equal(s.quest.attempt, 2); assert.equal(s.quest.start, addDays(d0, 3)); assert.equal(s.quest.best, 2);
-  assert.ok(s.logs.some((l) => l.id.startsWith('quebra:') && l.xp === -E.questBreakXP(5)));
+  assert.ok(!s.logs.some((l) => l.xp < 0), 'a quest expira sem tirar XP');
   assert.equal(E.settleQuest(s, addDays(d0, 3)).events.length, 0, 'idempotente');
   // recomeça e completa 5 dias: selo + XP no 5º dia
   let done = null;
@@ -606,7 +587,7 @@ test('quest de sequência: zerar a quest diária N dias seguidos; falhou zera; c
   assert.ok(E.questProgress(u, u.quest, MON) === 5);
 });
 
-test('patentes: bônus e peso das faltas sobem; missões e intensidade registrada não mudam sozinhas', () => {
+test('patentes: bônus e visuais sobem; missões e intensidade registrada não mudam sozinhas', () => {
   const p = { goals: ['massa', 'aprender'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
   let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
   const t0 = E.findMission(s, 'tpl-treino');
@@ -618,7 +599,6 @@ test('patentes: bônus e peso das faltas sobem; missões e intensidade registrad
   // treino leve continua leve em qualquer patente
   const lv = E.logAction(r.state, { missionId: 'tpl-treino', day: MON, now: at(MON), intensity: 'leve' });
   assert.equal(lv.log.intensity, 'leve');
-  assert.ok(E.missPenalty(t1, false, E.tierOf(r.state)) > E.missPenalty(t1));
   assert.equal(E.tierOf(r.state).dayXP, 30);
   const e = r.state; e.logs = e.logs.filter((l) => l.id !== 'xp');
   assert.equal(E.applyTier(e).state.tier, 2, 'nível cair não rebaixa a patente');
@@ -656,15 +636,13 @@ test('marcos conquistados ficam, mesmo se o nível cair', () => {
   assert.ok(b.state.marcos.includes('frame:aco'));
 });
 
-test('desistir da quest conta como falha (exceto no dia em que foi firmada)', () => {
+test('desistir da quest encerra sem custo e guarda o melhor resultado', () => {
   let s = E.startQuest(E.emptyState(), 10, MON);
-  assert.equal(E.abandonQuest(s, MON).logs.length, 0);
   s = E.abandonQuest(s, addDays(MON, 2));
   assert.equal(s.quest.status, 'abandoned');
-  assert.equal(s.logs[0].xp, -E.questBreakXP(10));
+  assert.equal(s.logs.length, 0);
 });
-
-test('auditoria: patente por dia; refazer o plano; pausar depois não apaga falta; punição não se desfaz', () => {
+test('auditoria: patente por dia; refazer o plano; pausas com data; registros automáticos não se desfazem', () => {
   const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 3, days: [1, 3, 5], minutes: 60 } } } };
   let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
   s.logs.push({ id: 'xp', day: MON, ts: 1, name: 'x', attr: 'forca', xp: 1000, type: 'legacy' });
@@ -676,37 +654,31 @@ test('auditoria: patente por dia; refazer o plano; pausar depois não apaga falt
   // patente por dia: falta antes da promoção usa a patente antiga
   assert.equal(E.tierAt(s, addDays(MON, -1)).name, 'Aprendiz'); assert.equal(E.tierAt(s, MON).name, 'Cavaleiro');
 
-  // pausar depois do dia falho não apaga a falta
+  // pausar depois de um dia falho não reescreve aquele dia; os dias pausados não viram falta
   let q = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'] }, addDays(MON, -10)), { goals: ['saude'] });
-  q.penaltiesSince = addDays(MON, -3);
+  q = E.logAction(q, { missionId: 'tpl-agua', day: addDays(MON, -1), now: at(addDays(MON, -1)) }).state;
   const paused = E.trackStatus(q, { ...q, missions: q.missions.map((m) => ({ ...m, status: 'paused' })) }, MON);
-  const pen = E.applyPenalties(paused, MON).added;
-  assert.ok(pen.length > 0, 'faltas de antes da pausa continuam');
-  assert.ok(!pen.some((l) => l.day >= MON));
-  // retomada: os dias pausados não viram falta
-  const back = E.trackStatus(paused, { ...paused, missions: paused.missions.map((m) => ({ ...m, status: 'active' })) }, addDays(MON, 3));
-  const pen2 = E.applyPenalties({ ...back, penaltiesSince: MON }, addDays(MON, 3)).added;
-  assert.equal(pen2.length, 0, JSON.stringify(pen2.map((l) => l.day)));
+  assert.equal(E.dayStatus(paused, E.findMission(paused, 'tpl-fruta'), addDays(MON, -1), MON), 'perdida');
+  assert.equal(E.dayStatus(paused, E.findMission(paused, 'tpl-fruta'), MON, addDays(MON, 1)), null);
   assert.ok(!E.activeOn(paused.missions[0], MON) && E.activeOn(paused.missions[0], addDays(MON, -1)));
 
   // punições, bônus e selos não se desfazem; recaída só no mesmo dia
   for (const type of ['penalty', 'day', 'quest', 'challenge']) assert.ok(!E.canUndo({ type, day: MON }, MON));
   assert.ok(E.canUndo({ type: 'relapse', day: MON }, MON) && !E.canUndo({ type: 'relapse', day: MON }, addDays(MON, 1)));
-  const pl = E.applyPenalties(q, MON).added[0];
-  assert.equal(E.undoLog(E.applyPenalties(q, MON).state, pl.id, MON).ok, false);
+  const withPen = { ...q, logs: [...q.logs, { id: 'pen:x', day: MON, ts: 1, name: 'x', attr: 'forca', xp: -5, type: 'penalty' }] };
+  assert.equal(E.undoLog(withPen, 'pen:x', MON).ok, false);
 });
 
-test('quest: dias sem abrir o app quebram uma vez só e a quest recomeça hoje', () => {
+test('quest: dias sem abrir o Crônica expiram a quest uma vez só, sem custo, e ela recomeça hoje', () => {
   let s = E.emptyState();
   s.missions.push(E.makeMission({ id: 'a', activity: 'alimentacao', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
   s = E.startQuest(s, 30, '2026-11-20');
   const r = E.settleQuest(s, '2026-11-27');
-  assert.equal(r.events.length, 1);
-  assert.equal(r.state.logs.filter((l) => l.id.startsWith('quebra:')).length, 1);
+  assert.equal(r.events.length, 1); assert.equal(r.events[0].info, false, 'foi um dia sem informação');
+  assert.equal(r.state.logs.length, 0);
   assert.equal(r.state.quest.start, '2026-11-27');
   assert.equal(E.settleQuest(r.state, '2026-11-27').events.length, 0);
 });
-
 // ---------------------------------------------------------------- expansão 3.0
 
 test('catálogo: 8 trilhas, 32+ cartas com ações distintas, motivo e fonte', () => {
@@ -788,7 +760,7 @@ test('domínio: Descobrir → Repetir → Adaptar → Manter com oportunidades, 
   let x = E.mastery(s, E.findMission(s, m0.id), MON);
   assert.ok(x.ready && x.name === 'Descobrir');
   // poucas conclusões entre muitas oportunidades ainda não evoluem
-  const fraca = { ...s, missions: s.missions.map((m) => ({ ...m, createdDay: addDays(MON, -30) })) };
+  const fraca = { ...s, missions: s.missions.map((m) => ({ ...m, createdDay: addDays(MON, -30) })), logs: [...s.logs, ...Array.from({ length: 25 }, (_, i) => ({ id: `f${i}`, day: addDays(MON, -5 - i), ts: 1, name: 'x', xp: 0, type: 'free', attr: 'vitalidade' }))] };
   assert.ok(!E.mastery(fraca, fraca.missions[0], MON).ready);
   // adiar e manter respeitam o tempo
   assert.equal(E.mastery(E.applyMastery(s, m0.id, 'later', MON), E.findMission(E.applyMastery(s, m0.id, 'later', MON), m0.id), MON).ready, false);

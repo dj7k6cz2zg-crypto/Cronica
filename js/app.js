@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.5';
+const VERSION = '3.0.6';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -42,13 +42,16 @@ function boot() {
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkTimer(); render(); checkApk(); } });
   window.addEventListener('pageshow', () => checkTimer());
-  window.addEventListener('storage', (e) => { if (e.key === S.KEY) { state = S.load().state; render(); } });
+  // Outra aba do Crônica salvou: esta passa a mostrar os mesmos registros (nada de XP fantasma).
+  window.addEventListener('storage', (e) => { if (e.key === S.activeKey()) { state = S.load().state; render(); } });
   checkTimer();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    // Versão nova publicada: o service worker novo assume e o app recarrega sozinho uma vez.
+    // Versão nova publicada: recarrega sozinho quando for seguro — sem painel aberto e sem texto
+    // sendo digitado. O cronômetro de foco fica salvo e continua depois de recarregar.
     const hadController = !!navigator.serviceWorker.controller;
-    let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+    const onNew = () => { if (hadController) safeReload(); };
+    navigator.serviceWorker.addEventListener('controllerchange', onNew);
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'cronica-atualizado') onNew(); });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       // Procura versão nova ao voltar para o app, ao reconectar e a cada 30 min de uso.
       const check = () => { if (!document.hidden && navigator.onLine !== false) reg.update().catch(() => {}); };
@@ -66,11 +69,28 @@ function boot() {
   } catch {}
 }
 
+let reloadPending = false;
+function safeReload() {
+  reloadPending = true;
+  const busy = () => !!$('#sheet-root .scrim:not(.closing)') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  const tryNow = () => { if (!busy() || document.hidden) location.reload(); else setTimeout(tryNow, 2000); };
+  tryNow();
+}
+
+// Grava e só então confirma. Se o aparelho não salvar, nada é dado como conquistado.
 function commit(next, opts = {}) {
-  state = E.trackStatus(state, next, today()); // pausas/arquivamentos ganham data
-  if (!S.save(state)) toastText('Não foi possível salvar neste aparelho. Exporte um backup.');
+  const prev = state;
+  const cand = E.trackStatus(state, next, today()); // pausas/arquivamentos ganham data
+  if (!S.save(cand)) {
+    state = prev;
+    render();
+    toastText('Não foi possível salvar neste aparelho, então nada foi registrado. Libere espaço ou exporte um backup e tente de novo.');
+    return false;
+  }
+  state = cand;
   if (opts.delay && !A.reduced()) setTimeout(render, opts.delay);
   else if (!opts.noRender) render();
+  return true;
 }
 
 function persistOnb() {
@@ -439,18 +459,18 @@ function questCard() {
     <button class="row q-head" data-act="quest-menu"><span class="seal">${ic('flame')}</span><div class="grow left"><div class="kicker">Quest · ${q.days} dias${q.attempt > 1 ? ` · tentativa ${q.attempt}` : ''}</div>
     <div class="dc-count"><b>${n}</b> de ${q.days} dias</div></div><span class="gold small">+${E.questXP(q.days)} XP<br>+ selo</span></button>
     ${track}
-    <p class="tiny ${todayDone ? 'gold' : 'muted'} mt-s">${todayDone ? 'Hoje já conta. Amanhã, mais um dia.' : `Zere a quest diária de hoje. Falhou um dia: a quest zera e custa −${E.questBreakXP(q.days)} XP.`}</p></section>`;
+    <p class="tiny ${todayDone ? 'gold' : 'muted'} mt-s">${todayDone ? 'Hoje já conta. Amanhã, mais um dia.' : `Zere a quest diária de hoje. Se um dia passar sem zerar, a quest recomeça (sem perder XP).`}</p></section>`;
 }
 
 const sealUnlocks = (n) => [...E.FRAMES.map((x) => ({ ...x, k: 'moldura' })), ...E.EMBLEMS.map((x) => ({ ...x, k: 'emblema' }))].filter((x) => x.req?.seal === n).map((x) => `${x.k} ${x.name}`);
 
 function questNewSheet() {
   if (state.quest?.status === 'active') { questMenu(); return; }
-  openSheet(`<h1>Firmar quest</h1><p class="muted small">Zere a quest diária — todos os itens do dia — por dias seguidos. Falhou um dia, a quest zera e recomeça do zero, e custa XP. Completou, ganha um selo e o XP.</p>
+  openSheet(`<h1>Firmar quest</h1><p class="muted small">Zere a quest diária — todos os itens do dia — por dias seguidos. Se um dia passar sem zerar, a quest recomeça do zero — nada do que você conquistou é perdido. Completou, ganha um selo e o XP.</p>
     <div class="opt-list" id="q-len">${E.QUEST_LENGTHS.map((n) => `<button class="opt ${n === 5 ? 'on' : ''}" data-pick="${n}"><b>${n} dias</b><span class="small muted grow right">+${E.questXP(n)} XP · selo${sealUnlocks(n).length ? ` · ${sealUnlocks(n).join(', ')}` : ''}</span></button>`).join('')}</div>
     <p class="preview" id="q-prev"></p>
     <button class="btn block mt" data-act="quest-start">${ic('flame')} Firmar quest</button>`, (sh) => {
-    const upd = () => { const n = Number(picked($('#q-len', sh))); $('#q-prev', sh).innerHTML = `Começa hoje. Cada dia sem zerar a quest diária: <b class="neg">−${E.questBreakXP(n)} XP</b> e volta ao dia 1. Desistir também custa.`; };
+    const upd = () => { const n = Number(picked($('#q-len', sh))); $('#q-prev', sh).innerHTML = `Começa hoje. Um dia sem zerar a quest diária faz a contagem voltar ao dia 1.`; };
     pickOne($('#q-len', sh), upd); upd();
   });
 }
@@ -465,7 +485,7 @@ function questMenu() {
     <div class="stat-line mt"><span>Tentativa</span><b>${q.attempt}</b></div>
     <div class="stat-line"><span>Melhor sequência</span><b>${Math.max(q.best || 0, n)} dias</b></div>
     <div class="stat-line"><span>Recompensa</span><b class="gold">+${E.questXP(q.days)} XP e selo</b></div>
-    <div class="stat-line"><span>Falha</span><b class="neg">−${E.questBreakXP(q.days)} XP e zera</b></div>
+    <div class="stat-line"><span>Se um dia passar sem zerar</span><b>recomeça do dia 1</b></div>
     <button class="btn block quiet mt" data-act="quest-quit">Desistir da quest</button>`);
 }
 
@@ -537,29 +557,14 @@ function showApkUpdate(url, latest) {
   if (go) go.addEventListener('click', () => { window.CronicaAndroid.updateApk(url); go.textContent = 'Baixando…'; setTimeout(() => { go.innerHTML = `${ic('download')} Atualizar agora`; }, 15000); });
 }
 
-// Fecha os dias que passaram: missões não feitas custam XP (ver E.applyPenalties).
+// Vira o dia: a quest de sequência expira se um dia passou sem zerar (sem custo de XP).
 async function settleDay() {
   if (!state.profile?.onboarded || S.isDemo()) return;
-  const before = E.totals(state);
   const r = E.applyPenalties(state, today());
   const qs = E.settleQuest(r.state, today());
-  if (r.state.penaltiesSince !== state.penaltiesSince || r.added.length || JSON.stringify(qs.state.quest) !== JSON.stringify(state.quest)) commit(qs.state);
-  const broke = qs.events.filter((e) => e.type === 'broke');
-  if (r.added.length || broke.length) {
-    const lost = r.added.reduce((a, l) => a + l.xp, 0) + broke.reduce((a, e) => a + e.xp, 0);
-    const after = E.totals(state);
-    const drops = Object.keys(after.byAttr).filter((k) => E.levelInfo(after.byAttr[k]).level < E.levelInfo(before.byAttr[k] || 0).level).map((k) => `${E.attrName(k, state)} caiu para o nível ${E.levelInfo(after.byAttr[k]).level}`);
-    const days = [...new Set(r.added.map((l) => l.day))].length;
-    const lines = [];
-    if (r.added.length) lines.push(`${plural(r.added.length, 'missão ficou', 'missões ficaram')} sem fazer ${days > 1 ? `em ${days} dias` : r.added[0].day === addDays(today(), -1) ? 'ontem' : `em ${fmtDayShort(r.added[0].day)}`}.`);
-    if (broke.length) { const b = broke[broke.length - 1]; lines.push(`<b>Quest de ${b.days} dias quebrada</b>${b.count ? ` no dia ${b.count + 1}` : ''}: a contagem zerou.`); }
-    setTimeout(() => {
-      const t = showToast(`<div class="head">${ic(broke.length ? 'flame' : 'scroll')}<div class="grow"><div class="gain neg">${lost} XP</div>
-      <div class="small">${lines.join(' ')}${drops.length ? ` ${drops.join('; ')}.` : ''}</div>
-      <div class="small muted">Faltar custa — mas cada item feito hoje volta a somar.${broke.length ? ' A quest recomeça hoje.' : ''}</div></div></div>`, 9000);
-      t.classList.add('bad');
-    }, 700);
-  }
+  if (r.state.penaltiesSince !== state.penaltiesSince || JSON.stringify(qs.state.quest) !== JSON.stringify(state.quest)) commit(qs.state);
+  const b = qs.events.filter((e) => e.type === 'broke').pop();
+  if (b) setTimeout(() => toastText(`Sua quest de ${b.days} dias expirou${b.count ? ` no dia ${b.count + 1}` : ''}${b.info ? '' : ' (um dia ficou sem registro)'}. Nada do que você conquistou foi perdido — ela recomeça hoje, e o melhor resultado fica guardado.`), 700);
   await progress();
 }
 
@@ -613,7 +618,7 @@ function doLog(opts, el, pre) {
   A.stamp(seal);
   if (r.log.xp > 0) { A.burst(seal); A.floatXP(seal, `+${r.log.xp} XP`); }
   ui.justDone = r.log.missionId;
-  commit(r.state, { delay: 420 });
+  if (!commit(r.state, { delay: 420 })) return null; // sem gravação, sem comemoração
   gainToast(r);
   return r;
 }
@@ -944,7 +949,6 @@ function missionMenu(id) {
     <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
     ${wk ? `<div class="workout mt"><b class="gold">${esc(wk.name || 'Treino de hoje')}</b>${wk.items ? `<p class="small">${esc(wk.items).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
     <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (intensidade moderada)` : `${m.xp} XP`}, divididos assim:</p>
-    ${m.kind === 'scheduled' && !m.impulse && !m.maintenance ? `<p class="small neg mt-s">Se faltar: −${E.missPenalty(m)} XP${m.goal ? ` (começou e não bateu a meta: −${E.missPenalty(m, true)})` : ''}.</p>` : ''}
     ${m.impulse ? '<p class="small muted mt-s">Registrar que cedeu não custa XP: é informação para você, não punição.</p>' : ''}
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
@@ -1345,7 +1349,7 @@ function fichaProgress(level) {
   const ti = state.tier || 0, T = E.tierOf(state), N = E.TIERS[ti + 1];
   let h = `<div class="section-title"><h2>Patente</h2></div><section class="card ornate">
     <div class="tier-track">${E.TIERS.map((x, i) => `<span class="${i <= ti ? 'on' : ''} ${i === ti ? 'cur' : ''}"><b>${x.name}</b><i>Nv ${x.min}</i></span>`).join('')}</div>
-    <p class="small mt">Quest diária zerada vale <b class="gold">+${T.dayXP} XP</b>. Missão não feita custa <b class="neg">${Math.round(T.miss * 100)}%</b> do XP dela.</p>
+    <p class="small mt">Quest diária zerada vale <b class="gold">+${T.dayXP} XP</b>. Patente mede sua participação no jogo, não sua saúde.</p>
     ${N ? `<p class="small muted mt-s">Nível ${N.min}: patente ${N.name} — bônus de +${N.dayXP} XP e novos visuais.${level < N.min ? ` Faltam ${N.min - level} níveis.` : ''} As missões só evoluem quando você aceita.</p>` : '<p class="small gold mt-s">Patente máxima.</p>'}</section>`;
   const q = state.quest;
   const seals = [...(state.seals || [])].sort((a, b) => b.days - a.days || (a.day < b.day ? 1 : -1));
@@ -1437,7 +1441,7 @@ function viewHistorico() {
     if (!ag.length && !logs.length) { html += `<div class="day-h"><span>${label}</span><span class="tiny muted">sem missão</span></div>`; continue; }
     const nDone = ag.filter((it) => it.status === 'concluida' || it.status === 'menor').length;
     const fullDay = (ag.length > 0 || day === d) && E.isDayComplete(state, day, today());
-    html += `<div class="day-h"><span>${label}</span>${day === d && fullDay ? '<span class="st concluida">Zerada</span>' : ''}${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Zerada' : `${nDone}/${ag.length}`}</span>` : ''}</div><section class="card compact">`;
+    html += `<div class="day-h"><span>${label}</span>${day === d && fullDay ? '<span class="st concluida">Zerada</span>' : ''}${ag.length ? `<span class="${fullDay ? 'st concluida' : 'tiny muted'}">${fullDay ? 'Zerada' : E.dayHasInfo(state, day) ? `${nDone}/${ag.length}` : 'sem registro'}</span>` : ''}</div><section class="card compact">`;
     if (ag.length) html += `<div class="hist-check">${ag.map((it) => {
       const ok = it.status === 'concluida' || it.status === 'menor';
       const gp = it.m.goal ? E.goalProgress(state, it.m, day) : null;
@@ -1759,7 +1763,7 @@ function renderOnboarding() {
           <div class="kicker">Para subir de nível</div>
           <div class="lv-big"><b>~${proj.perDay} XP</b> por dia</div>
           <p class="small muted">zerando a quest diária, já com +${E.tierOf(state).dayXP} XP do bônus</p>
-          <p class="small neg mt-s">Faltou um item? Perde metade do XP dele. Registrar que cedeu a uma vontade vale 0 XP — é informação honesta.</p>
+          <p class="small muted mt-s">Faltou um item? Você não perde o que já conquistou — só o bônus do dia. Registrar que cedeu a uma vontade é informação honesta, com 0 XP.</p>
           <div class="lv-rows">
             <div class="lv-row lv-all">${ic('star', 'sm')}<span class="grow">Nível geral ${proj.overall.level}</span><b>${proj.overall.days === 1 ? 'amanhã' : `em ~${proj.overall.days} dias`}</b></div>
             ${proj.attrs.map((a) => `<div class="lv-row">${gl(a.attr, 'sm')}<span class="grow">${esc(E.attrName(a.attr, state))} ${a.level}</span><b>${a.days === 1 ? 'amanhã' : `em ~${a.days} dias`}</b></div>`).join('')}
@@ -2032,7 +2036,7 @@ const handlers = {
   },
   'quest-quit': () => {
     const q = state.quest;
-    confirmSheet('Desistir da quest?', today() > q.since ? `Desistir conta como falha: −${E.questBreakXP(q.days)} XP. A contagem se perde.` : 'Firmada hoje: dá para desistir sem custo.', 'Desistir', 'quest-quit-ok');
+    confirmSheet('Desistir da quest?', 'A contagem se encerra, sem custo de XP. Seu melhor resultado fica guardado.', 'Desistir', 'quest-quit-ok');
   },
   'quest-quit-ok': () => { closeSheet(); commit(E.abandonQuest(state, today())); toastText('Quest encerrada. Firme outra quando quiser.'); },
   looks: () => looksSheet(),
