@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.4';
+const VERSION = '3.1.5';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -1838,7 +1838,6 @@ const installHow = () => (isAndroid() ? 'no Chrome, toque em ⋮ → <b>Instalar
 
 function settingsSheet() {
   const p = E.normProfile(state.profile);
-  const mig = state.migration;
   const mods = Object.entries(p.training.mods || {}).filter(([k]) => E.ACTIVITIES[k]);
   openSheet(`<h1 id="settings-open">Ajustes</h1>
     <div class="section-title"><h2>Atividades físicas</h2></div>
@@ -1866,10 +1865,6 @@ function settingsSheet() {
     <div class="btn-row mt"><button class="btn" data-act="export">${ic('download')} Exportar</button><button class="btn ghost" data-act="import">${ic('upload')} Importar</button></div>
     <button class="btn block quiet mt" data-act="paste-import">Colar dados (texto)</button>
     <input type="file" id="import-file" accept="application/json,.json,text/plain" hidden>
-
-    <div class="section-title"><h2>Migração da Trilha</h2></div>
-    <p class="small">${mig ? `<b class="gold">Migração realizada</b> em ${new Date(mig.at).toLocaleDateString('pt-BR')}: ${mig.logs ?? '—'} registros e ${mig.missions ?? '—'} missões.` : '<b class="gold">Compatibilidade preparada</b>, migração ainda não realizada.'}</p>
-    <button class="btn block quiet mt" data-act="migration-help">Como trazer os dados da Trilha</button>
 
     <div class="section-title"><h2>Mais</h2></div>
     <button class="btn block quiet" data-act="${S.isDemo() ? 'exit-demo' : 'open-demo'}">${S.isDemo() ? 'Sair da demonstração' : 'Abrir demonstração'}</button>
@@ -1916,19 +1911,8 @@ function handleImport(text) {
     <button class="btn block quiet mt" data-act="sheet-close">Cancelar</button>`);
 }
 
-function migrationHelp() {
-  const bm = "javascript:(()=>{const d=localStorage.getItem('trilha-v1');if(!d){alert('Nada salvo como trilha-v1 neste navegador.');return}navigator.clipboard.writeText(d).then(()=>alert('Dados da Trilha copiados. Abra o Crônica: Ajustes, Colar dados.'),()=>prompt('Copie este texto:',d))})()";
-  openSheet(`<h1>Trazer dados da Trilha</h1>
-    <p class="small">O Crônica lê o formato <code>trilha-v1</code>, mas está em outro endereço e não consegue ler o armazenamento do endereço antigo. No iPhone, o Crônica da Tela de Início também guarda dados separado do Safari.</p>
-    <p class="small mt"><b class="gold">1.</b> Se a Trilha tiver exportação: exporte e use <i>Importar</i>.</p>
-    <p class="small mt"><b class="gold">2.</b> Se você usava pelo Safari: crie um favorito, troque o endereço dele por este atalho, abra a Trilha no Safari e toque no favorito. Depois: <i>Colar dados</i>.</p>
-    <textarea class="input tiny mt-s" readonly rows="4">${esc(bm)}</textarea>
-    <button class="btn block ghost mt-s" data-act="copy" data-text="${esc(bm)}">Copiar atalho</button>
-    <p class="small muted mt">Importar o mesmo conteúdo duas vezes não duplica XP.</p>`);
-}
-
 function pasteImportSheet() {
-  openSheet(`<h1>Colar dados</h1><p class="small muted">Cole um backup do Crônica ou o conteúdo de <code>trilha-v1</code>.</p>
+  openSheet(`<h1>Colar dados</h1><p class="small muted">Cole o texto de um backup do Crônica (ou da Trilha).</p>
     <textarea class="input mt-s" id="paste-json" rows="8" placeholder='{"missions":[...],"logs":[...]}'></textarea>
     <button class="btn block mt" data-act="paste-go">Verificar</button>`);
 }
@@ -2761,8 +2745,6 @@ const handlers = {
     commit(r.state);
     toastText(`${plural(r.added, 'registro adicionado', 'registros adicionados')}, ${r.skipped} já existia${r.skipped === 1 ? '' : 'm'}.`);
   },
-  'migration-help': () => migrationHelp(),
-  copy: async (t) => { try { await navigator.clipboard.writeText(t.dataset.text); toastText('Copiado.'); } catch { toastText('Selecione o texto e copie manualmente.'); } },
   'open-demo': () => { location.href = './?demo=1'; },
   'exit-demo': () => { location.href = './'; },
   wipe: () => openSheet(`<h1>Apagar dados deste aparelho</h1><p>Remove missões, registros e XP ${S.isDemo() ? 'da demonstração ' : ''}deste aparelho. Exporte um backup antes. Digite <b>APAGAR</b> para confirmar.</p>

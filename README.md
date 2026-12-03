@@ -165,7 +165,7 @@ O Crônica lê o formato antigo `trilha-v1` (`missions`, `logs`, `profile`):
 - Atributos antigos (Inteligência, Prosperidade e qualquer outro) são preservados com o XP.
 - Missões antigas entram **pausadas**, para não poluir o novo plano.
 
-**Importante:** o endereço novo **não consegue ler** o armazenamento do endereço antigo. Os dados precisam vir por arquivo ou texto (Ajustes → Migração da Trilha). Se a Trilha estiver publicada no mesmo domínio do Crônica, a migração acontece automaticamente na primeira abertura, e a chave antiga é mantida. Em **Ajustes**, o app diferencia “migração realizada” de “compatibilidade preparada”.
+**Importante:** o endereço novo não consegue ler o armazenamento do endereço antigo. Os dados vêm por arquivo ou texto, em Ajustes → Backup (Importar ou Colar dados). Se a Trilha estiver publicada no mesmo domínio do Crônica, a migração acontece automaticamente na primeira abertura, e a chave antiga é mantida.
 
 ## Executar localmente
 
