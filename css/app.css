@@ -698,3 +698,18 @@ button.seal-badge { background: radial-gradient(circle at 50% 30%, var(--gold-hi
 button.marco { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .patterns { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .patterns p { margin: 4px 0 0; }
+
+/* ---------- 3.1: diário das atividades ---------- */
+.sheet-actions { position: sticky; bottom: 0; margin: 14px -4px 0; padding: 12px 4px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(18,26,21,0), var(--forest) 30%); z-index: 2; }
+details.more { margin-top: 12px; border-top: 1px solid var(--line-soft); padding-top: 8px; }
+details.more > summary { cursor: pointer; color: var(--gold); font-size: 15px; padding: 6px 0; list-style: none; }
+details.more > summary::before { content: '▸ '; }
+details.more[open] > summary::before { content: '▾ '; }
+.ex-row { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.ex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.4fr); gap: 6px; margin-top: 6px; }
+.ex-grid .input { padding: 8px 6px; font-size: 15px; min-width: 0; }
+.ex-h { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-top: 6px; }
+.chip.quiet { border-style: dashed; }
+.log.jl { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line-soft); color: inherit; font: inherit; text-align: left; }
+button.hc { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.log .tap { cursor: pointer; }

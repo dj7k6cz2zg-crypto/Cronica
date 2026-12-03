@@ -364,7 +364,7 @@ const ICONS = new Set(['globe', 'briefcase', 'coin', 'sun', 'drop', 'leaf', 'bla
 function cleanWorkouts(w) {
   if (!w || typeof w !== 'object') return null;
   const out = {};
-  for (const [d, v] of Object.entries(w)) if (/^[0-6]$/.test(d) && v && typeof v === 'object' && (v.name || v.items)) out[d] = { name: str(v.name, 50), items: str(v.items, 600) };
+  for (const [d, v] of Object.entries(w)) if (/^[0-6]$/.test(d) && v && typeof v === 'object' && (v.name || v.items || v.template)) out[d] = { name: str(v.name, 50), items: str(v.items, 600), ...(typeof v.template === 'string' && v.template ? { template: safeId(v.template) } : {}) };
   return Object.keys(out).length ? out : null;
 }
 
@@ -518,7 +518,10 @@ export function completionOf(state, mid, day) {
 // Quanto da meta diária já foi registrado (ex.: 1250 de 2000 ml).
 export function goalProgress(state, m, day) {
   if (!m.goal) return null;
-  const v = state.logs.filter((l) => l.missionId === m.id && l.day === day && l.type === 'progress').reduce((a, l) => a + (l.amount || 0), 0);
+  // Meta de água também soma o volume informado em outros registros de água (um evento, várias leituras).
+  const water = m.goal.unit === 'ml' && m.activity === 'hidratacao';
+  const v = state.logs.filter((l) => l.day === day && ((l.missionId === m.id && l.type === 'progress') || (water && l.missionId !== m.id && l.detail?.ml && !l.detail.filled)))
+    .reduce((a, l) => a + (l.missionId === m.id ? l.amount || 0 : l.detail.ml), 0);
   return { value: v, target: m.goal.target, pct: Math.min(1, v / m.goal.target), unit: m.goal.unit, step: m.goal.step };
 }
 
@@ -547,6 +550,7 @@ export function dayStatus(state, m, day, today = dayKey()) {
   const c = completionOf(state, m.id, day);
   if (c) return c.type === 'small' ? 'menor' : 'concluida';
   if (mk?.type === 'rescheduled') return 'reagendada';
+  if (mk?.type === 'skip') return 'pulada';
   if (!isScheduled(state, m, day)) return null;
   if (m.goal && goalProgress(state, m, day).value > 0) return 'parcial';
   if (m.flex === 'week' && day < today && day !== addDays(weekStart(day), 6)) return null; // foi para o dia seguinte
@@ -561,7 +565,7 @@ export function dayHasInfo(state, day) {
 }
 
 export const STATUS_LABEL = {
-  concluida: 'Concluída', menor: 'Versão mínima', reagendada: 'Reagendada', 'sem-info': 'Sem registro',
+  concluida: 'Concluída', menor: 'Versão mínima', reagendada: 'Reagendada', 'sem-info': 'Sem registro', pulada: 'Não coube hoje',
   pendente: 'Pendente', perdida: 'Não feita', planejada: 'Planejada', parcial: 'Em andamento', recaida: 'Recaída',
 };
 
@@ -647,11 +651,13 @@ export function logAction(state0, opts) {
   if (opts.activity && !opts.missionId) {
     const { key, minutes, intensity } = opts.activity;
     if (!ACTIVITIES[key]) return { state: state0, ok: false, dup: 'missing' };
-    const planned = state.missions.find((m) => m.activity === key && m.kind === 'scheduled' && isScheduled(state, m, day) && !completionOf(state, m.id, day));
+    const planned = !opts.separate && state.missions.find((m) => m.activity === key && m.kind === 'scheduled' && isScheduled(state, m, day) && !completionOf(state, m.id, day));
     if (planned) return logAction(state0, { ...opts, activity: null, missionId: planned.id, minutes, intensity });
     if (state.logs.some((l) => l.type === 'activity' && l.activity === key && l.day === day && Math.abs(now - l.ts) < RAPID_TAP_MS)) return { state: state0, ok: false, dup: 'rapid' };
     const base = activityXP(key, minutes, intensity);
-    log = { id: uid('l'), day, ts: now, name: ACTIVITIES[key].name, activity: key, minutes: Number(minutes) || ACTIVITIES[key].minutes, w: ACTIVITIES[key].attrs, attr: primaryAttr(ACTIVITIES[key].attrs), xp: base, type: 'activity', missionId: null };
+    log = { id: uid('l'), day, ts: now, name: opts.detail?.name || ACTIVITIES[key].name, activity: key, minutes: Number(minutes) || ACTIVITIES[key].minutes, w: ACTIVITIES[key].attrs, attr: primaryAttr(ACTIVITIES[key].attrs), xp: base, type: 'activity', missionId: null };
+    const det = cleanDetail(opts.detail);
+    if (det) log.detail = det;
     if (isTimed(key) && intensity) log.intensity = intensity;
     const r = budgetRule(key, base);
     if (r) log.rule = r;
@@ -675,6 +681,8 @@ export function logAction(state0, opts) {
     const w = weightsOf(m);
     const base = { day, ts: now, name: m.name, attr: primaryAttr(w), w, missionId: m.id };
     if (opts.meta) base.meta = opts.meta;
+    const det = cleanDetail(opts.detail);
+    if (det) base.detail = det;
     if (m.impulse) { base.impulse = m.impulse; if (IMPULSES[m.impulse].sensitive) base.sensitive = m.impulse; }
     if (m.activity) base.activity = m.activity;
 
@@ -700,7 +708,8 @@ export function logAction(state0, opts) {
       if (!opts.timerId) return { state: state0, ok: false, dup: 'needs-timer' };
       const id = `f:${opts.timerId}`;
       if (state.logs.some((l) => l.id === id)) return { state: state0, ok: false, dup: 'id' };
-      log = { ...base, id, type: 'focus', xp: 0, minutes: opts.minutes, rule: { group: 'foco', xp: missionXP(m), cap: 4 } };
+      const part = opts.plannedMinutes ? Math.min(1, opts.minutes / opts.plannedMinutes) : 1;
+      log = { ...base, id, type: 'focus', xp: 0, minutes: opts.minutes, rule: { group: 'foco', xp: Math.max(1, Math.round(missionXP(m) * part)), cap: 4 } };
       state.logs.push(log);
       rebalance(state, day, 'foco');
     } else if (m.kind === 'habit' && m.triggers?.length) {
@@ -737,10 +746,11 @@ export function logAction(state0, opts) {
       // Tempo e intensidade são os que você registrou; o XP conta até o tempo planejado
       // (treinar além do plano não rende mais XP).
       const full = timed ? activityXP(m.activity, m.minutes ? Math.min(minutes, m.minutes) : minutes, opts.intensity) : missionXP(m);
-      const small = !!(opts.small && m.min);
-      const xp = small ? Math.max(1, Math.round(full / 2)) : full; // versão mínima conta como feita e vale metade
+      const small = !!(opts.small && m.min) || !!opts.partial;
+      const xp = small && !opts.partial ? Math.max(1, Math.round(full / 2)) : full; // versão mínima vale metade; treino parcial vale o tempo feito
       const wk = workoutFor(state, m, day);
-      log = { ...base, id, type: small ? 'small' : 'complete', name: small ? `${m.name} · versão mínima` : wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
+      const realName = opts.detail?.name && opts.detail.name !== wk?.name ? opts.detail.name : wk?.name;
+      log = { ...base, id, type: small ? 'small' : 'complete', name: small && !opts.partial ? `${m.name} · versão mínima` : realName ? `${m.name} · ${realName}${opts.partial ? ' (parcial)' : ''}` : m.name, xp };
       if (opts.outcome) log.outcome = opts.outcome;
       if (timed) { log.minutes = minutes; if (opts.intensity) log.intensity = opts.intensity; const r = budgetRule(m.activity, xp); if (r) log.rule = r; }
       if (!isScheduled(state, m, day) && m.kind === 'scheduled') log.bonus = true;
@@ -749,6 +759,7 @@ export function logAction(state0, opts) {
     }
   }
 
+  if (log?.detail?.ml) for (const w of state.missions.filter((x) => x.status === 'active' && x.goal?.unit === 'ml' && x.activity === 'hidratacao' && x.id !== log.missionId)) reconcileGoal(state, w, day, now);
   const dayDone = reconcileDay(state, day, now);
   const reward = reconcileChallenges(state, day);
   const quest = day === dayKey(new Date(now)) ? reconcileQuest(state, day) : null;
@@ -807,6 +818,7 @@ export function undoLog(state0, id, today = dayKey()) {
   const [log] = state.logs.splice(i, 1);
   if (log.rule) rebalance(state, log.day, log.rule.group);
   if (log.type === 'relapse' && log.impulse) reconcileQuitDay(state, log.impulse, log.day); // recaída por engano: o "dia sem" volta
+  if (log.detail?.ml) for (const w of state.missions.filter((x) => x.status === 'active' && x.goal?.unit === 'ml' && x.activity === 'hidratacao' && x.id !== log.missionId)) reconcileGoal(state, w, log.day);
   if (log.link) { // vontade vencida e sua troca saem juntas
     const j = state.logs.findIndex((l) => l.id === log.link);
     if (j >= 0) { const [ln] = state.logs.splice(j, 1); if (ln.rule) rebalance(state, ln.day, ln.rule.group); }
@@ -1107,7 +1119,7 @@ export function workoutFor(state, m, day) {
   const mk = state.dayMarks[day]?.[m.id];
   const wd = mk?.type === 'moved-in' ? weekday(mk.from) : weekday(day);
   const w = m.workouts[wd];
-  return w && (w.name || w.items) ? w : null;
+  return w && (w.name || w.items || w.template) ? w : null;
 }
 
 export function missionTime(m, day, profile) {
@@ -2371,6 +2383,13 @@ export function chooseRoute(state0, mid, cardId, today = dayKey()) {
 
 // ---------------------------------------------------------------- estratégias contra a vontade
 
+/** Estratégia favorita para uma ocasião concreta (ex.: depois do café). */
+export function setFavoriteFor(state0, impulse, context, swapId) {
+  if (!IMPULSES[impulse]?.swaps.some((x) => x.id === swapId) || !OPTIONS.vontadeOcasiao[context]) return state0;
+  const state = clone(state0);
+  state.strategyFor = { ...(state.strategyFor || {}), [impulse]: { ...(state.strategyFor?.[impulse] || {}), [context]: swapId } };
+  return state;
+}
 export function rateStrategy(state0, impulse, swapId, verdict) {
   if (!IMPULSES[impulse] || !IMPULSES[impulse].swaps.some((x) => x.id === swapId)) return state0;
   const state = clone(state0);
@@ -2378,15 +2397,17 @@ export function rateStrategy(state0, impulse, swapId, verdict) {
   const all = (state.strategies[impulse] ||= {});
   const x = (all[swapId] ||= { tries: 0, helped: 0 });
   if (verdict === 'helped') { x.tries++; x.helped++; }
-  else if (verdict === 'not') x.tries++;
+  else if (verdict === 'not' || verdict === 'indif') x.tries++;
   else if (verdict === 'fav') { for (const v of Object.values(all)) delete v.fav; x.fav = true; }
   else if (verdict === 'unfav') delete x.fav;
   return state;
 }
 /** A favorita (marcada por você) ou, sem marcação, a que mais ajudou (2+ vezes). */
-export function favoriteSwap(state, impulse) {
+export function favoriteSwap(state, impulse, context) {
   const all = state.strategies?.[impulse] || {};
   const sw = IMPULSES[impulse]?.swaps || [];
+  const forCtx = context && state.strategyFor?.[impulse]?.[context];
+  if (forCtx) return sw.find((x) => x.id === forCtx) || null;
   const fav = Object.entries(all).find(([, v]) => v.fav);
   if (fav) return sw.find((x) => x.id === fav[0]) || null;
   const best = Object.entries(all).filter(([, v]) => v.helped >= 2 && v.helped / v.tries >= 0.6).sort((a, b) => b[1].helped - a[1].helped)[0];
@@ -2404,7 +2425,7 @@ export function strategyInsight(state, impulse) {
   if (rated >= 5 || events.length >= 5) {
     const lines = [];
     const best = Object.entries(all).filter(([, v]) => v.tries >= 2).sort((a, b) => b[1].helped / b[1].tries - a[1].helped / a[1].tries)[0];
-    if (best) lines.push(`“${name(best[0])}” ajudou em ${best[1].helped} de ${best[1].tries} vezes que você avaliou.`);
+    if (best) lines.push(`Você marcou “ajudou” em ${best[1].helped} das ${best[1].tries} vezes que avaliou “${name(best[0])}”.`);
     if (events.length >= 5) {
       const c = {};
       for (const l of events) { const per = periodOf(new Date(l.ts)); c[per] = (c[per] || 0) + 1; }
@@ -2416,7 +2437,7 @@ export function strategyInsight(state, impulse) {
   const lines = [];
   if (wins) lines.push(`${wins} ${wins === 1 ? 'vontade vencida registrada' : 'vontades vencidas registradas'}.`);
   const tried = Object.entries(all).filter(([, v]) => v.tries);
-  if (tried.length) lines.push(`Avaliadas: ${tried.map(([k, v]) => `${name(k)} (${v.helped}/${v.tries})`).join(', ')}.`);
+  for (const [k, v] of tried) lines.push(`Você marcou “ajudou” em ${v.helped} ${v.tries === 1 ? 'da 1 vez' : `das ${v.tries} vezes`} que avaliou “${name(k)}”.`);
   return { kind: 'few', lines: lines.length ? lines : ['Ainda sem registros. Use “Bateu vontade agora” quando ela aparecer.'] };
 }
 
@@ -2525,6 +2546,23 @@ export function grimoire(state) {
       sensitive: [c.a, c.b].some((id) => isSensitiveMission(byId.get(id))), logs: logs.map((l) => l.id),
       learned: [challengeText(state, c), `Cumprido em ${days.length} ${days.length === 1 ? 'dia' : 'dias'}: ${days.map((d) => d.slice(8) + '/' + d.slice(5, 7)).join(', ')}.`] });
   }
+  // Descobertas que você salvou: modelos de treino, refeições, rotina da noite, estratégia por ocasião.
+  const TPL_TITLE = { treino: 'Meu treino', refeicao: 'Minha refeição', sono: 'Minha rotina da noite' };
+  for (const t of state.templates || []) {
+    const uses = state.logs.filter((l) => l.detail?.template === t.id || (t.family !== 'sono' && norm(l.detail?.name || l.detail?.food) === norm(t.name)));
+    const lines = [];
+    if (t.groups?.length) lines.push(`Grupos: ${t.groups.map((g) => MUSCLES[g].toLowerCase()).join(', ')}.`);
+    if (t.exercises?.length) lines.push(`${t.exercises.length} ${t.exercises.length === 1 ? 'exercício' : 'exercícios'}: ${t.exercises.map((e) => e.name).join(', ')}.`);
+    if (t.where) lines.push(`Onde: ${OPTIONS.refeicaoOnde[t.where].toLowerCase()}.`);
+    if (t.actions?.length) lines.push(t.actions.map((a) => OPTIONS.sonoAcoes[a] || OPTIONS.refeicaoAcao[a]).filter(Boolean).join(', ') + '.');
+    lines.push(uses.length ? `Usado ${uses.length} ${uses.length === 1 ? 'vez' : 'vezes'} até aqui.` : 'Salvo por você; ainda não usado.');
+    out.push({ id: `mod:${t.id}`, kind: 'modelo', template: t.id, family: t.family, icon: t.family === 'treino' ? 'dumbbell' : t.family === 'refeicao' ? 'leaf' : 'moon', title: `${TPL_TITLE[t.family] || 'Modelo'}: ${t.name}`, day: t.updatedDay, logs: uses.map((l) => l.id), learned: lines });
+  }
+  for (const [imp, byCtx] of Object.entries(state.strategyFor || {})) for (const [ctx, sid] of Object.entries(byCtx)) {
+    const sw = IMPULSES[imp]?.swaps.find((x) => x.id === sid);
+    if (!sw) continue;
+    out.push({ id: `ocasiao:${imp}:${ctx}`, kind: 'estrategia', icon: sw.icon, sensitive: !!IMPULSES[imp].sensitive, title: `${OPTIONS.vontadeOcasiao[ctx]}: ${sw.name}`, day: null, logs: state.logs.filter((l) => l.impulse === imp && l.swap === sid && (l.meta?.context || []).includes(ctx)).map((l) => l.id), learned: [`A estratégia que você escolheu para ${OPTIONS.vontadeOcasiao[ctx].toLowerCase()} (${IMPULSES[imp].label.toLowerCase()}).`] });
+  }
   for (const imp of Object.keys(state.strategies || {})) {
     const fav = favoriteSwap(state, imp);
     if (!fav) continue;
@@ -2540,6 +2578,384 @@ export function setNote(state0, id, text) {
   state.notes = { ...(state.notes || {}) };
   const t = String(text || '').trim().slice(0, 280);
   if (t) state.notes[id] = t; else delete state.notes[id];
+  return state;
+}
+
+
+// ================================================================ diário das atividades
+// Registrar é um toque; detalhar é opcional; reaproveitar usa os próprios registros.
+// Detalhes nunca mudam o XP (exceto duração/intensidade de treino, que já definiam o XP).
+// "Não informado" é diferente de zero: campos vazios simplesmente não existem no registro.
+
+export const MUSCLES = {
+  peito: 'Peito', costas: 'Costas', ombros: 'Ombros', biceps: 'Bíceps', triceps: 'Tríceps', antebracos: 'Antebraços',
+  quadriceps: 'Quadríceps', posteriores: 'Posteriores de coxa', gluteos: 'Glúteos', panturrilhas: 'Panturrilhas', core: 'Abdômen/core',
+  pernas: 'Pernas (geral)',
+};
+export const MUSCLE_SETS = {
+  superiores: { label: 'Superiores', groups: ['peito', 'costas', 'ombros', 'biceps', 'triceps'] },
+  inferiores: { label: 'Inferiores', groups: ['quadriceps', 'posteriores', 'gluteos', 'panturrilhas'] },
+  corpo: { label: 'Corpo inteiro', groups: ['peito', 'costas', 'ombros', 'biceps', 'triceps', 'quadriceps', 'posteriores', 'gluteos', 'panturrilhas', 'core'] },
+};
+export const LOAD_UNITS = { kg: 'kg', lb: 'lb', corporal: 'peso do corpo', elastico: 'elástico', tempo: 'por tempo', maquina: 'máquina' };
+export const WORKOUT_AS = { planned: 'Como planejado', changed: 'Com alterações', partial: 'Parcial' };
+// Palavras que sugerem grupos (sugestão para confirmar, nunca afirmação).
+const MUSCLE_HINTS = [
+  [/supino|crucifixo|peck|flex[aã]o/i, ['peito', 'triceps']], [/remada|puxada|barra fixa|pulldown|serrote/i, ['costas', 'biceps']],
+  [/rosca/i, ['biceps']], [/tr[ií]ceps|testa|franc[eê]s|mergulho/i, ['triceps']], [/desenvolvimento|eleva[cç][aã]o lateral|militar/i, ['ombros']],
+  [/agachamento|leg press|afundo|passada|b[uú]lgaro/i, ['quadriceps', 'gluteos']], [/stiff|terra|flexora|mesa flexora/i, ['posteriores', 'gluteos']],
+  [/extensora/i, ['quadriceps']], [/panturrilha|g[eê]meos/i, ['panturrilhas']], [/prancha|abdominal|core/i, ['core']], [/eleva[cç][aã]o p[eé]lvica|gl[uú]teo/i, ['gluteos']],
+  [/antebra[cç]o|punho/i, ['antebracos']],
+];
+const GROUP_WORDS = Object.entries(MUSCLES).map(([k, v]) => [k, new RegExp(stripAccents(v.split(' ')[0]).toLowerCase())]);
+export function suggestGroups(text) {
+  const t = String(text || '');
+  const out = new Set();
+  for (const [re, gs] of MUSCLE_HINTS) if (re.test(t)) gs.forEach((g) => out.add(g));
+  return [...out];
+}
+// Grupos ditos com todas as letras no nome do treino ("Costas e bíceps", "Pernas").
+export function groupsInName(name) {
+  const t = stripAccents(String(name || '')).toLowerCase();
+  return GROUP_WORDS.filter(([, re]) => re.test(t)).map(([k]) => k);
+}
+/** Número em português: "2,5" → 2.5; vazio → undefined (não informado). */
+export function parseNum(v) {
+  if (v === '' || v == null) return undefined;
+  const n = Number(String(v).replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+const fmtNum = (n) => String(Math.round(n * 100) / 100).replace('.', ',');
+export { fmtNum };
+
+// Família de uma atividade: decide quais campos fazem sentido.
+export function familyOf(x) {
+  const a = typeof x === 'string' ? x : x?.activity;
+  const card = typeof x === 'object' ? x?.card || x?.template : null;
+  if (typeof x === 'object' && x?.quit) return 'disciplina';
+  if (ACTIVITIES[a]?.group === 'exercicio') return 'treino';
+  if (a === 'hidratacao') return 'agua';
+  if (['alimentacao', 'fruta', 'proteina'].includes(a)) return 'refeicao';
+  if (a === 'movimento') return 'movimento';
+  if (['sono', 'descanso', 'cafeina', 'luz'].includes(a)) return 'sono';
+  if (a === 'foco' || ['f-primeira', 'f-retomar', 'f-amanha', 'projeto'].includes(card)) return 'foco';
+  if (a === 'leitura') return 'leitura';
+  if (['estudo', 'idioma', 'capacitacao'].includes(a)) return 'aprendizado';
+  if (['organizacao', 'rapidas', 'comunicacao', 'tarefa'].includes(a)) return 'organizacao';
+  if (['autocontrole', 'abstinencia'].includes(a)) return 'disciplina';
+  return 'generico';
+}
+export const FAMILY_LABEL = { treino: 'Treinos', agua: 'Água', refeicao: 'Refeições', movimento: 'Movimento', sono: 'Sono', foco: 'Foco', leitura: 'Leituras', aprendizado: 'Estudos', organizacao: 'Organização', disciplina: 'Disciplina', generico: 'Outras' };
+export const OPTIONS = {
+  aguaOcasiao: { acordar: 'Ao acordar', pausa: 'Pausa do trabalho', almoco: 'Almoço', treino: 'Treino', deslocamento: 'Deslocamento', outra: 'Outra' },
+  refeicao: { cafe: 'Café da manhã', almoco: 'Almoço', lanche: 'Lanche', jantar: 'Jantar' },
+  refeicaoOnde: { casa: 'Em casa', restaurante: 'Restaurante', marmita: 'Marmita', rua: 'Na rua' },
+  refeicaoAcao: { vegetais: 'Incluí vegetais', lanche: 'Levei um lanche', preparei: 'Preparei ingredientes', alternativa: 'Achei uma alternativa' },
+  movimentoMotivo: { deslocamento: 'Deslocamento', intervalo: 'Intervalo', lazer: 'Lazer', casa: 'Tarefa de casa', pausa: 'Pausa depois de sentar' },
+  sonoSensacao: { bem: 'Descansado', ok: 'Normal', cansado: 'Cansado' },
+  sonoAcoes: { celular: 'Celular fora da cama', notificacoes: 'Notificações silenciadas', escuro: 'Quarto escuro', leitura: 'Li um pouco', cafeina: 'Sem cafeína à tarde' },
+  vontadeOcasiao: { cafe: 'Depois do café', comer: 'Depois de comer', bebendo: 'Bebendo', estresse: 'Estresse', pausa: 'Pausa do trabalho', outra: 'Outra' },
+};
+const okOpt = (set, v) => (OPTIONS[set][v] ? v : undefined);
+const okTimeV = (t) => (typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t) ? t : undefined);
+const txt = (v, n = 120) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+const prune = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
+
+/** Limpa o detalhe de um registro (o que não foi informado simplesmente não existe). */
+export function cleanDetail(d) {
+  if (!d || typeof d !== 'object') return null;
+  const ex = Array.isArray(d.exercises) ? d.exercises.map((e) => prune({
+    name: txt(e?.name, 60), sets: parseNum(e?.sets), reps: parseNum(e?.reps), load: parseNum(e?.load),
+    unit: LOAD_UNITS[e?.unit] ? e.unit : undefined, perHand: e?.perHand ? true : undefined, secs: parseNum(e?.secs),
+  })).filter((e) => e.name).slice(0, 30) : undefined;
+  const out = prune({
+    name: txt(d.name, 60), groups: Array.isArray(d.groups) ? [...new Set(d.groups.filter((g) => MUSCLES[g]))] : undefined,
+    groupsFrom: ['declarado', 'plano', 'confirmado'].includes(d.groupsFrom) ? d.groupsFrom : undefined,
+    as: WORKOUT_AS[d.as] ? d.as : undefined, rpe: Number.isInteger(d.rpe) && d.rpe >= 0 && d.rpe <= 10 ? d.rpe : undefined,
+    km: parseNum(d.km), exercises: ex, note: txt(d.note, 280), template: typeof d.template === 'string' ? safeId(d.template) : undefined,
+    planned: d.planned && typeof d.planned === 'object' ? prune({ name: txt(d.planned.name, 60), groups: Array.isArray(d.planned.groups) ? d.planned.groups.filter((g) => MUSCLES[g]) : undefined }) : undefined,
+    custom: txt(d.custom, 40),
+    occasion: okOpt('aguaOcasiao', d.occasion), ml: parseNum(d.ml), container: txt(d.container, 40), filled: d.filled ? true : undefined,
+    meal: okOpt('refeicao', d.meal), where: okOpt('refeicaoOnde', d.where), actions: Array.isArray(d.actions) ? d.actions.filter((a) => OPTIONS.refeicaoAcao[a] || OPTIONS.sonoAcoes[a]) : undefined, food: txt(d.food, 80),
+    reason: okOpt('movimentoMotivo', d.reason),
+    windDown: okTimeV(d.windDown), bed: okTimeV(d.bed), asleep: okTimeV(d.asleep), wake: okTimeV(d.wake), feel: okOpt('sonoSensacao', d.feel), nap: d.nap ? true : undefined,
+    task: txt(d.task, 80), nextStep: txt(d.nextStep, 120), planMin: parseNum(d.planMin), interruptions: Number.isInteger(d.interruptions) && d.interruptions > 0 ? d.interruptions : undefined,
+    book: txt(d.book, 80), page: txt(d.page, 30), subject: txt(d.subject, 80), practice: txt(d.practice, 120), ready: txt(d.ready, 120),
+    context: okOpt('vontadeOcasiao', d.context), what: txt(d.what, 80),
+  });
+  return Object.keys(out).length ? out : null;
+}
+
+// ---------------- modelos (reutilizáveis): o registro guarda uma cópia, nunca um vínculo vivo
+export function saveTemplate(state0, tpl, today = dayKey()) {
+  const state = clone(state0);
+  const d = cleanDetail(tpl) || {};
+  const name = d.name || d.food || tpl.name;
+  if (!name) return { state: state0, id: null };
+  const family = tpl.family || 'treino';
+  state.templates = [...(state.templates || [])];
+  const i = tpl.id ? state.templates.findIndex((t) => t.id === tpl.id) : state.templates.findIndex((t) => t.family === family && norm(t.name) === norm(name));
+  const t = { ...d, name, family, ...(ACTIVITIES[tpl.activity] ? { activity: tpl.activity } : {}), ...(tpl.where ? { where: tpl.where } : {}), id: i >= 0 ? state.templates[i].id : uid('mod'), createdDay: i >= 0 ? state.templates[i].createdDay : today, updatedDay: today };
+  delete t.as; delete t.planned; delete t.template; delete t.note;
+  if (i >= 0) state.templates[i] = t; else state.templates.push(t);
+  return { state, id: t.id };
+}
+export function deleteTemplate(state0, id) {
+  const state = clone(state0);
+  state.templates = (state.templates || []).filter((t) => t.id !== id);
+  return state;
+}
+const norm = (s) => stripAccents(String(s || '')).toLowerCase().replace(/\s+/g, ' ').trim();
+export const templatesOf = (state, family) => (state.templates || []).filter((t) => t.family === family).sort((a, b) => (a.updatedDay < b.updatedDay ? 1 : -1));
+
+// O que o plano de hoje diz para uma sessão (nome, grupos ditos no nome, modelo do dia).
+export function plannedWorkout(state, m, day) {
+  const wk = workoutFor(state, m, day);
+  const tpl = wk?.template && (state.templates || []).find((t) => t.id === wk.template);
+  const name = tpl?.name || wk?.name || null;
+  const groups = tpl?.groups?.length ? tpl.groups : wk?.groups?.length ? wk.groups : groupsInName(name);
+  return { name, groups, items: wk?.items || '', template: tpl || null, minutes: m.minutes, activity: m.activity };
+}
+
+// ---------------- consultas
+const FAMILY_TYPES = new Set(['complete', 'small', 'activity', 'focus', 'habit', 'progress', 'free']);
+/** Registros da pessoa com filtros (período, família, modalidade, grupo, exercício). */
+export function journal(state, f = {}, today = dayKey()) {
+  const from = f.days ? addDays(today, -(f.days - 1)) : '0000';
+  const q = f.exercise ? norm(f.exercise) : null;
+  return state.logs.filter((l) => {
+    if (!FAMILY_TYPES.has(l.type) || l.day < from || l.day > today) return false;
+    const m = l.missionId ? findMission(state, l.missionId) : null;
+    const fam = familyOf(m || l.activity || l);
+    if (f.family && fam !== f.family) return false;
+    if (l.type === 'progress' && !l.detail) return false;
+    if (f.activity && (l.activity || m?.activity) !== f.activity) return false;
+    if (f.group && !(l.detail?.groups || []).includes(f.group)) return false;
+    if (q && !(l.detail?.exercises || []).some((e) => norm(e.name) === q)) return false;
+    return true;
+  }).sort((a, b) => b.ts - a.ts);
+}
+/** "Último treino marcado como costas e bíceps: terça-feira". */
+export function lastWithGroups(state, groups, beforeDay = dayKey()) {
+  if (!groups?.length) return null;
+  const l = state.logs.filter((x) => x.day < beforeDay && x.detail?.groups?.length && groups.every((g) => x.detail.groups.includes(g))).sort((a, b) => b.ts - a.ts)[0];
+  return l || null;
+}
+/** Histórico de um exercício, separado por forma de medir (unidade, por halter, por tempo). */
+export function exerciseHistory(state, name) {
+  const q = norm(name);
+  const rows = [];
+  for (const l of state.logs) for (const e of l.detail?.exercises || []) if (norm(e.name) === q) rows.push({ day: l.day, logId: l.id, ...e });
+  const by = {};
+  for (const r of rows) { const k = `${r.unit || 'sem unidade'}|${r.perHand ? 'por halter' : 'total'}`; (by[k] ||= []).push(r); }
+  return Object.entries(by).map(([k, list]) => ({ key: k, unit: list[0].unit || null, perHand: !!list[0].perHand, list: list.sort((a, b) => (a.day < b.day ? 1 : -1)) }));
+}
+export function exerciseNames(state) {
+  const c = {};
+  for (const l of state.logs) for (const e of l.detail?.exercises || []) { const k = e.name; c[k] = (c[k] || 0) + 1; }
+  return Object.entries(c).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+}
+/** Noite registrada: tempo na cama só com cama + acordei; sono estimado só se a pessoa disse quando adormeceu. */
+export function sleepFacts(d) {
+  if (!d) return null;
+  const span = (a, b) => { if (!a || !b) return null; let x = toMin(b) - toMin(a); if (x <= 0) x += 1440; return x; };
+  return { inBed: span(d.bed, d.wake), asleep: span(d.asleep, d.wake), bed: d.bed || null, wake: d.wake || null };
+}
+export const fmtHM = (min) => (min == null ? null : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`);
+/** Resumo de água: ocasiões registradas e volume só do que foi informado. */
+export function waterSummary(state, from, to) {
+  const ls = state.logs.filter((l) => l.day >= from && l.day <= to && (l.detail?.occasion || l.detail?.ml) && !l.detail?.filled);
+  const withMl = ls.filter((l) => l.detail.ml);
+  return { occasions: ls.length, informed: withMl.length, ml: withMl.reduce((a, l) => a + l.detail.ml, 0) };
+}
+
+// ---------------- edição e correção (o mesmo registro em todas as telas)
+/**
+ * Corrige um registro: detalhes, duração e intensidade. Recalcula o XP só onde ele
+ * depende disso (treino) e reconcilia dia, capítulo e quest. Nada é duplicado.
+ */
+export function editLog(state0, id, patch, today = dayKey()) {
+  const state = clone(state0);
+  const l = state.logs.find((x) => x.id === id);
+  if (!l) return { state: state0, ok: false };
+  const before = snapshot(state);
+  if (patch.detail !== undefined) {
+    const d = cleanDetail({ ...(l.detail || {}), ...patch.detail });
+    if (d) l.detail = d; else delete l.detail;
+    if (d?.note) l.meta = { ...(l.meta || {}), note: d.note };
+  }
+  const m = l.missionId ? findMission(state, l.missionId) : null;
+  const act = l.activity || m?.activity;
+  if (act && isTimed(act) && (patch.minutes != null || patch.intensity) && (l.type === 'complete' || l.type === 'small' || l.type === 'activity')) {
+    if (patch.minutes != null) l.minutes = Math.max(1, Math.round(Number(patch.minutes)));
+    if (INTENSITY[patch.intensity]) l.intensity = patch.intensity;
+    const cap = m?.minutes && l.type !== 'activity' ? Math.min(l.minutes, m.minutes) : l.minutes;
+    const xp = activityXP(act, cap, l.intensity);
+    if (l.rule?.budget != null) { l.rule.base = xp; rebalance(state, l.day, l.rule.group); } else l.xp = xp;
+  }
+  if (patch.as && l.type !== 'activity' && WORKOUT_AS[patch.as]) l.type = patch.as === 'partial' ? 'small' : 'complete';
+  for (const w of state.missions.filter((x) => x.status === 'active' && x.goal?.unit === 'ml' && x.activity === 'hidratacao' && x.id !== l.missionId)) reconcileGoal(state, w, l.day);
+  reconcileDay(state, l.day);
+  reconcileChallenges(state, l.day);
+  if (l.day === today) reconcileQuest(state, today);
+  return { state, ok: true, log: state.logs.find((x) => x.id === id), gains: gainsBetween(before, snapshot(state)) };
+}
+
+// ---------------- foco: pausar sem contar o intervalo, encerrar guardando o tempo feito
+export function timerElapsed(t, now = Date.now()) {
+  if (!t) return 0;
+  const end = t.pausedAt || Math.min(now, t.endsAt);
+  return Math.max(0, end - t.startedAt - (t.pausedMs || 0));
+}
+export function pauseTimer(state0, now = Date.now()) {
+  const state = clone(state0);
+  if (state.timer && !state.timer.pausedAt) state.timer.pausedAt = now;
+  return state;
+}
+export function resumeTimer(state0, now = Date.now()) {
+  const state = clone(state0);
+  const t = state.timer;
+  if (t?.pausedAt) { const gap = now - t.pausedAt; t.pausedMs = (t.pausedMs || 0) + gap; t.endsAt += gap; delete t.pausedAt; }
+  return state;
+}
+export function interruptTimer(state0) {
+  const state = clone(state0);
+  if (state.timer) state.timer.interruptions = (state.timer.interruptions || 0) + 1;
+  return state;
+}
+/** Encerra o bloco (no fim ou antes): registra os minutos realmente feitos. */
+export function finishTimer(state0, now = Date.now(), extra = {}) {
+  const t = state0.timer;
+  if (!t) return { state: state0, ok: false };
+  const ms = timerElapsed(t, now);
+  const minutes = Math.round(ms / 60000);
+  const endTs = t.pausedAt || Math.min(now, t.endsAt);
+  if (minutes < 1) { const s = clone(state0); s.timer = null; return { state: s, ok: false, dup: 'curto' }; }
+  const detail = { task: t.task, planMin: t.minutes, interruptions: t.interruptions, nextStep: extra.nextStep };
+  const r = logAction(state0, { missionId: t.missionId, timerId: t.id, day: dayKey(new Date(endTs)), now: endTs, minutes, plannedMinutes: t.minutes, meta: { task: t.task }, detail });
+  const next = r.ok ? r.state : clone(state0);
+  next.timer = null;
+  return { ...r, state: next };
+}
+/** Última sessão com tarefa e próximo passo: "Continuar de onde parei". */
+export function lastFocus(state, mid) {
+  return state.logs.filter((l) => l.missionId === mid && l.detail?.task).sort((a, b) => b.ts - a.ts)[0] || null;
+}
+/** Último registro com detalhe de uma missão (ex.: livro e página da leitura). */
+export function lastDetail(state, mid) {
+  return state.logs.filter((l) => l.missionId === mid && l.detail).sort((a, b) => b.ts - a.ts)[0] || null;
+}
+
+// ---------------- aprender sem adivinhar
+// Sugestões nascem dos registros e só aparecem com evidência suficiente. Cada uma responde
+// "por que isto apareceu?" em uma frase e pode ser aceita, adiada ou recusada para sempre.
+export function learnSuggestions(state, today = dayKey()) {
+  const prefs = state.prefs?.suggest || {};
+  const live = (id) => !(prefs[id]?.never || (prefs[id]?.until && prefs[id].until > today));
+  const out = [];
+  const recent = state.logs.filter((l) => l.day >= addDays(today, -28) && l.day <= today);
+  // 1) treino configurado à mão do mesmo jeito → salvar como modelo
+  const manual = {};
+  for (const l of recent) if (familyOf(l.activity || findMission(state, l.missionId) || {}) === 'treino' && l.detail?.name && !l.detail.template) (manual[norm(l.detail.name)] ||= []).push(l);
+  for (const [k, ls] of Object.entries(manual)) {
+    if (ls.length < 2 || templatesOf(state, 'treino').some((t) => norm(t.name) === k)) continue;
+    const id = `modelo:${k}`; if (!live(id)) continue;
+    const l = ls.sort((a, b) => b.ts - a.ts)[0];
+    out.push({ id, kind: 'modelo', text: `Você registrou “${l.detail.name}” ${ls.length} vezes. Quer salvar como modelo para repetir com um toque?`, why: `Você preencheu esse treino à mão ${ls.length} vezes nas últimas semanas.`, logId: l.id, name: l.detail.name });
+  }
+  // 2) água na mesma ocasião → atalho
+  const ws = weekStart(today);
+  const occ = {};
+  for (const l of state.logs) if (l.day >= ws && l.day <= today && l.detail?.occasion && !l.detail.filled && l.missionId) (occ[`${l.missionId}|${l.detail.occasion}`] ||= []).push(l);
+  for (const [k, ls] of Object.entries(occ)) {
+    const [mid, o] = k.split('|');
+    const m = findMission(state, mid);
+    if (ls.length < 3 || !m || state.prefs?.defaults?.[mid]?.occasion === o) continue;
+    const id = `atalho:${mid}:${o}`; if (!live(id)) continue;
+    out.push({ id, kind: 'atalho', mid, occasion: o, text: `Você escolheu “${OPTIONS.aguaOcasiao[o].toLowerCase()}” ${ls.length} vezes nesta semana. Quer fixar como atalho?`, why: `${ls.length} registros de água com essa ocasião nesta semana.` });
+  }
+  // 3) refeição repetida → favorita
+  const food = {};
+  for (const l of recent) if (l.detail?.food) (food[norm(l.detail.food)] ||= []).push(l);
+  for (const [k, ls] of Object.entries(food)) {
+    if (ls.length < 2 || templatesOf(state, 'refeicao').some((t) => norm(t.name) === k)) continue;
+    const id = `refeicao:${k}`; if (!live(id)) continue;
+    const l = ls.sort((a, b) => b.ts - a.ts)[0];
+    out.push({ id, kind: 'refeicao', text: `“${l.detail.food}” apareceu ${ls.length} vezes nas suas refeições. Quer salvar como favorita?`, why: `Você registrou essa refeição ${ls.length} vezes.`, logId: l.id, name: l.detail.food });
+  }
+  // 4) mesma rotina de sono nas últimas 3 noites registradas
+  const nights = state.logs.filter((l) => l.detail?.actions?.some((a) => OPTIONS.sonoAcoes[a])).sort((a, b) => b.ts - a.ts).slice(0, 3);
+  if (nights.length === 3) {
+    const common = nights[0].detail.actions.filter((a) => OPTIONS.sonoAcoes[a] && nights.every((n) => n.detail.actions.includes(a)));
+    const saved = templatesOf(state, 'sono')[0];
+    if (common.length && !(saved && common.every((a) => (saved.actions || []).includes(a)))) {
+      const id = `sono:${common.sort().join('+')}`;
+      if (live(id)) out.push({ id, kind: 'sono', actions: common, text: `Nas últimas três noites registradas você escolheu: ${common.map((a) => OPTIONS.sonoAcoes[a].toLowerCase()).join(', ')}. Quer salvar essa rotina?`, why: 'Três noites seguidas com as mesmas escolhas que você registrou.' });
+    }
+  }
+  // 5) caminhada sempre no mesmo horário → fixar a missão nesse horário
+  for (const m of state.missions.filter((x) => x.status === 'active' && (x.activity === 'caminhada' || x.activity === 'movimento'))) {
+    const hs = recent.filter((l) => l.missionId === m.id && (l.type === 'complete' || l.type === 'small')).map((l) => new Date(l.ts).getHours());
+    if (hs.length < 3) continue;
+    const h = hs.sort((a, b) => a - b)[Math.floor(hs.length / 2)];
+    const near = hs.filter((x) => Math.abs(x - h) <= 1).length;
+    const t = `${pad(h)}:00`;
+    if (near < 3 || m.time === t) continue;
+    const id = `horario:${m.id}:${h}`; if (!live(id)) continue;
+    out.push({ id, kind: 'horario', mid: m.id, time: t, text: `Você costuma fazer “${m.name}” por volta das ${h}h. Quer deixar a missão nesse horário?`, why: `${near} das suas últimas conclusões foram perto das ${h}h.` });
+  }
+  return out;
+}
+/** Aceitar, adiar (7 dias) ou nunca mais sugerir; aceitar aplica a sugestão. */
+export function answerSuggestion(state0, sug, answer, today = dayKey(), extra = {}) {
+  let state = clone(state0);
+  state.prefs = { ...(state.prefs || {}), suggest: { ...(state.prefs?.suggest || {}) } };
+  if (answer === 'never') state.prefs.suggest[sug.id] = { never: true, day: today, text: sug.text };
+  else if (answer === 'later') state.prefs.suggest[sug.id] = { until: addDays(today, 7) };
+  else if (answer === 'accept') {
+    state.prefs.suggest[sug.id] = { accepted: today };
+    if (sug.kind === 'modelo' || sug.kind === 'refeicao') {
+      const l = state.logs.find((x) => x.id === sug.logId);
+      const fam = sug.kind === 'modelo' ? 'treino' : 'refeicao';
+      const name = extra.name || sug.name;
+      state = saveTemplate(state, { ...(l?.detail || {}), name, food: fam === 'refeicao' ? name : undefined, family: fam, activity: l?.activity || findMission(state, l?.missionId)?.activity }, today).state;
+    } else if (sug.kind === 'atalho') {
+      state.prefs.defaults = { ...(state.prefs.defaults || {}), [sug.mid]: { ...(state.prefs.defaults?.[sug.mid] || {}), occasion: sug.occasion } };
+    } else if (sug.kind === 'sono') {
+      state = saveTemplate(state, { name: extra.name || 'Minha rotina da noite', family: 'sono', actions: sug.actions }, today).state;
+    } else if (sug.kind === 'horario') {
+      const m = findMission(state, sug.mid);
+      if (m) { m.time = sug.time; m.edited = true; m.because = `Você costuma fazer por volta das ${sug.time.slice(0, 2)}h.`; }
+    }
+  }
+  return state;
+}
+/** Rever decisões: sugestões recusadas e cartas tiradas podem voltar. */
+export function reviveSuggestion(state0, id) {
+  const state = clone(state0);
+  if (state.prefs?.suggest?.[id]) delete state.prefs.suggest[id];
+  return state;
+}
+export function reviveCard(state0, key) {
+  const state = clone(state0);
+  if (state.profile?.declined) state.profile = { ...state.profile, declined: state.profile.declined.filter((k) => k !== key) };
+  return state;
+}
+
+// ---------------- "Não cabe hoje" e "não funciona em dias de trabalho"
+export function skipToday(state0, mid, day = dayKey()) {
+  const state = clone(state0);
+  state.dayMarks = { ...state.dayMarks, [day]: { ...(state.dayMarks[day] || {}), [mid]: { type: 'skip' } } };
+  return state;
+}
+export function notOnWorkdays(state0, mid) {
+  const state = clone(state0);
+  const m = findMission(state, mid);
+  const wd = state.profile?.workDays || [];
+  if (!m || !wd.length) return state0;
+  const days = m.days.filter((d) => !wd.includes(d));
+  if (!days.length) return state0;
+  m.days = days; m.edited = true; m.because = 'Você disse que não funciona em dias de trabalho.';
   return state;
 }
 
@@ -2570,6 +2986,8 @@ function cleanLog(l, warn) {
   if (FREE_CATS[l.cat]) out.cat = l.cat;
   if (INTENSITY[l.intensity]) out.intensity = l.intensity;
   if (l.bonus) out.bonus = true;
+  const det = cleanDetail(l.detail);
+  if (det) out.detail = det;
   if (l.voided && Number.isFinite(Number(l.xp0))) { out.voided = true; out.xp0 = Math.round(Number(l.xp0)); }
   if (l.partial) out.partial = true;
   if (['sem-vontade', 'venci', 'cedi'].includes(l.outcome)) out.outcome = l.outcome;
@@ -2680,6 +3098,9 @@ export function parseBackup(input, today = dayKey()) {
       }
     }
     if (data.weekReviews && typeof data.weekReviews === 'object') st.weekReviews = Object.fromEntries(Object.entries(data.weekReviews).filter(([k, v]) => isDayKey(k) && isDayKey(v)));
+    if (Array.isArray(data.templates)) st.templates = data.templates.filter((t) => t && t.id && t.name && FAMILY_LABEL[t.family]).map((t) => ({ ...(cleanDetail(t) || {}), id: safeId(t.id), name: str(t.name, 60), family: t.family, ...(ACTIVITIES[t.activity] ? { activity: t.activity } : {}), ...(OPTIONS.refeicaoOnde[t.where] ? { where: t.where } : {}), createdDay: isDayKey(t.createdDay) ? t.createdDay : today, updatedDay: isDayKey(t.updatedDay) ? t.updatedDay : today })).slice(0, 100);
+    if (data.strategyFor && typeof data.strategyFor === 'object') st.strategyFor = JSON.parse(JSON.stringify(data.strategyFor));
+    if (data.prefs && typeof data.prefs === 'object') st.prefs = JSON.parse(JSON.stringify(data.prefs));
     if (Array.isArray(data.weekCards)) st.weekCards = data.weekCards.filter((x) => x && isDayKey(x.ws) && CARD[x.id] && ['accepted', 'skipped', 'dismissed'].includes(x.status)).map((x) => ({ ws: x.ws, id: x.id, status: x.status })).slice(-60);
     if (data.notes && typeof data.notes === 'object') st.notes = Object.fromEntries(Object.entries(data.notes).filter(([, v]) => typeof v === 'string').map(([k, v]) => [safeId(k), v.slice(0, 280)]));
     if (data.marcosAt && typeof data.marcosAt === 'object') st.marcosAt = Object.fromEntries(Object.entries(data.marcosAt).filter(([k, v]) => /^(frame|emblem):[a-z]+$/.test(k) && isDayKey(v)));
@@ -2744,6 +3165,8 @@ export function mergeState(cur0, inc, opts = {}) {
     }
   }
   if (inc.weekCards?.length) { const k = new Set((cur.weekCards || []).map((x) => x.ws + x.id)); cur.weekCards = [...(cur.weekCards || []), ...inc.weekCards.filter((x) => !k.has(x.ws + x.id))].slice(-60); }
+  if (inc.templates?.length) { const ids = new Set((cur.templates || []).map((t) => t.id)); cur.templates = [...(cur.templates || []), ...inc.templates.filter((t) => !ids.has(t.id))]; }
+  if (inc.prefs && !cur.prefs) cur.prefs = inc.prefs;
   if (inc.weekReviews) cur.weekReviews = { ...inc.weekReviews, ...(cur.weekReviews || {}) };
   if (inc.notes) cur.notes = { ...inc.notes, ...(cur.notes || {}) };
   const sealIds = new Set((cur.seals || []).map((x) => x.id));

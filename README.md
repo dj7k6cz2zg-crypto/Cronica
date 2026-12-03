@@ -77,6 +77,16 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - **Estabilidade**: instalação offline atômica (núcleo inteiro ou nada), página e scripts sempre da mesma versão, atualização só quando nenhum painel está aberto (o foco continua), gravação que falha não vira conquista, duas abas se mantêm iguais. Backup exportado como “PRIVADO”.
 - XP, patentes, prazos e emblemas são **regras de jogo**, não recomendações de saúde.
 
+## 3.1 — Diário das atividades
+
+Cada atividade tem três camadas: **registrar** (um toque, como sempre), **detalhar** (opcional: 2–3 campos e o resto recolhido em “Mais detalhes”) e **reaproveitar** (modelos e favoritas). Detalhar não vale XP; o XP continua decidido pelo Crônica.
+
+- **Treino**: “Concluir como planejado” ou “Fiz diferente” (nome, grupos musculares, tempo, esforço, exercícios com séries, repetições e carga em kg, lb, corporal, elástico, tempo ou máquina; vírgula decimal; vazio ≠ zero). O plano da semana nunca é reescrito: o registro guarda o que foi previsto e o que foi feito. Modelos são cópias — mudar um modelo não altera treinos antigos. Mais de uma sessão no dia, “Repetir” um treino anterior e, no treino do dia, a linha “Último treino marcado como costas: há 5 dias”.
+- **Outras trilhas**: água (ocasião, encher a garrafa é preparação e não conta como beber, recipientes), refeição (o quê, onde, o que fez; favoritas a um toque), movimento, sono (“na cama” só com hora de deitar e acordar), foco (pausar, “fui interrompido”, próximo passo e “continuar de onde parei”), leitura/estudo/organização e vontades por ocasião (favorita por ocasião).
+- **Um registro, várias leituras**: o mesmo evento aparece em Hoje, Histórico › Diário (filtros por período, área, grupo e exercício; comparações só entre registros medidos do mesmo jeito), Ficha e Grimório. Corrigir no Histórico recalcula o XP sem duplicar.
+- **O Crônica aprende sem adivinhar**: quando algo se repete (mesmo treino, mesma refeição, mesma ocasião de água, mesmo horário de caminhada), um convite pergunta se vira modelo ou atalho, com “Por que isto apareceu?”. Respostas: aceitar, “Não cabe hoje”, “Já faço isso”, “Não sugerir novamente” — tudo reversível em Ajustes › Decisões que você tomou.
+- Rascunhos são guardados só quando você escreveu algo; o painel fica aberto ao atualizar.
+
 ## Quests, patentes e marcos
 
 - **Quest diária**: o checklist do dia. Zerada (todos os itens) dá bônus de XP conforme a patente.

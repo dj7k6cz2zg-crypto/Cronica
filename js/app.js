@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.8';
+const VERSION = '3.1.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -23,7 +23,7 @@ let state;
 let view = 'hoje';
 let lastView = null;
 let onb = null;
-const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null };
+const ui = { histWeek: null, missionFilter: 'active', revealSensitive: false, justDone: null, drafts: {}, jfam: null, jdays: 30, jgroup: '', jex: '', cravingCtx: null };
 const tapGuard = {};
 
 // ------------------------------------------------------------------ início
@@ -42,6 +42,12 @@ function boot() {
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkTimer(); render(); checkApk(); } });
   window.addEventListener('pageshow', () => checkTimer());
+  // Filtros do Diário e teclado do iPhone: o campo em foco nunca fica escondido.
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'j-group') { ui.jgroup = e.target.value; render(); }
+    if (e.target.id === 'j-ex') { ui.jex = e.target.value; render(); }
+  });
+  document.addEventListener('focusin', (e) => { if (e.target.closest?.('.sheet') && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'auto' }), 300); });
   // Outra aba do Crônica salvou: esta passa a mostrar os mesmos registros (nada de XP fantasma).
   window.addEventListener('storage', (e) => { if (e.key === S.activeKey()) { state = S.load().state; render(); } });
   checkTimer();
@@ -255,7 +261,8 @@ function viewHoje() {
   const back = trial ? null : E.comeback(state, d);
   const wr = trial || back ? null : E.weekReviewDue(state, d);
   const off = trial || back || wr ? null : E.masteryOffers(state, d)[0];
-  const wc = trial || back || wr || off ? null : E.weeklyCard(state, d); // um convite por vez
+  const sg = trial || back || wr || off ? null : E.learnSuggestions(state, d)[0];
+  const wc = trial || back || wr || off || sg ? null : E.weeklyCard(state, d); // um convite por vez
   // Uma lista só: a de agora primeiro (com o porquê), depois as próximas, as feitas e as opcionais.
   const isDone = (it) => it.status === 'concluida' || it.status === 'menor' || it.status === 'recaida';
   const pending = [f.main, ...f.second, ...f.rest.filter((it) => !isDone(it))].filter(Boolean);
@@ -274,6 +281,7 @@ function viewHoje() {
   if (wr) html += `<section class="card ornate week-card"><div class="kicker">${wr === weekStart(d) ? 'Fim de semana' : 'Semana passada'}</div><p class="mt-s">Hora de olhar a semana: o que funcionou, como foi cada missão e qual capítulo você quer viver na próxima.</p>
     <button class="btn small mt" data-act="week-review" data-ws="${wr}">${ic('scroll', 'sm')} Revisar a semana</button></section>`;
   if (off) html += masteryCard(off);
+  if (sg) html += learnCard(sg);
   if (wc) html += weekCardHTML(wc);
   // Quest e capítulo: uma linha aqui; o cartão completo fica em Missões.
   const hints = [questHint(d), E.chapterHint(state, d)?.text].filter(Boolean);
@@ -455,18 +463,6 @@ function obstaclesSheet() {
     <button class="btn block mt" data-act="ob-save">${ic('check')} Ajustar minhas missões</button>`);
 }
 
-function askSheet(m, a) {
-  openSheet(`<h1>${esc(m.name)}</h1><p class="muted small">${esc(a.label)} — opcional; fica no seu Grimório.</p>
-    <input class="input mt" id="ask-note" maxlength="120" placeholder="${a.kind === 'rpe' ? 'Ex.: agachamento 4×8' : 'Escreva em poucas palavras'}">
-    ${a.kind === 'strategy' && E.TRAILS[m.trail]?.impulse ? `<div class="field"><span>Estratégia para esse gatilho (vira sua favorita)</span><div class="opt-list" id="ask-sw">${E.IMPULSES[E.TRAILS[m.trail].impulse].swaps.map((sw) => `<button class="opt ${E.favoriteSwap(state, E.TRAILS[m.trail].impulse)?.id === sw.id ? 'on' : ''}" data-pick="${sw.id}"><span class="ico">${ic(sw.icon)}</span><b class="grow">${esc(sw.name)}</b></button>`).join('')}</div></div>` : ''}
-    ${a.kind === 'rpe' ? `<div class="field"><span>Esforço de 0 a 10</span>${chipsHTML('ask-rpe', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], null, (v) => v)}<p class="tiny muted mt-s">5–6: moderado (dá para conversar com algum esforço). 7–8: vigoroso.</p></div>` : ''}
-    ${a.favorite ? `<button class="chip ${m.favorite ? '' : 'on'} mt" id="ask-fav">★ Guardar como minha favorita</button>` : ''}
-    <button class="btn block mt" data-act="ask-done" data-id="${m.id}">${ic('check')} Concluir · +${m.xp} XP</button>`, (sh) => {
-    if ($('#ask-rpe', sh)) pickOne($('#ask-rpe', sh));
-    if ($('#ask-sw', sh)) pickOne($('#ask-sw', sh));
-    $('#ask-fav', sh)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
-  });
-}
 
 function challengeCard(d, withEdit = false) {
   const ws = weekStart(d);
@@ -531,6 +527,372 @@ function questMenu() {
     <button class="btn block quiet mt" data-act="quest-quit">Desistir da quest</button>`);
 }
 
+
+// ================================================================== diário: registrar, detalhar, reaproveitar
+// Registrar é um toque. Detalhar é opcional e usa sempre a mesma ficha, de qualquer aba.
+
+const fmtDayRel = (d) => (d === today() ? 'hoje' : d === addDays(today(), -1) ? 'ontem' : `${WD_SHORT[weekday(d)].toLowerCase()}, ${fmtDayShort(d)}`);
+const groupsText = (gs) => (gs || []).map((g) => E.MUSCLES[g].toLowerCase()).join(', ');
+const numIn = (id, label, val, ph = '', mode = 'decimal') => `<label class="tfield"><span>${label}</span><input class="input" id="${id}" inputmode="${mode}" value="${val ?? ''}" placeholder="${ph}"></label>`;
+
+// Rascunho: fechar o painel sem querer não descarta o que foi escrito.
+function saveDraft(key, sh) {
+  if (!key || !sh) return;
+  const d = { inputs: {}, chips: {}, ex: readExercises(sh) };
+  $$('input[id], textarea[id], select[id]', sh).forEach((el) => { if (el.type === 'checkbox') d.inputs[el.id] = el.checked; else d.inputs[el.id] = el.value; });
+  $$('[id].chips, [id].opt-list', sh).forEach((c) => { d.chips[c.id] = $$('.on', c).map((b) => b.dataset.pick).filter(Boolean); });
+  ui.drafts[key] = d;
+}
+// Só o que a pessoa mexeu vira rascunho (abrir a ficha não cria rascunho).
+function trackDraft(key, sh) {
+  sh.addEventListener('input', () => saveDraft(key, sh));
+  sh.addEventListener('click', (e) => { if (e.target.closest('.chip, .opt, input, select') && !e.target.closest('[data-act^="w-save"], [data-act="log-save"], [data-act="activity-save"]')) setTimeout(() => saveDraft(key, sh), 0); });
+}
+function restoreDraft(key, sh) {
+  const d = ui.drafts[key];
+  if (!d) return false;
+  for (const [id, v] of Object.entries(d.inputs)) { const el = sh.querySelector('#' + CSS.escape(id)); if (!el) continue; if (el.type === 'checkbox') el.checked = v; else el.value = v; }
+  for (const [id, ps] of Object.entries(d.chips)) { const c = sh.querySelector('#' + CSS.escape(id)); if (c) $$('[data-pick]', c).forEach((b) => b.classList.toggle('on', ps.includes(b.dataset.pick))); }
+  if (d.ex?.length && $('#tf-ex', sh)) $('#tf-ex', sh).innerHTML = d.ex.map(exRow).join('');
+  return true;
+}
+
+// ---------- treino
+function exRow(e = {}) {
+  return `<div class="ex-row"><input class="input ex-n" placeholder="Exercício" value="${esc(e.name || '')}" list="ex-names">
+    <div class="ex-grid">${['sets', 'reps', 'load'].map((k) => `<input class="input ex-${k}" inputmode="decimal" placeholder="${{ sets: 'séries', reps: 'reps', load: 'carga' }[k]}" value="${e[k] ?? ''}">`).join('')}
+    <select class="input ex-u">${Object.entries(E.LOAD_UNITS).map(([k, v]) => `<option value="${k}" ${(e.unit || 'kg') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+    <label class="ex-h"><input type="checkbox" class="ex-hand" ${e.perHand ? 'checked' : ''}> carga por halter/lado</label></div>`;
+}
+function readExercises(sh) {
+  return $$('.ex-row', sh).map((r) => ({ name: $('.ex-n', r).value, sets: $('.ex-sets', r).value, reps: $('.ex-reps', r).value, load: $('.ex-load', r).value, unit: $('.ex-u', r).value, perHand: $('.ex-hand', r).checked })).filter((e) => e.name.trim());
+}
+const ESFORCO = { leve: 'Leve — dava para conversar', moderada: 'Moderado — falar custava', intensa: 'Intenso — quase sem fôlego' };
+const withGroups = (a) => ['musculacao', 'funcional', 'luta', 'pilates', 'yoga'].includes(a);
+const withKm = (a) => ['corrida', 'caminhada', 'ciclismo', 'natacao'].includes(a);
+
+// A ficha de treino: a mesma para "Fiz diferente", "Registrar treino" e corrigir no Histórico.
+function trainingFormHTML(pre, mode) {
+  const a = pre.activity || 'musculacao';
+  const cap = pre.cap || '';
+  const tpls = E.templatesOf(state, 'treino');
+  const recent = [...new Set(E.journal(state, { family: 'treino' }).map((l) => l.detail?.name).filter(Boolean))].filter((n) => !tpls.some((t) => t.name === n)).slice(0, 3);
+  const g = pre.groups || [];
+  return `<div class="tf" data-mode="${mode}" data-activity="${a}" data-cap="${cap}">
+    ${mode !== 'edit' && (tpls.length || recent.length) ? `<div class="field"><span>Repetir</span><div class="chips">${tpls.map((t) => `<button class="chip" data-act="tf-use" data-tpl="${t.id}">${ic('scroll', 'sm')} ${esc(t.name)}</button>`).join('')}${recent.map((n) => `<button class="chip" data-act="tf-use" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}
+    ${mode === 'free' ? `<div class="field"><span>Modalidade</span><div class="chips" id="tf-act">${E.EXERCISES.map((k) => `<button class="chip ${k === a ? 'on' : ''}" data-pick="${k}">${ic(E.ACTIVITIES[k].icon, 'sm')} ${E.ACTIVITIES[k].name}</button>`).join('')}</div></div>` : ''}
+    <label class="field"><span>Nome (opcional)</span><input class="input" id="tf-name" maxlength="60" value="${esc(pre.name || '')}" placeholder="Ex.: Treino B, Superiores, Futebol de quarta"></label>
+    <div class="field tf-groups" ${withGroups(a) ? '' : 'hidden'}><span>Grupos musculares (opcional)</span>
+      <div class="chips">${Object.entries(E.MUSCLE_SETS).map(([k, v]) => `<button class="chip quiet" data-act="tf-set" data-v="${k}">${v.label}</button>`).join('')}</div>
+      <div class="chips mt-s" id="tf-g">${Object.entries(E.MUSCLES).map(([k, v]) => `<button class="chip ${g.includes(k) ? 'on' : ''}" data-pick="${k}">${v}</button>`).join('')}</div>
+      <p class="tiny gold" id="tf-sug" hidden></p></div>
+    <div class="field"><span>Duração</span>${chipsHTML('tf-min', [...new Set([...DURATIONS, pre.minutes || 0].filter(Boolean))].sort((x, y) => x - y), pre.minutes || 45, (v) => `${v} min`)}</div>
+    <div class="field"><span>Esforço</span><div class="opt-list" id="tf-int">${Object.entries(ESFORCO).map(([k, v]) => `<button class="opt ${k === (pre.intensity || 'moderada') ? 'on' : ''}" data-pick="${k}"><b>${v}</b></button>`).join('')}</div></div>
+    ${mode === 'planned' || (mode === 'edit' && pre.as) ? `<div class="field"><span>Como foi</span>${chipsHTML('tf-as', ['changed', 'partial'], pre.as === 'partial' ? 'partial' : 'changed', (v) => E.WORKOUT_AS[v])}</div>` : ''}
+    <details class="more" ${pre.exercises?.length || pre.note || pre.km ? 'open' : ''}><summary>Mais detalhes (exercícios, distância, nota)</summary>
+      <div id="tf-ex">${(pre.exercises?.length ? pre.exercises : [{}]).map(exRow).join('')}</div>
+      <button class="btn small quiet" data-act="ex-add">${ic('plus', 'sm')} Exercício</button>
+      <datalist id="ex-names">${E.exerciseNames(state).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+      <div class="tgrid mt-s tf-km" ${withKm(a) ? '' : 'hidden'}>${numIn('tf-km', 'Distância (km)', pre.km != null ? E.fmtNum(pre.km) : '', 'ex.: 5,2')}</div>
+      <label class="field"><span>Nota</span><textarea class="input" id="tf-note" maxlength="280" rows="2" placeholder="O que vale lembrar desta sessão?">${esc(pre.note || '')}</textarea></label>
+    </details>
+    ${mode !== 'edit' ? `<button class="chip mt" id="tf-save-tpl">${ic('scroll', 'sm')} Salvar como modelo</button>` : ''}
+    <p class="preview" id="tf-prev"></p>
+  </div>`;
+}
+function mountTrainingForm(sh, onChange) {
+  const tf = $('.tf', sh);
+  if (!tf) return;
+  const upd = () => {
+    const a = $('#tf-act', sh) ? picked($('#tf-act', sh)) : tf.dataset.activity;
+    tf.dataset.activity = a;
+    $('.tf-groups', sh).hidden = !withGroups(a);
+    if ($('.tf-km', sh)) $('.tf-km', sh).hidden = !withKm(a);
+    const chosen = $$('#tf-g .on', sh).map((b) => b.dataset.pick);
+    const sug = E.suggestGroups(readExercises(sh).map((e) => e.name).join(' ')).filter((x) => !chosen.includes(x));
+    const p = $('#tf-sug', sh);
+    if (p) { p.hidden = !sug.length || !withGroups(a); p.innerHTML = sug.length ? `Pelos exercícios: ${esc(groupsText(sug))}. <button class="link" data-act="tf-confirm" data-v="${sug.join(',')}">Confirmar</button>` : ''; }
+    const min = Number(picked($('#tf-min', sh))), cap = Number(tf.dataset.cap) || min;
+    const xp = E.activityXP(a, Math.min(min, cap), picked($('#tf-int', sh)));
+    if ($('#tf-prev', sh)) $('#tf-prev', sh).innerHTML = `Vale <b>${xp} XP</b> · ${esc(splitText(xp, E.ACTIVITIES[a].attrs))}${cap < min ? `<br><span class="tiny">O XP conta até o tempo planejado (${cap} min).</span>` : ''}`;
+    onChange?.();
+  };
+  if ($('#tf-act', sh)) pickOne($('#tf-act', sh), upd);
+  pickMany($('#tf-g', sh), () => { tf.dataset.groupsFrom = 'declarado'; upd(); });
+  pickOne($('#tf-min', sh), upd); pickOne($('#tf-int', sh), upd);
+  if ($('#tf-as', sh)) pickOne($('#tf-as', sh));
+  $('#tf-save-tpl', sh)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
+  sh.addEventListener('input', (e) => { if (e.target.classList.contains('ex-n')) upd(); });
+  upd();
+}
+function readTraining(sh) {
+  const tf = $('.tf', sh);
+  const groups = $$('#tf-g .on', sh).map((b) => b.dataset.pick);
+  const activity = tf.dataset.activity;
+  const detail = { name: $('#tf-name', sh).value, groups: withGroups(activity) ? groups : [], groupsFrom: groups.length ? tf.dataset.groupsFrom || 'declarado' : undefined,
+    exercises: readExercises(sh), km: $('#tf-km', sh)?.value, note: $('#tf-note', sh).value, template: tf.dataset.template || undefined };
+  if ($('#tf-as', sh)) detail.as = picked($('#tf-as', sh));
+  return { activity, minutes: Number(picked($('#tf-min', sh))), intensity: picked($('#tf-int', sh)), detail, saveTpl: $('#tf-save-tpl', sh)?.classList.contains('on') };
+}
+function fillTraining(sh, src) {
+  const tf = $('.tf', sh);
+  $('#tf-name', sh).value = src.name || '';
+  $$('#tf-g .chip', sh).forEach((b) => b.classList.toggle('on', (src.groups || []).includes(b.dataset.pick)));
+  tf.dataset.groupsFrom = 'declarado';
+  if (src.exercises?.length) { $('#tf-ex', sh).innerHTML = src.exercises.map(exRow).join(''); $('details.more', sh).open = true; }
+  if (src.id) tf.dataset.template = src.id; else delete tf.dataset.template;
+  if (src.minutes) $$('#tf-min .chip', sh).forEach((c) => c.classList.toggle('on', Number(c.dataset.pick) === src.minutes));
+  sh.dispatchEvent(new Event('input'));
+}
+
+// Treino planejado: concluir como planejado (um toque) ou "Fiz diferente".
+function workoutSheet(id) {
+  const m = E.findMission(state, id);
+  const d = today();
+  const plan = E.plannedWorkout(state, m, d);
+  const last = E.lastWithGroups(state, plan.groups, d);
+  const key = `w:${id}:${d}`;
+  const inName = E.groupsInName(plan.name);
+  const showGroups = plan.groups.length && !plan.groups.every((g) => inName.includes(g));
+  openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
+      ${plan.name || plan.groups.length ? `<div class="gold small">Planejado: ${esc(plan.name || '')}${showGroups ? `${plan.name ? ' · ' : ''}${esc(groupsText(plan.groups))}` : ''}</div>` : ''}</div></div>
+    ${plan.items ? `<p class="small muted mt-s">${esc(plan.items).replace(/\n/g, ' · ')}</p>` : ''}
+    ${last ? `<button class="link small mt-s" data-act="log-open" data-id="${esc(last.id)}">Último treino marcado como ${esc(groupsText(plan.groups))}: ${fmtDayRel(last.day)}</button>` : ''}
+    <div class="btn-row mt" id="w-choice"><button class="btn" data-act="w-plan" data-id="${m.id}">${ic('check')} Concluir como planejado</button><button class="btn ghost" data-act="w-diff" data-id="${m.id}">Fiz diferente</button></div>
+    <div id="w-form" hidden>${trainingFormHTML({ activity: m.activity, name: plan.name, groups: plan.groups, minutes: m.minutes, cap: m.minutes, exercises: plan.template?.exercises, as: 'changed' }, 'planned')}
+      <div class="sheet-actions"><button class="btn block" data-act="w-save" data-id="${m.id}">${ic('check')} Salvar treino</button></div></div>`, (sh) => {
+    const had = restoreDraft(key, sh);
+    mountTrainingForm(sh);
+    if (plan.template && !had) $('.tf', sh).dataset.template = plan.template.id;
+    if (had) { $('#w-form', sh).hidden = false; $('#w-choice', sh).hidden = true; toastText('Rascunho recuperado.'); }
+    trackDraft(key, sh);
+  });
+}
+
+// Registrar treino ou outra atividade na hora (fora do plano ou antes dele).
+function activitySheet() {
+  const d = today();
+  const pending = state.missions.find((m) => m.status === 'active' && E.familyOf(m) === 'treino' && E.dayStatus(state, m, d, d) === 'pendente');
+  const my = state.missions.filter((m) => m.status === 'active' && E.ACTIVITIES[m.activity]?.group === 'exercicio').map((m) => m.activity);
+  const sel = my[0] || 'musculacao';
+  const key = `a:${d}`;
+  openSheet(`<h1>Registrar treino</h1><p class="muted small">Só o que você fez. Os detalhes são opcionais.</p>
+    ${trainingFormHTML({ activity: sel, minutes: E.ACTIVITIES[sel].minutes }, 'free')}
+    ${pending ? `<button class="chip on mt" id="a-link" data-id="${pending.id}">${ic('link', 'sm')} É a sessão planejada de hoje (${esc(E.plannedWorkout(state, pending, d).name || pending.name)})</button>` : ''}
+    <p class="tiny muted mt-s">Meditação, leitura ou estudo? Marque a missão em Hoje ou use “Boa escolha”.</p>
+    <div class="sheet-actions"><button class="btn block" data-act="activity-save">${ic('check')} Registrar</button></div>`, (sh) => {
+    const had = restoreDraft(key, sh);
+    mountTrainingForm(sh);
+    $('#a-link', sh)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on'));
+    if (had) toastText('Rascunho recuperado.');
+    trackDraft(key, sh);
+  });
+}
+
+// ---------- outras famílias: os 2–3 campos mais úteis, o resto recolhido
+const chipsOpt = (id, set, sel, multi = false) => `<div class="chips" id="${id}" ${multi ? 'data-multi="1"' : ''}>${Object.entries(E.OPTIONS[set]).map(([k, v]) => `<button class="chip ${(multi ? (sel || []).includes(k) : sel === k) ? 'on' : ''}" data-pick="${k}">${v}</button>`).join('')}</div>`;
+const tIn = (id, label, val, ph = '') => `<label class="field"><span>${label}</span><input class="input" id="${id}" maxlength="120" value="${esc(val || '')}" placeholder="${ph}"></label>`;
+const timeIn = (id, label, val) => `<label class="tfield"><span>${label}</span><input class="input" type="time" id="${id}" value="${val || ''}"></label>`;
+function familyFormHTML(fam, d = {}, m = null) {
+  const favs = E.templatesOf(state, fam);
+  switch (fam) {
+    case 'agua': {
+      const cont = state.prefs?.containers || [];
+      const prep = m?.ctype === 'preparar';
+      return `<div class="field"><span>${prep ? 'O que você deixou pronto' : 'Quando'}</span>${prep ? `<button class="chip ${d.filled !== false ? 'on' : ''}" id="df-filled">Enchi / deixei à mão (não conta como beber)</button>` : chipsOpt('df-occ', 'aguaOcasiao', d.occasion || state.prefs?.defaults?.[m?.id]?.occasion)}</div>
+        <div class="field"><span>Quanto (opcional)</span><div class="chips" id="df-cont">${cont.map((c) => `<button class="chip ${d.container === c.name ? 'on' : ''}" data-pick="${esc(c.name)}" data-ml="${c.ml}">${esc(c.name)} · ${E.fmtAmount(c.ml, 'ml')}</button>`).join('')}</div>
+          ${cont.length ? `<div class="chips mt-s" id="df-frac">${[['1', 'Inteira'], ['0.5', 'Metade'], ['0.25', 'Um pouco']].map(([v, l]) => `<button class="chip" data-pick="${v}">${l}</button>`).join('')}</div>` : ''}
+          <div class="tgrid mt-s">${numIn('df-ml', 'ml', d.ml ?? '', 'ex.: 300', 'numeric')}</div></div>
+        <details class="more"><summary>Novo recipiente</summary><div class="tgrid">${tIn('df-cn', 'Nome', '', 'Garrafa azul')}${numIn('df-cml', 'Capacidade (ml)', '', '600', 'numeric')}</div></details>`;
+    }
+    case 'refeicao':
+      return `${favs.length ? `<div class="field"><span>Suas favoritas</span><div class="chips">${favs.map((t) => `<button class="chip" data-act="df-fav" data-food="${esc(t.name)}" data-where="${t.where || ''}">★ ${esc(t.name)}</button>`).join('')}</div></div>` : ''}
+        ${tIn('df-food', 'O que você comeu ou preparou', d.food, 'Ex.: cenoura com repolho')}
+        <div class="field"><span>Onde</span>${chipsOpt('df-where', 'refeicaoOnde', d.where || (m?.card === 'a-restaurante' ? 'restaurante' : undefined))}</div>
+        <details class="more" ${d.meal || d.actions?.length ? 'open' : ''}><summary>Mais (refeição, o que fez)</summary>
+          <div class="field"><span>Refeição</span>${chipsOpt('df-meal', 'refeicao', d.meal)}</div>
+          <div class="field"><span>O que fez</span>${chipsOpt('df-act', 'refeicaoAcao', d.actions, true)}</div></details>
+        <button class="chip mt" id="df-savefav">★ Salvar como favorita</button>`;
+    case 'movimento':
+      return `<div class="field"><span>Motivo</span>${chipsOpt('df-reason', 'movimentoMotivo', d.reason)}</div>
+        <div class="tgrid">${numIn('df-min', 'Minutos (opcional)', d.minutes ?? '', '', 'numeric')}${numIn('df-km', 'Km (opcional)', d.km != null ? E.fmtNum(d.km) : '')}</div>`;
+    case 'sono': {
+      const r = favs[0];
+      return `<div class="tgrid">${timeIn('df-bed', 'Fui para a cama', d.bed)}${timeIn('df-wake', 'Acordei', d.wake)}</div>
+        <div class="field"><span>Como se sentiu</span>${chipsOpt('df-feel', 'sonoSensacao', d.feel)}</div>
+        <details class="more" ${d.actions?.length || d.asleep || d.windDown ? 'open' : ''}><summary>Mais (desacelerar, adormecer, rotina)</summary>
+          <div class="tgrid">${timeIn('df-wd', 'Comecei a desacelerar', d.windDown)}${timeIn('df-asleep', 'Acho que adormeci', d.asleep)}</div>
+          <div class="field"><span>O que você fez${r ? ` <button class="link" data-act="df-routine">usar minha rotina</button>` : ''}</span>${chipsOpt('df-sact', 'sonoAcoes', d.actions, true)}</div>
+          <button class="chip" id="df-nap" ${d.nap ? 'class="chip on"' : ''}>Foi um cochilo</button></details>
+        <p class="tiny muted mt-s">Registre só o que você sabe. Tempo na cama não é o mesmo que tempo dormindo.</p>`;
+    }
+    case 'foco':
+      return `${tIn('df-task', 'Tarefa ou projeto', d.task)}${tIn('df-next', 'Próximo passo', d.nextStep, 'Onde você vai retomar')}`;
+    case 'leitura':
+      return `${tIn('df-book', 'Livro ou texto', d.book)}${tIn('df-page', 'Onde parou', d.page, 'Ex.: pág. 120, cap. 4')}`;
+    case 'aprendizado':
+      return `${tIn('df-subj', 'Assunto', d.subject)}${tIn('df-prac', 'O que praticou', d.practice)}${tIn('df-next', 'Próxima etapa', d.nextStep)}`;
+    case 'organizacao':
+      return `${tIn('df-ready', 'O que ficou pronto para amanhã', d.ready)}${tIn('df-next', 'Próximo passo', d.nextStep)}`;
+    case 'disciplina':
+      return `<div class="field"><span>Ocasião</span>${chipsOpt('df-ctx', 'vontadeOcasiao', d.context)}</div>`;
+    default:
+      return `${tIn('df-what', 'O que você fez', d.what)}<div class="tgrid">${numIn('df-min', 'Minutos (opcional)', d.minutes ?? '', '', 'numeric')}</div>`;
+  }
+}
+function mountFamilyForm(sh) {
+  $$('.chips[id]', sh).forEach((c) => (c.dataset.multi ? pickMany(c) : pickOne(c)));
+  ['#df-filled', '#df-savefav', '#df-nap'].forEach((s) => $(s, sh)?.addEventListener('click', (e) => e.currentTarget.classList.toggle('on')));
+  // garrafa favorita + fração → ml
+  const syncMl = () => { const c = $('#df-cont .on', sh), f = $('#df-frac .on', sh); if (c && f) $('#df-ml', sh).value = Math.round(Number(c.dataset.ml) * Number(f.dataset.pick)); };
+  $$('#df-cont .chip, #df-frac .chip', sh).forEach((b) => b.addEventListener('click', syncMl));
+}
+function readFamilyForm(fam, sh) {
+  const p = (id) => (sh.querySelector('#' + id) ? picked(sh.querySelector('#' + id)) : undefined);
+  const many = (id) => $$(`#${id} .on`, sh).map((b) => b.dataset.pick);
+  const v = (id) => sh.querySelector('#' + id)?.value;
+  const d = {};
+  if (fam === 'agua') { if ($('#df-filled', sh)) d.filled = $('#df-filled', sh).classList.contains('on'); d.occasion = p('df-occ'); d.ml = v('df-ml'); d.container = p('df-cont'); }
+  if (fam === 'refeicao') { d.food = v('df-food'); d.where = p('df-where'); d.meal = p('df-meal'); d.actions = many('df-act'); }
+  if (fam === 'movimento') { d.reason = p('df-reason'); d.km = v('df-km'); }
+  if (fam === 'sono') { d.bed = v('df-bed'); d.wake = v('df-wake'); d.feel = p('df-feel'); d.windDown = v('df-wd'); d.asleep = v('df-asleep'); d.actions = many('df-sact'); d.nap = $('#df-nap', sh)?.classList.contains('on'); }
+  if (fam === 'foco') { d.task = v('df-task'); d.nextStep = v('df-next'); }
+  if (fam === 'leitura') { d.book = v('df-book'); d.page = v('df-page'); }
+  if (fam === 'aprendizado') { d.subject = v('df-subj'); d.practice = v('df-prac'); d.nextStep = v('df-next'); }
+  if (fam === 'organizacao') { d.ready = v('df-ready'); d.nextStep = v('df-next'); }
+  if (fam === 'disciplina') d.context = p('df-ctx');
+  if (fam === 'generico') d.what = v('df-what');
+  const min = fam === 'movimento' || fam === 'generico' ? E.parseNum(v('df-min')) : undefined;
+  return { detail: d, minutes: min, note: v('df-note'), newContainer: v('df-cn') && E.parseNum(v('df-cml')) ? { name: v('df-cn').trim(), ml: E.parseNum(v('df-cml')) } : null, saveFav: $('#df-savefav', sh)?.classList.contains('on') };
+}
+
+// Um registro (de qualquer aba): ver, detalhar, corrigir, desfazer.
+function logSheet(id) {
+  const l = state.logs.find((x) => x.id === id);
+  if (!l) return;
+  const m = l.missionId ? E.findMission(state, l.missionId) : null;
+  const fam = E.familyOf(m || l.activity || {});
+  const hidden = isHiddenLog(l);
+  const d = l.detail || {};
+  const key = `log:${id}`;
+  const train = fam === 'treino';
+  const summary = detailSummary(l);
+  openSheet(`<div class="kicker">${fmtDayLong(l.day)} · ${fmtTime(l.ts)}</div><h1 class="mt-s">${esc(hidden ? 'Escolha de disciplina' : d.name || l.name)}</h1>
+    <p class="small gold">${train && l.minutes ? `${l.minutes} min · ` : ''}${l.xp > 0 ? `+${l.xp} XP` : l.xp < 0 ? `${l.xp} XP` : 'Registrado'}${l.type === 'small' ? ' · versão menor' : ''}${d.planned?.name && d.name !== d.planned.name ? ` · planejado era ${esc(d.planned.name)}` : ''}</p>
+    ${summary && !hidden ? `<p class="small mt-s">${esc(summary)}</p>` : ''}
+    ${hidden ? '<p class="small muted mt">Detalhes ocultos (Ajustes › Ocultar cigarro e álcool).</p>' : `<div class="section-title"><h2>Detalhar ou corrigir</h2></div>
+      ${train ? trainingFormHTML({ activity: l.activity || m?.activity, name: d.name, groups: d.groups, minutes: l.minutes, intensity: l.intensity, exercises: d.exercises, km: d.km, note: d.note, as: d.as || (d.planned ? 'changed' : undefined) }, 'edit')
+        : `${familyFormHTML(fam, d, m)}<label class="field"><span>Algo que quer lembrar</span><textarea class="input" id="df-note" maxlength="280" rows="2">${esc(d.note || l.meta?.note || '')}</textarea></label>`}
+      <div class="sheet-actions"><button class="btn block" data-act="log-save" data-id="${esc(id)}">${ic('check')} Salvar</button></div>
+      ${E.canUndo(l, today()) && l.type !== 'swap' ? `<button class="btn block quiet mt" data-act="undo-log" data-id="${esc(id)}">${ic('undo', 'sm')} Desfazer registro</button>` : ''}`}`, (sh) => {
+    const had = restoreDraft(key, sh);
+    if (train) { mountTrainingForm(sh); $('.tf', sh).dataset.groupsFrom = d.groupsFrom || 'declarado'; } else mountFamilyForm(sh);
+    if (had) toastText('Rascunho recuperado.');
+    trackDraft(key, sh);
+  });
+}
+
+// Uma linha factual sobre o que foi registrado (o que não foi informado não aparece).
+function detailSummary(l) {
+  const d = l.detail;
+  if (!d) return l.meta?.note || '';
+  const b = [];
+  // o nome já é o título de quem mostra o resumo; grupos que o nome já diz não se repetem
+  const inName = E.groupsInName(d.name);
+  if (d.groups?.length && !d.groups.every((g) => inName.includes(g))) b.push(groupsText(d.groups));
+  if (d.exercises?.length) b.push(d.exercises.map((e) => `${e.name}${e.sets && e.reps ? ` ${E.fmtNum(e.sets)}×${E.fmtNum(e.reps)}` : ''}${e.load != null ? ` ${E.fmtNum(e.load)} ${E.LOAD_UNITS[e.unit] || ''}${e.perHand ? ' por lado' : ''}` : ''}`).join('; '));
+  if (d.km != null) b.push(`${E.fmtNum(d.km)} km`);
+  if (d.occasion) b.push(E.OPTIONS.aguaOcasiao[d.occasion].toLowerCase());
+  if (d.filled) b.push('preparou (não conta como beber)');
+  if (d.ml) b.push(E.fmtAmount(d.ml, 'ml'));
+  if (d.food) b.push(d.food);
+  if (d.where) b.push(E.OPTIONS.refeicaoOnde[d.where].toLowerCase());
+  if (d.reason) b.push(E.OPTIONS.movimentoMotivo[d.reason].toLowerCase());
+  const sf = E.sleepFacts(d);
+  if (sf?.inBed) b.push(`${E.fmtHM(sf.inBed)} na cama`);
+  if (sf?.asleep) b.push(`sono estimado ${E.fmtHM(sf.asleep)}`);
+  if (d.feel) b.push(E.OPTIONS.sonoSensacao[d.feel].toLowerCase());
+  if (d.task) b.push(d.task);
+  if (d.planMin && l.minutes && l.minutes < d.planMin) b.push(`${l.minutes} de ${d.planMin} min`);
+  if (d.nextStep) b.push(`próximo passo: ${d.nextStep}`);
+  if (d.book) b.push(`${d.book}${d.page ? ` (${d.page})` : ''}`);
+  if (d.subject) b.push(d.subject);
+  if (d.ready) b.push(`pronto para amanhã: ${d.ready}`);
+  if (d.context) b.push(E.OPTIONS.vontadeOcasiao[d.context].toLowerCase());
+  if (d.what) b.push(d.what);
+  if (d.note) b.push(`“${d.note}”`);
+  return b.join(' · ');
+}
+
+// "Continuar de onde parei" e favoritos a um toque, no detalhe da missão.
+function missionMemory(m) {
+  const fam = E.familyOf(m);
+  const ld = E.lastDetail(state, m.id);
+  const out = [];
+  if (ld && ['leitura', 'aprendizado', 'foco', 'organizacao'].includes(fam)) {
+    const s = detailSummary(ld);
+    if (s) out.push(`<p class="small mt-s"><span class="gold">Da última vez (${fmtDayRel(ld.day)}):</span> ${esc(s)}</p>`);
+  }
+  const doneToday = !!E.completionOf(state, m.id, today());
+  if (fam === 'refeicao' && !doneToday && m.status === 'active') {
+    const favs = E.templatesOf(state, 'refeicao');
+    const where = m.card === 'a-restaurante' ? 'restaurante' : null;
+    const pick = favs.filter((t) => !where || t.where === where || !t.where);
+    if (pick.length) out.push(`<div class="field"><span>${where === 'restaurante' ? 'No restaurante, sua opção salva' : 'Suas favoritas'}</span><div class="chips">${pick.slice(0, 4).map((t) => `<button class="chip" data-act="use-fav" data-id="${m.id}" data-food="${esc(t.name)}" data-where="${t.where || ''}">★ Usar hoje: ${esc(t.name)}</button>`).join('')}</div></div>`);
+  }
+  return out.join('');
+}
+
+// Sugestões aprendidas: uma por vez, com o porquê, e controles com consequência real.
+function offerTemplateUpdate(tpl, r) {
+  ui.pendingTpl = r;
+  showToast(`<div class="head">${ic('scroll')}<div class="grow"><div class="small">Você mudou o treino em relação ao modelo “${esc(tpl.name)}”. Atualizar o modelo?</div><div class="tiny muted">Os treinos já feitos não mudam.</div></div></div>
+    <div class="acts"><button class="chip" data-act="tpl-update" data-tpl="${tpl.id}">Atualizar modelo</button><button class="chip" data-act="toast-close">Manter como está</button></div>`, 9000);
+}
+// O que você recusou pode voltar: cartas tiradas e sugestões que pediu para não repetir.
+function decisionsHTML() {
+  const declined = (state.profile?.declined || []).map((k) => ({ k, name: E.CARD[k]?.name || state.missions.find((m) => m.template === k)?.name })).filter((x) => x.name);
+  const never = Object.entries(state.prefs?.suggest || {}).filter(([, v]) => v.never);
+  if (!declined.length && !never.length) return '';
+  return `<div class="section-title"><h2>Decisões que você tomou</h2></div><section class="card list">
+    ${declined.map((x) => `<div class="stat-line"><span class="small">Não sugerir: ${esc(x.name)}</span><button class="link small" data-act="revive" data-kind="card" data-k="${esc(x.k)}">Voltar a sugerir</button></div>`).join('')}
+    ${never.map(([k, v]) => `<div class="stat-line"><span class="small">${esc(v.text || 'Sugestão recusada')}</span><button class="link small" data-act="revive" data-kind="sug" data-k="${esc(k)}">Voltar a sugerir</button></div>`).join('')}</section>`;
+}
+
+// Histórico › Diário: consultar o que você registrou, com filtros, e abrir o mesmo detalhe.
+function journalHTML() {
+  const hide = state.settings.hideSensitive && !ui.revealSensitive;
+  const fams = Object.keys(E.FAMILY_LABEL).filter((f) => E.journal(state, { family: f }).some((l) => l.detail) && !(hide && f === 'disciplina'));
+  if (!fams.length) return '';
+  const f = ui.jfam && fams.includes(ui.jfam) ? ui.jfam : null;
+  let h = `<div class="section-title"><h2>Diário</h2></div><section class="card"><div class="chips">${fams.map((k) => `<button class="chip ${f === k ? 'on' : ''}" data-act="jfam" data-v="${k}">${E.FAMILY_LABEL[k]}</button>`).join('')}</div>`;
+  if (!f) return h + '<p class="tiny muted mt-s">Escolha uma área para ver seus registros com detalhes.</p></section>';
+  h += `<div class="chips mt-s">${[[7, '7 dias'], [30, '30 dias'], [90, '3 meses'], [3650, 'Tudo']].map(([v, l]) => `<button class="chip ${ui.jdays === v ? 'on' : ''}" data-act="jdays" data-v="${v}">${l}</button>`).join('')}</div>`;
+  if (f === 'treino') {
+    const ex = E.exerciseNames(state);
+    h += `<div class="tgrid mt-s"><label class="tfield"><span>Grupo</span><select class="input" id="j-group"><option value="">Todos</option>${Object.entries(E.MUSCLES).map(([k, v]) => `<option value="${k}" ${ui.jgroup === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      ${ex.length ? `<label class="tfield"><span>Exercício</span><select class="input" id="j-ex"><option value="">Todos</option>${ex.map((n) => `<option ${ui.jex === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}</div>`;
+  }
+  const list = E.journal(state, { family: f, days: ui.jdays, group: ui.jgroup || undefined, exercise: ui.jex || undefined }).filter((l) => l.detail || f === 'treino');
+  if (f === 'agua') {
+    const w = E.waterSummary(state, addDays(today(), -(ui.jdays - 1)), today());
+    h += `<p class="small mt-s">${plural(w.occasions, 'ocasião registrada', 'ocasiões registradas')}; ${w.informed ? `volume informado em ${w.informed} (${E.fmtAmount(w.ml, 'ml')})` : 'volume não informado'}.</p>`;
+  }
+  if (f === 'treino' && ui.jex) {
+    const hist = E.exerciseHistory(state, ui.jex);
+    if (hist.length) h += `<div class="mt-s">${hist.map((g) => `<p class="tiny muted">${esc(ui.jex)} · ${esc(g.unit ? E.LOAD_UNITS[g.unit] : 'sem unidade')}${g.perHand ? ' por lado' : ''}: ${g.list.slice(0, 4).map((r) => `${fmtDayShort(r.day)} ${r.load != null ? E.fmtNum(r.load) : '—'}${r.sets && r.reps ? ` (${E.fmtNum(r.sets)}×${E.fmtNum(r.reps)})` : ''}`).join(' · ')}</p>`).join('')}<p class="tiny muted">Só registros medidos do mesmo jeito são comparados.</p></div>`;
+  }
+  h += list.length ? `<div class="mt-s">${list.slice(0, 40).map((l) => `<button class="log jl" data-act="log-open" data-id="${esc(l.id)}"><span class="t">${fmtDayShort(l.day)}</span><span class="grow left">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.detail?.name || l.name)}${!isHiddenLog(l) && detailSummary(l) ? `<br><span class="tiny muted">${esc(detailSummary(l))}</span>` : ''}</span>${ic('right', 'sm')}</button>`).join('')}</div>`
+    : '<p class="small muted mt-s">Nada neste período.</p>';
+  return h + '</section>';
+}
+
+function learnCard(sg) {
+  return `<section class="card ornate week-card"><div class="kicker">O Crônica percebeu</div><p class="mt-s">${esc(sg.text)}</p>
+    <p class="tiny muted">Por que isto apareceu? ${esc(sg.why)}</p>
+    <div class="btn-row mt"><button class="btn small" data-act="sg" data-v="accept" data-id="${esc(sg.id)}">Sim</button><button class="btn small ghost" data-act="sg" data-v="later" data-id="${esc(sg.id)}">Agora não</button><button class="btn small quiet" data-act="sg" data-v="never" data-id="${esc(sg.id)}">Não sugerir de novo</button></div></section>`;
+}
+
 // ------------------------------------------------------------------ cronômetro de foco
 
 function timerCard() {
@@ -538,16 +900,18 @@ function timerCard() {
   return `<section class="card ornate timer" aria-label="Bloco de foco em andamento">
     <div class="kicker">Bloco de foco · ${t.minutes} min</div>
     <div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#0a110c" stroke-width="7"/><circle id="timer-arc" cx="50" cy="50" r="44" fill="none" stroke="url(#g-gold)" stroke-width="7" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="0"/></svg><div class="clock" id="timer-clock">--:--</div></div>
-    <p class="small">${esc(t.task || 'Foco')}</p>
-    <p class="tiny muted">Pode bloquear a tela ou trocar de app: o tempo continua contando.</p>
-    <button class="btn small quiet mt" data-act="timer-cancel">${ic('x', 'sm')} Interromper</button>
+    <p class="small">${esc(t.task || 'Foco')}${t.pausedAt ? ' · <b class="gold">pausado</b>' : ''}${t.interruptions ? ` · ${plural(t.interruptions, 'interrupção', 'interrupções')}` : ''}</p>
+    <p class="tiny muted">${t.pausedAt ? 'Pausado: o intervalo não conta.' : 'Pode bloquear a tela ou trocar de aplicativo: o tempo continua contando.'}</p>
+    <div class="btn-row mt">${t.pausedAt ? `<button class="btn small" data-act="timer-resume">${ic('play', 'sm')} Continuar</button>` : `<button class="btn small ghost" data-act="timer-pause">${ic('pause', 'sm')} Pausar</button>`}
+      <button class="btn small ghost" data-act="timer-int">Fui interrompido</button>
+      <button class="btn small quiet" data-act="timer-end">Encerrar</button></div>
   </section>`;
 }
 
 function updateTimerUI() {
   const t = state?.timer;
   if (!t) return;
-  const rem = Math.max(0, t.endsAt - Date.now());
+  const rem = Math.max(0, t.minutes * 60000 - E.timerElapsed(t, Date.now()));
   const c = $('#timer-clock');
   if (c) c.textContent = `${String(Math.floor(rem / 60000)).padStart(2, '0')}:${String(Math.floor((rem % 60000) / 1000)).padStart(2, '0')}`;
   const arc = $('#timer-arc');
@@ -627,13 +991,14 @@ async function progress() {
 
 function checkTimer() {
   const t = state?.timer;
-  if (!t || Date.now() < t.endsAt) return;
-  const r = E.logAction(state, { missionId: t.missionId, timerId: t.id, day: dayKey(new Date(t.endsAt)), now: t.endsAt, minutes: t.minutes, meta: { task: t.task } });
-  const next = r.ok ? r.state : clone(state);
-  next.timer = null;
-  commit(next);
-  if (r.ok) gainToast(r, { title: 'Bloco concluído' });
-  else toastText('O bloco terminou, mas a missão de foco não está mais ativa — nada foi registrado.');
+  if (!t || t.pausedAt || Date.now() < t.endsAt) return; // pausado não termina sozinho
+  finishFocus(t.endsAt);
+}
+function finishFocus(now, nextStep) {
+  const r = E.finishTimer(state, now, { nextStep });
+  if (!commit(r.state)) return;
+  if (r.ok) gainToast(r, { title: r.log.minutes < (state.logs.find((l) => l.id === r.log.id)?.detail?.planMin || 0) ? 'Bloco encerrado' : 'Bloco concluído' });
+  else toastText(r.dup === 'curto' ? 'Menos de 1 minuto: nada foi registrado.' : 'A missão de foco não está mais ativa — nada foi registrado.');
 }
 
 // ------------------------------------------------------------------ registro e retorno visual
@@ -696,8 +1061,8 @@ async function gainToast(r, opts = {}) {
   const acts = [];
   if (!opts.undo) {
     acts.push(`<button class="chip" data-act="toast-undo" data-id="${esc(log.id)}">${ic('undo', 'sm')} Desfazer</button>`);
-    if (log.rule?.group === 'impulso') acts.push(`<button class="chip" data-act="context" data-id="${esc(log.id)}">${ic('feather', 'sm')} Contexto</button>`);
-    if (log.swap && log.impulse) acts.push(...[['helped', 'Ajudou'], ['not', 'Não ajudou'], ['fav', '★ Favorita']].map(([v, l]) => `<button class="chip" data-act="rate-swap" data-imp="${log.impulse}" data-swap="${esc(log.swap)}" data-v="${v}">${l}</button>`));
+    if (log.swap && log.impulse) acts.push(...[['helped', 'Ajudou'], ['indif', 'Indiferente'], ['not', 'Não ajudou'], ['fav', log.meta?.context?.[0] && E.OPTIONS.vontadeOcasiao[log.meta.context[0]] ? `★ Favorita ${E.OPTIONS.vontadeOcasiao[log.meta.context[0]].toLowerCase()}` : '★ Favorita']].map(([v, l]) => `<button class="chip" data-act="rate-swap" data-imp="${log.impulse}" data-swap="${esc(log.swap)}" data-ctx="${esc(log.meta?.context?.[0] || '')}" data-v="${v}">${l}</button>`));
+    else if (log.missionId && log.type !== 'relapse' && log.type !== 'habit' && log.type !== 'progress' && !isHiddenLog(log)) acts.push(`<button class="chip" data-act="log-open" data-id="${esc(log.id)}">${ic('feather', 'sm')} Detalhar</button>`);
   }
   const li = E.levelInfo(main.before);
   const name = isHiddenLog(log) ? 'Escolha de disciplina' : log.name;
@@ -823,57 +1188,7 @@ function intensityHTML(sel = 'moderada') {
   return `<div class="opt-list" id="w-int">${Object.entries(E.INTENSITY).map(([k, v]) => `<button class="opt ${k === sel ? 'on' : ''}" data-pick="${k}"><b>${v.label}</b><span class="small muted grow right">${v.hint}</span></button>`).join('')}</div>`;
 }
 
-// Concluir treino: treino do dia, duração e intensidade definem o XP.
-function workoutSheet(id) {
-  const m = E.findMission(state, id);
-  const wk = E.workoutFor(state, m, today());
-  const items = (wk?.items || '').split('\n').map((s) => s.trim()).filter(Boolean);
-  const mins = m.minutes;
-  openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>${wk?.name ? `<div class="gold">${esc(wk.name)}</div>` : ''}</div></div>
-    ${items.length ? `<div class="checklist mt">${items.map((t) => `<button class="check-row">${ic('check', 'sm')}<span>${esc(t)}</span></button>`).join('')}</div>` : ''}
-    <div class="field"><span>Duração</span>${chipsHTML('w-min', [...new Set([...DURATIONS, mins])].sort((a, b) => a - b), mins, (v) => `${v} min`)}</div>
-    <div class="field"><span>Intensidade</span>${intensityHTML('moderada')}</div>
-    ${m.minutes ? `<p class="tiny muted">Dia apertado? Escolha um tempo menor: ainda conta como treino feito. O XP conta até o tempo planejado (${m.minutes} min).</p>` : ''}
-    <p class="preview" id="w-prev"></p>
-    <button class="btn block mt" data-act="workout-done" data-id="${m.id}">${ic('check')} Concluir treino</button>`, (sh) => {
-    const upd = () => {
-      const xp = E.activityXP(m.activity, Math.min(Number(picked($('#w-min', sh))), m.minutes || 999), picked($('#w-int', sh)));
-      $('#w-prev', sh).innerHTML = `Vale <b>${xp} XP</b> · ${esc(splitText(xp, E.weightsOf(m)))}`;
-    };
-    pickOne($('#w-min', sh), upd); pickOne($('#w-int', sh), upd); upd();
-    $$('.check-row', sh).forEach((b) => b.addEventListener('click', () => b.classList.toggle('on')));
-  });
-}
 
-// Registrar qualquer atividade na hora (conta para a sessão planejada, se houver).
-function activitySheet() {
-  const keys = [...E.EXERCISES, 'meditacao', 'leitura', 'estudo', 'idioma'];
-  const my = new Set(state.missions.filter((m) => m.status === 'active' && m.activity).map((m) => m.activity));
-  keys.sort((a, b) => (my.has(b) ? 1 : 0) - (my.has(a) ? 1 : 0));
-  const sel = keys[0];
-  openSheet(`<h1>Registrar atividade</h1><p class="muted small">O que você fez agora. Se era o treino de hoje, ele já conta como feito.</p>
-    <div class="chips mt" id="a-key">${keys.map((k) => `<button class="chip ${k === sel ? 'on' : ''}" data-pick="${k}">${ic(E.ACTIVITIES[k].icon, 'sm')} ${E.ACTIVITIES[k].name}</button>`).join('')}</div>
-    <div class="field"><span>Duração</span>${chipsHTML('a-min', DURATIONS, E.ACTIVITIES[sel].minutes, (v) => `${v} min`)}</div>
-    <div class="field" id="a-int-f"><span>Intensidade</span>${intensityHTML()}</div>
-    <p class="preview" id="a-prev"></p>
-    <button class="btn block mt" data-act="activity-save">${ic('check')} Registrar</button>`, (sh) => {
-    const upd = () => {
-      const k = picked($('#a-key', sh));
-      const ex = E.ACTIVITIES[k].group === 'exercicio';
-      $('#a-int-f', sh).hidden = !ex;
-      const xp = E.activityXP(k, Number(picked($('#a-min', sh))), ex ? picked($('#w-int', sh)) : 'moderada');
-      const planned = state.missions.some((m) => m.activity === k && E.dayStatus(state, m, today(), today()) === 'pendente');
-      $('#a-prev', sh).innerHTML = `Vale <b>${xp} XP</b> · ${esc(splitText(xp, E.ACTIVITIES[k].attrs))}${planned ? '<br><span class="tiny">Conta como a sessão planejada de hoje.</span>' : ''}`;
-    };
-    pickOne($('#a-key', sh), () => {
-      const k = picked($('#a-key', sh));
-      $$('#a-min .chip', sh).forEach((c) => c.classList.toggle('on', Number(c.dataset.pick) === E.ACTIVITIES[k].minutes));
-      if (!$('#a-min .chip.on', sh)) $('#a-min .chip', sh).classList.add('on');
-      upd();
-    });
-    pickOne($('#a-min', sh), upd); pickOne($('#w-int', sh), upd); upd();
-  });
-}
 
 function impulsesSheet() {
   const ms = state.missions.filter((m) => m.status === 'active' && m.impulse);
@@ -885,14 +1200,16 @@ function impulsesSheet() {
 function cravingSheet(id) {
   const m = E.findMission(state, id);
   const im = E.IMPULSES[m.impulse];
-  const fav = E.favoriteSwap(state, m.impulse);
+  const ctx = ui.cravingCtx;
+  const fav = E.favoriteSwap(state, m.impulse, ctx) || E.favoriteSwap(state, m.impulse);
   const order = fav ? [fav, ...im.swaps.filter((x) => x.id !== fav.id)] : im.swaps;
   const ins = E.strategyInsight(state, m.impulse);
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(im.title)}</h1></div></div>
     <p class="crave-tip mt">${esc(im.tip)}</p>
+    <div class="field"><span>Quando? (opcional)</span><div class="chips">${Object.entries(E.OPTIONS.vontadeOcasiao).map(([k, v]) => `<button class="chip ${ctx === k ? 'on' : ''}" data-act="crave-ctx" data-id="${m.id}" data-v="${k}">${v}</button>`).join('')}</div></div>
     ${ins.kind === 'pattern' ? `<p class="small gold mt-s">${ins.lines.map(esc).join(' ')}</p>` : ''}
     <div class="opt-list mt">${order.map((sw) => `<button class="opt swap ${fav?.id === sw.id ? 'fav' : ''}" data-act="swap-pick" data-id="${m.id}" data-swap="${sw.id}">
-      <span class="ico">${ic(sw.icon)}</span><span class="grow">${fav?.id === sw.id ? '<span class="tiny gold">★ Sua favorita</span><br>' : ''}<b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
+      <span class="ico">${ic(sw.icon)}</span><span class="grow">${fav?.id === sw.id ? `<span class="tiny gold">★ Sua favorita${ctx && E.favoriteSwap(state, m.impulse, ctx)?.id === sw.id ? ` ${esc(E.OPTIONS.vontadeOcasiao[ctx].toLowerCase())}` : ''}</span><br>` : ''}<b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
       <span class="swap-meta">${sw.minutes ? `<span class="tag">${sw.minutes} min</span>` : ''}${swapChips(sw)}</span></button>`).join('')}</div>
     <button class="btn block ghost mt" data-act="quick" data-id="${m.id}" data-close="1">${ic('check')} ${esc(im.chose)}</button>
     <button class="btn block quiet mt" data-act="gave-in" data-id="${m.id}">Cedi desta vez</button>`);
@@ -955,6 +1272,7 @@ function missionMenu(id) {
       const gp = E.goalProgress(state, m, d);
       acts += `<div class="gbar big"><div class="bar thick"><i style="width:${gp.pct * 100}%"></i></div><span>${E.fmtAmount(gp.value, gp.unit)} / ${E.fmtAmount(gp.target, gp.unit)}</span></div>
         <div class="btn-row mt"><button class="btn" data-act="add-goal" data-id="${m.id}" data-close="1">+${E.fmtAmount(gp.step, gp.unit)}</button><button class="btn ghost" data-act="complete" data-id="${m.id}" data-close="1">${ic('check')} Bati a meta</button></div>
+        ${gp.unit === 'ml' && (state.prefs?.containers || []).length ? `<div class="field"><span>Dos seus recipientes</span><div class="chips">${state.prefs.containers.flatMap((c) => [[1, 'inteira'], [0.5, 'metade']].map(([f, l]) => `<button class="chip" data-act="add-goal" data-id="${m.id}" data-close="1" data-amount="${Math.round(c.ml * f)}">${esc(c.name)} ${l} · ${E.fmtAmount(Math.round(c.ml * f), 'ml')}</button>`)).join('')}</div></div>` : ''}
         ${gp.value ? `<button class="btn block quiet mt" data-act="undo-progress" data-id="${m.id}">${ic('undo')} Desfazer último registro</button>` : ''}`;
     } else if (!done && m.focusTimer) {
       acts += `<button class="btn block" data-act="focus" data-id="${m.id}">${ic('play')} Iniciar bloco</button>`;
@@ -963,7 +1281,7 @@ function missionMenu(id) {
       if (m.min) acts += `<button class="btn block ghost mt" data-act="small-done" data-id="${m.id}">Fiz a versão mínima: ${esc(m.min)} · +${Math.max(1, Math.round(m.xp / 2))} XP</button>`;
     } else {
       const l = E.completionOf(state, m.id, d) || state.logs.find((x) => x.missionId === m.id && x.type === 'complete');
-      if (l) acts += `<button class="btn block ghost" data-act="undo-log" data-id="${esc(l.id)}">${ic('undo')} Desfazer conclusão</button>`;
+      if (l) acts += `<button class="btn block ghost" data-act="log-open" data-id="${esc(l.id)}">${ic('feather')} Detalhar ou corrigir o registro</button>`;
     }
   }
   if (m.status === 'active' && m.kind === 'scheduled' && (st === 'pendente' || st === 'parcial')) {
@@ -995,7 +1313,7 @@ function missionMenu(id) {
     ${m.impulse ? '<p class="small muted mt-s">Registrar que cedeu não custa XP: é informação para você, não punição.</p>' : ''}
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
-    ${whyBox}${domBox}
+    ${missionMemory(m)}${whyBox}${domBox}
     <div class="mt">${acts}</div>${cardActs}
     <button class="btn block quiet mt" data-act="${mk2 ? 'modality' : 'edit-mission'}" data-id="${m.id}" ${mk2 ? `data-k="${mk2}"` : ''}>${ic('scroll')} ${mk2 ? 'Frequência, dias e treinos' : 'Editar, pausar ou arquivar'}</button>`);
 }
@@ -1011,7 +1329,8 @@ function focusSheet(id) {
   if (state.timer) { toastText('Já existe um bloco em andamento.'); return; }
   const def = [5, 10, 15, 25].includes(m.minutes) ? m.minutes : 10;
   openSheet(`<h1>Bloco de foco</h1><p class="muted small">Escolha uma tarefa e um bloco curto. Cada bloco concluído vale ${m.xp} XP de Foco (até 4 por dia).</p>
-    <label class="field"><span>Tarefa</span><input class="input" id="f-task" maxlength="80" placeholder="Ex.: responder a proposta" value="${esc(state.settings.lastTask || '')}"></label>
+    ${(() => { const lf = E.lastFocus(state, m.id); return lf?.detail?.nextStep ? `<button class="chip on mt" data-act="f-continue" data-task="${esc(lf.detail.task)}">${ic('play', 'sm')} Continuar de onde parei: ${esc(lf.detail.task)} — ${esc(lf.detail.nextStep)}</button>` : ''; })()}
+    <label class="field"><span>Tarefa</span><input class="input" id="f-task" maxlength="80" placeholder="Ex.: responder a proposta" value="${esc(E.lastFocus(state, m.id)?.detail?.task || state.settings.lastTask || '')}"></label>
     <div class="field"><span>Duração</span>${chipsHTML('f-min', [5, 10, 15, 25], def, (v) => `${v} min`)}</div>
     <button class="btn block mt" data-act="focus-start" data-id="${m.id}">${ic('play')} Começar</button>`, (sh) => pickOne($('#f-min', sh)));
 }
@@ -1034,13 +1353,6 @@ function freeLogSheet() {
   });
 }
 
-function contextSheet(id) {
-  const ctx = ['Depois de comer', 'Com amigos', 'Estresse', 'Tédio', 'Fim do expediente', 'Em casa'];
-  openSheet(`<h1>Contexto</h1><p class="muted small">Opcional. Ajuda a perceber padrões e fica só neste aparelho.</p>
-    <div class="chips mt" id="cx">${ctx.map((c) => `<button class="chip" data-pick="${c}">${c}</button>`).join('')}</div>
-    <label class="field"><span>Observação</span><textarea class="input" id="cx-note" maxlength="300"></textarea></label>
-    <button class="btn block mt" data-act="context-save" data-id="${esc(id)}">Salvar</button>`, (sh) => pickMany($('#cx', sh)));
-}
 
 function confirmSheet(title, text, actLabel, act, data = {}) {
   const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ');
@@ -1362,7 +1674,7 @@ function dominioHTML() {
     .map((m) => ({ m, x: E.mastery(state, m, today()) })).sort((a, b) => b.x.stage - a.x.stage || (b.m.score || 0) - (a.m.score || 0));
   if (!ms.length) return '';
   return `<div class="section-title"><h2>Domínio dos hábitos</h2></div><p class="tiny muted sec-hint">Descobrir → Repetir → Adaptar → Manter. Você aceita cada passo.</p>
-    <section class="card list">${ms.map(({ m, x }) => `<button class="dom-row" data-act="mission-menu" data-id="${m.id}"><span class="ico">${ic(m.icon)}</span><span class="grow left"><span class="name">${esc(m.name)}</span><span class="stage-mini">${E.STAGES.map((_, i) => `<i class="${i <= x.stage ? 'on' : ''}"></i>`).join('')}<b>${E.STAGES[x.stage].name}</b>${x.ready ? '<em>pronto para evoluir</em>' : ''}</span></span>${ic('right', 'sm')}</button>`).join('')}</section>`;
+    <section class="card list">${ms.map(({ m, x }) => `<button class="dom-row" data-act="mission-menu" data-id="${m.id}"><span class="ico">${ic(m.icon)}</span><span class="grow left"><span class="name">${esc(pubName(m))}</span><span class="stage-mini">${E.STAGES.map((_, i) => `<i class="${i <= x.stage ? 'on' : ''}"></i>`).join('')}<b>${E.STAGES[x.stage].name}</b>${x.ready ? '<em>pronto para evoluir</em>' : ''}</span></span>${ic('right', 'sm')}</button>`).join('')}</section>`;
 }
 
 function grimoireHTML() {
@@ -1384,6 +1696,7 @@ function grimSheet(id) {
     <div class="section-title"><h2>O que você aprendeu</h2></div>${hiddenGrim(e) ? '<p class="small muted">Detalhes ocultos (Ajustes › Ocultar cigarro e álcool).</p>' : e.learned.map((t) => `<p class="small">${esc(t)}</p>`).join('')}
     <label class="field"><span>Sua anotação</span><textarea class="input" id="grim-note" maxlength="280" rows="2" placeholder="O que vale lembrar daqui a algumas semanas?">${esc(state.notes?.[e.id] || '')}</textarea></label>
     <button class="btn small ghost" data-act="grim-save" data-id="${esc(e.id)}">${ic('feather', 'sm')} Guardar anotação</button>
+    ${e.kind === 'modelo' ? `<div class="btn-row mt">${e.family === 'treino' ? `<button class="btn small" data-act="tpl-use" data-tpl="${e.template}">${ic('play', 'sm')} Usar este modelo</button>` : ''}<button class="btn small quiet" data-act="tpl-del" data-tpl="${e.template}">Apagar</button></div>` : ''}
     ${logs.length ? `<div class="section-title"><h2>Ações que a originaram</h2></div>${logs.map((l) => `<div class="log"><span class="t">${fmtDayShort(l.day)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.meta?.note && !isHiddenLog(l) ? `<span class="small muted"> · ${esc(l.meta.note)}</span>` : ''}</span><span class="xp">${l.xp > 0 ? '+' + l.xp : l.xp || ''}</span></div>`).join('')}` : ''}`);
 }
 
@@ -1475,6 +1788,7 @@ function viewHistorico() {
   </section>`;
   if (state.settings.hideSensitive) html += `<button class="btn small quiet mt" data-act="reveal">${ic(ui.revealSensitive ? 'eye-off' : 'eye', 'sm')} ${ui.revealSensitive ? 'Ocultar privados' : 'Mostrar privados'}</button>`;
 
+  html += journalHTML();
   for (let i = 6; i >= 0; i--) {
     const day = addDays(ws, i);
     if (day > d) continue;
@@ -1490,12 +1804,13 @@ function viewHistorico() {
       const ok = it.status === 'concluida' || it.status === 'menor';
       const gp = it.m.goal ? E.goalProgress(state, it.m, day) : null;
       const mark = ok ? 'ok' : it.status === 'perdida' || it.status === 'recaida' ? 'miss' : it.status === 'reagendada' ? 'moved' : 'todo';
-      return `<div class="hc ${mark}"><span class="hc-box">${ok ? ic('check', 'sm') : mark === 'miss' ? ic('x', 'sm') : mark === 'moved' ? ic('right', 'sm') : ''}</span><span class="grow">${esc(it.m.name)}${gp && !ok && gp.value ? ` <span class="small muted">${E.fmtAmount(gp.value, gp.unit)}/${E.fmtAmount(gp.target, gp.unit)}</span>` : ''}</span></div>`;
+      const cl = ok ? E.completionOf(state, it.m.id, day) : null;
+      return `<${cl ? `button data-act="log-open" data-id="${esc(cl.id)}"` : 'div'} class="hc ${mark}"><span class="hc-box">${ok ? ic('check', 'sm') : mark === 'miss' ? ic('x', 'sm') : mark === 'moved' ? ic('right', 'sm') : ''}</span><span class="grow">${esc(it.m.name)}${gp && !ok && gp.value ? ` <span class="small muted">${E.fmtAmount(gp.value, gp.unit)}/${E.fmtAmount(gp.target, gp.unit)}</span>` : ''}</span></${cl ? 'button' : 'div'}>`;
     }).join('')}</div>`;
     // Itens do checklist já aparecem acima; contadores (copos) não poluem a lista.
     const extraLogs = logs.filter((l) => l.type !== 'progress' && l.type !== 'day' && !ag.some((it) => it.m.id === l.missionId && (l.type === 'complete' || l.type === 'focus')));
     if (extraLogs.length && ag.length) html += `<div class="kicker mt">Registros</div>`;
-    html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow">${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
+    html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow ${l.type === 'day' || l.type === 'challenge' || l.type === 'quest' || l.type === 'penalty' ? '' : 'tap'}" ${['day', 'challenge', 'quest', 'penalty', 'swap'].includes(l.type) ? '' : `data-act="log-open" data-id="${esc(l.id)}" role="button" tabindex="0"`}>${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
       <span class="xp ${l.xp > 0 ? '' : l.xp < 0 ? 'neg' : 'zero'}">${l.xp > 0 ? `+${l.xp}` : l.xp}</span>
       ${l.type === 'swap' || !E.canUndo(l, today()) ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
     html += '</section>';
@@ -1529,6 +1844,7 @@ function settingsSheet() {
     ${E.TRACKABLE.map((k) => `<div class="toggle"><span>${ic(E.IMPULSES[k].icon, 'sm')} ${E.IMPULSES[k].label}${E.IMPULSES[k].sensitive ? ' <span class="tag">privado</span>' : ''}</span><button class="switch ${p.track[k] ? 'on' : ''}" data-act="track" data-k="${k}" data-on="${p.track[k] ? 0 : 1}" role="switch" aria-checked="${!!p.track[k]}" aria-label="${E.IMPULSES[k].label}"></button></div>${p.track[k] && E.HABIT_WHEN[k] ? whenHTML(p, k, 'set') : ''}`).join('')}
     <div class="toggle"><span>Ocultar cigarro e álcool nos resumos</span><button class="switch ${state.settings.hideSensitive ? 'on' : ''}" data-act="set" data-k="hideSensitive" role="switch" aria-checked="${!!state.settings.hideSensitive}" aria-label="Ocultar detalhes"></button></div>
 
+    ${decisionsHTML()}
     <div class="section-title"><h2>Perfil e plano</h2></div>
     <button class="btn block ghost" data-act="obstacles">${ic('compass')} O que costuma atrapalhar</button>
     <button class="btn block ghost mt" data-act="redo-onb">${ic('scroll')} Rever respostas e plano</button>
@@ -1932,11 +2248,11 @@ function completeAction(t, id) {
   if (!m) return;
   if (isExercise(m)) { workoutSheet(id); return; }
   if (m.focusTimer) { focusSheet(id); return; }
-  const card = E.cardOf(m);
-  if (card?.ask && !m.goal) { askSheet(m, card.ask); return; }
   if (!guard('c' + id)) return;
   if (t.dataset.close) closeSheet();
-  doLog({ missionId: id, complete: !!m.goal }, t.dataset.close ? $(`.cbox[data-id="${id}"]`) || t : t);
+  // Atalho fixado (ex.: água na pausa da tarde): o toque já leva a ocasião.
+  const occ = state.prefs?.defaults?.[id]?.occasion;
+  doLog({ missionId: id, complete: !!m.goal, ...(occ && !m.goal ? { detail: { occasion: occ } } : {}) }, t.dataset.close ? $(`.cbox[data-id="${id}"]`) || t : t);
 }
 
 const handlers = {
@@ -1970,23 +2286,7 @@ const handlers = {
     closeSheet(); commit(next);
     toastText(added.length || kept.length ? [added.length && `Novas: ${added.map((m) => m.name).join(', ')}`, kept.length && `Já são seus (opcionais): ${kept.map((m) => m.name).join(', ')}`].filter(Boolean).join('. ') + '.' : 'Suas missões já respondem a isso.');
   },
-  'ask-done': (t, id) => {
-    const sh = openSheetEl();
-    const note = $('#ask-note', sh)?.value.trim();
-    const rpe = $('#ask-rpe', sh) ? Number(picked($('#ask-rpe', sh))) : NaN;
-    const fav = $('#ask-fav', sh)?.classList.contains('on');
-    const swId = $('#ask-sw', sh) ? picked($('#ask-sw', sh)) : null;
-    if (!guard('c' + id)) return;
-    closeSheet();
-    if (fav && note) commit(E.applyMastery(state, id, 'favorite', today(), { favorite: note }), { noRender: true });
-    const imp = E.TRAILS[E.findMission(state, id)?.trail]?.impulse;
-    const sw = swId && imp ? E.IMPULSES[imp].swaps.find((x) => x.id === swId) : null;
-    if (sw) commit(E.rateStrategy(state, imp, sw.id, 'fav'), { noRender: true });
-    const meta = {};
-    if (note || sw) meta.note = [note, sw && `→ ${sw.name}`].filter(Boolean).join(' ');
-    if (Number.isInteger(rpe) && rpe >= 0) meta.rpe = rpe;
-    doLog({ missionId: id, ...(Object.keys(meta).length ? { meta } : {}) }, $(`.cbox[data-id="${id}"]`));
-  },
+
   ms: async (t, id) => {
     const d = t.dataset.d, m = E.findMission(state, id);
     if (!m) return;
@@ -2018,6 +2318,132 @@ const handlers = {
     await A.levelUp('Domínio: Manter', { level: '★', text: `${pubName(m)} já é seu. Espaço aberto no Hoje para um novo desafio.` });
   },
   'close-day': (t, id) => closeDaySheet(id),
+  'toast-close': () => closeToast(),
+  'tpl-use': (t) => {
+    const tpl = (state.templates || []).find((x) => x.id === t.dataset.tpl);
+    if (!tpl) return;
+    const m = state.missions.find((x) => x.status === 'active' && E.familyOf(x) === 'treino' && E.dayStatus(state, x, today(), today()) === 'pendente');
+    if (m) { workoutSheet(m.id); const sh = openSheetEl(); $('#w-form', sh).hidden = false; $('#w-choice', sh).hidden = true; fillTraining(sh, tpl); }
+    else { activitySheet(); fillTraining(openSheetEl(), tpl); }
+  },
+  jfam: (t) => { ui.jfam = ui.jfam === t.dataset.v ? null : t.dataset.v; ui.jgroup = ''; ui.jex = ''; render(); },
+  jdays: (t) => { ui.jdays = Number(t.dataset.v); render(); },
+  'w-plan': (t, id) => {
+    if (!guard('c' + id)) return;
+    const m = E.findMission(state, id);
+    const plan = E.plannedWorkout(state, m, today());
+    closeSheet();
+    ui.drafts[`w:${id}:${today()}`] = null;
+    doLog({ missionId: id, minutes: m.minutes, intensity: 'moderada', detail: { name: plan.name, groups: plan.groups, groupsFrom: plan.groups.length ? 'plano' : undefined, as: 'planned', template: plan.template?.id, exercises: plan.template?.exercises } }, $(`.cbox[data-id="${id}"]`));
+  },
+  'w-diff': () => { const sh = openSheetEl(), f = $('#w-form', sh); f.hidden = false; $('#w-choice', sh).hidden = true; f.scrollIntoView({ block: 'start', behavior: A.reduced() ? 'auto' : 'smooth' }); },
+  'w-save': (t, id) => {
+    const sh = openSheetEl();
+    const m = E.findMission(state, id);
+    const plan = E.plannedWorkout(state, m, today());
+    const r = readTraining(sh);
+    if (!guard('c' + id)) return;
+    let next = state;
+    const res = E.logAction(next, { missionId: id, day: today(), now: Date.now(), minutes: r.minutes, intensity: r.intensity, partial: r.detail.as === 'partial', detail: { ...r.detail, planned: { name: plan.name, groups: plan.groups } } });
+    if (!res.ok) { toastText(res.dup === 'id' ? 'Este treino já foi registrado hoje.' : 'Não foi possível registrar.'); return; }
+    next = res.state;
+    if (r.saveTpl) next = E.saveTemplate(next, { ...r.detail, family: 'treino', activity: m.activity, minutes: r.minutes }, today()).state;
+    closeSheet(); ui.drafts[`w:${id}:${today()}`] = null;
+    doLog({}, $(`.cbox[data-id="${id}"]`), { ...res, state: next });
+    if (plan.template && r.detail.template === plan.template.id && JSON.stringify(r.detail.groups) !== JSON.stringify(plan.template.groups)) setTimeout(() => offerTemplateUpdate(plan.template, r), 1200);
+  },
+  'activity-save': () => {
+    const sh = openSheetEl();
+    const r = readTraining(sh);
+    const link = $('#a-link', sh);
+    if (!guard('a' + r.activity)) return;
+    const res = E.logAction(state, { activity: { key: r.activity, minutes: r.minutes, intensity: r.intensity }, separate: link ? !link.classList.contains('on') : false, day: today(), now: Date.now(), detail: r.detail });
+    if (!res.ok) { toastText(res.dup === 'rapid' ? 'Já registrado.' : 'Não foi possível registrar.'); return; }
+    let next = res.state;
+    if (r.saveTpl) next = E.saveTemplate(next, { ...r.detail, family: 'treino', activity: r.activity, minutes: r.minutes }, today()).state;
+    closeSheet(); ui.drafts[`a:${today()}`] = null;
+    doLog({}, $('[data-act="activity"]'), { ...res, state: next });
+  },
+  'tf-use': (t) => {
+    const sh = openSheetEl();
+    const tpl = t.dataset.tpl && (state.templates || []).find((x) => x.id === t.dataset.tpl);
+    const last = !tpl && E.journal(state, { family: 'treino' }).find((l) => l.detail?.name === t.dataset.name);
+    fillTraining(sh, tpl || { ...(last?.detail || {}), minutes: last?.minutes, id: null });
+    $$('[data-act="tf-use"]', sh).forEach((b) => b.classList.toggle('on', b === t));
+    toastText(tpl ? `Modelo “${tpl.name}” carregado. Ajuste o que mudou hoje.` : 'Treino anterior carregado. Ajuste o que mudou hoje.');
+  },
+  'tf-set': (t) => {
+    const sh = openSheetEl();
+    const gs = E.MUSCLE_SETS[t.dataset.v].groups;
+    const all = gs.every((g) => $(`#tf-g [data-pick="${g}"]`, sh).classList.contains('on'));
+    gs.forEach((g) => $(`#tf-g [data-pick="${g}"]`, sh).classList.toggle('on', !all));
+    $('.tf', sh).dataset.groupsFrom = 'declarado';
+    sh.dispatchEvent(new Event('input'));
+  },
+  'tf-confirm': (t) => {
+    const sh = openSheetEl();
+    t.dataset.v.split(',').forEach((g) => $(`#tf-g [data-pick="${g}"]`, sh)?.classList.add('on'));
+    $('.tf', sh).dataset.groupsFrom = 'confirmado';
+    sh.dispatchEvent(new Event('input'));
+  },
+  'ex-add': () => { const sh = openSheetEl(); $('#tf-ex', sh).insertAdjacentHTML('beforeend', exRow()); $$('.ex-n', sh).pop().focus(); },
+  'log-open': (t, id) => { closeToast(); logSheet(id); },
+  'log-save': (t, id) => {
+    const sh = openSheetEl();
+    const l = state.logs.find((x) => x.id === id);
+    const m = l?.missionId ? E.findMission(state, l.missionId) : null;
+    const fam = E.familyOf(m || l?.activity || {});
+    let res, next;
+    if (fam === 'treino') {
+      const r = readTraining(sh);
+      res = E.editLog(state, id, { minutes: r.minutes, intensity: r.intensity, as: r.detail.as, detail: r.detail }, today());
+    } else {
+      const r = readFamilyForm(fam, sh);
+      res = E.editLog(state, id, { detail: { ...r.detail, note: r.note }, ...(r.minutes ? { minutes: r.minutes } : {}) }, today());
+      next = res.state;
+      if (r.newContainer) next = { ...next, prefs: { ...(next.prefs || {}), containers: [...(next.prefs?.containers || []).filter((c) => c.name !== r.newContainer.name), r.newContainer] } };
+      if (r.saveFav && r.detail.food) next = E.saveTemplate(next, { family: 'refeicao', food: r.detail.food, where: r.detail.where }, today()).state;
+    }
+    if (!res.ok) return;
+    closeSheet(); ui.drafts[`log:${id}`] = null;
+    if (commit(next || res.state)) { const dx = res.gains.total.after - res.gains.total.before; toastText(dx ? `Registro corrigido · ${dx > 0 ? '+' : ''}${dx} XP` : 'Registro atualizado.'); }
+  },
+  'df-fav': (t) => { const sh = openSheetEl(); $('#df-food', sh).value = t.dataset.food; if (t.dataset.where) $$('#df-where .chip', sh).forEach((c) => c.classList.toggle('on', c.dataset.pick === t.dataset.where)); },
+  'df-routine': () => { const sh = openSheetEl(); const r = E.templatesOf(state, 'sono')[0]; $$('#df-sact .chip', sh).forEach((c) => c.classList.toggle('on', (r?.actions || []).includes(c.dataset.pick))); },
+  'use-fav': (t, id) => {
+    if (!guard('c' + id)) return;
+    closeSheet();
+    doLog({ missionId: id, detail: { food: t.dataset.food, ...(t.dataset.where ? { where: t.dataset.where } : {}) } }, $(`.cbox[data-id="${id}"]`));
+  },
+  'f-continue': (t) => { $('#f-task', openSheetEl()).value = t.dataset.task; },
+  'crave-ctx': (t, id) => { ui.cravingCtx = ui.cravingCtx === t.dataset.v ? null : t.dataset.v; cravingSheet(id); },
+  sg: (t, id) => {
+    const sg = E.learnSuggestions(state, today()).find((x) => x.id === id);
+    if (!sg) return;
+    const v = t.dataset.v;
+    if (v === 'accept' && ['modelo', 'refeicao', 'sono'].includes(sg.kind)) {
+      openSheet(`<h1>Guardar no Grimório</h1><p class="small muted">${esc(sg.text)}</p>
+        <label class="field"><span>Nome</span><input class="input" id="sg-name" maxlength="60" value="${esc(sg.kind === 'sono' ? 'Minha rotina da noite' : sg.name)}"></label>
+        <div class="sheet-actions"><button class="btn block" data-act="sg-save" data-id="${esc(id)}">${ic('check')} Salvar</button></div>`);
+      return;
+    }
+    commit(E.answerSuggestion(state, sg, v, today()));
+    toastText(v === 'accept' ? 'Feito.' : v === 'later' ? 'Pergunto de novo daqui a uma semana.' : 'Não sugiro mais. Dá para rever em Ajustes.');
+  },
+  'sg-save': (t, id) => {
+    const sg = E.learnSuggestions(state, today()).find((x) => x.id === id);
+    const name = $('#sg-name', openSheetEl()).value.trim() || sg.name;
+    closeSheet();
+    commit(E.answerSuggestion(state, sg, 'accept', today(), { name }));
+    toastText(`“${name}” está no seu Grimório.`);
+  },
+  revive: (t) => {
+    commit(t.dataset.kind === 'card' ? E.reviveCard(state, t.dataset.k) : E.reviveSuggestion(state, t.dataset.k));
+    settingsSheet();
+    toastText('Pode voltar a aparecer.');
+  },
+  'tpl-del': (t) => { closeSheet(); commit(E.deleteTemplate(state, t.dataset.tpl)); toastText('Modelo apagado. Os registros antigos continuam como estavam.'); },
+  'tpl-update': (t) => { const r = ui.pendingTpl; closeToast(); if (!r) return; commit(E.saveTemplate(state, { ...r.detail, id: t.dataset.tpl, family: 'treino', minutes: r.minutes }, today()).state); toastText('Modelo atualizado. Os treinos antigos continuam como foram.'); },
   marco: (t) => {
     const k = t.dataset.k, x = E.milestones(state).find((y) => y.key === k);
     const story = E.marcoStory(state, k);
@@ -2034,10 +2460,14 @@ const handlers = {
     openSheet(`<h1>Ajustar esta sugestão</h1><p class="muted small">“${esc(m.name)}”. O que acontece?</p>
       <div class="opt-list mt">
         <button class="opt" data-act="${alts.length ? 'card-swap' : 'card-decline-ok'}" data-id="${id}"><span class="grow"><b>Não cabe no meu dia</b><br><span class="small muted">${alts.length ? 'Escolho outra da mesma área.' : 'Sai do seu dia e não volta a ser sugerida.'}</span></span></button>
+        <button class="opt" data-act="skip-today" data-id="${id}"><span class="grow"><b>Não cabe hoje</b><br><span class="small muted">Só hoje: sai da lista sem contar como falta.</span></span></button>
+        ${state.profile?.workDays?.length && m.days.some((x) => state.profile.workDays.includes(x)) && m.days.some((x) => !state.profile.workDays.includes(x)) ? `<button class="opt" data-act="not-workdays" data-id="${id}"><span class="grow"><b>Não funciona em dias de trabalho</b><br><span class="small muted">Fica só nas folgas.</span></span></button>` : ''}
         <button class="opt" data-act="already-do" data-id="${id}"><span class="grow"><b>Já faço isso</b><br><span class="small muted">Vira “já é seu”: opcional, sem falta, ainda rende XP.</span></span></button>
         <button class="opt" data-act="card-decline-ok" data-id="${id}"><span class="grow"><b>Não quero acompanhar</b><br><span class="small muted">Sai do seu dia e não volta a ser sugerida. O histórico fica.</span></span></button>
       </div>`);
   },
+  'skip-today': (t, id) => { closeSheet(); commit(E.skipToday(state, id, today())); toastText('Fora de hoje, sem contar como falta. Amanhã ela volta.'); },
+  'not-workdays': (t, id) => { closeSheet(); commit(E.notOnWorkdays(state, id)); toastText('Combinado: só nos dias de folga.'); },
   'already-do': (t, id) => { closeSheet(); commit(E.alreadyDo(state, id, today())); toastText('Anotado: já é seu. Fica opcional na sua lista.'); },
   'week-review': (t) => weekReviewSheet(t.dataset.ws),
   'wr-chapter': (t) => { commit(E.setChallenge(state, t.dataset.ws, JSON.parse(t.dataset.c), today())); weekReviewSheet(addDays(t.dataset.ws, -7)); },
@@ -2069,7 +2499,9 @@ const handlers = {
     doLog({}, seal, r);
   },
   'rate-swap': (t) => {
-    commit(E.rateStrategy(state, t.dataset.imp, t.dataset.swap, t.dataset.v), { noRender: true });
+    let next = E.rateStrategy(state, t.dataset.imp, t.dataset.swap, t.dataset.v);
+    if (t.dataset.v === 'fav' && t.dataset.ctx) next = E.setFavoriteFor(next, t.dataset.imp, t.dataset.ctx, t.dataset.swap);
+    commit(next, { noRender: true });
     const row = t.closest('.acts');
     if (row) row.innerHTML = `<span class="small gold">${t.dataset.v === 'fav' ? '★ Favorita: fica a um toque na próxima vontade.' : 'Anotado. Isso alimenta suas observações.'}</span>`;
     render();
@@ -2115,17 +2547,12 @@ const handlers = {
     commit({ ...state, settings: { ...state.settings, [k]: v } });
     $$(`.look[data-k="${k}"]`, openSheetEl()).forEach((b) => { const on = b === t; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); const lab = b.querySelector('.tiny'); if (lab && !b.disabled) lab.textContent = on ? 'Em uso' : 'Conquistado'; });
   },
-  'workout-done': (t, id) => {
-    const sh = openSheetEl();
-    const minutes = Number(picked($('#w-min', sh)));
-    const intensity = picked($('#w-int', sh));
-    closeSheet();
-    doLog({ missionId: id, minutes, intensity }, $(`.cbox[data-id="${id}"]`));
-  },
   quick: (t, id) => {
     if (!guard('q' + id)) return;
     if (t.dataset.close) closeSheet();
-    doLog({ missionId: id }, t.dataset.close ? $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]') || t : t);
+    const im = E.findMission(state, id)?.impulse;
+    doLog({ missionId: id, ...(im && ui.cravingCtx ? { meta: { context: [ui.cravingCtx] } } : {}) }, t.dataset.close ? $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]') || t : t);
+    ui.cravingCtx = null;
   },
   trigger: (t, id) => { if (guard('t' + id + t.dataset.idx)) doLog({ missionId: id, triggerIndex: Number(t.dataset.idx) }, t); },
   'undo-trigger': (t, id) => {
@@ -2143,12 +2570,6 @@ const handlers = {
   },
   'undo-confirm': (t, id) => { closeSheet(); undo(id); },
   'toast-undo': (t, id) => { closeToast(); undo(id); },
-  context: (t, id) => { closeToast(); contextSheet(id); },
-  'context-save': (t, id) => {
-    const sh = openSheetEl();
-    const meta = { context: pickedAll($('#cx', sh)), note: $('#cx-note', sh).value.trim() || undefined };
-    closeSheet(); commit(E.updateLogMeta(state, id, meta)); toastText('Contexto salvo.');
-  },
 
   'mission-menu': (t, id) => missionMenu(id),
   resched: (t, id) => {
@@ -2159,7 +2580,7 @@ const handlers = {
   'clear-mark': (t, id) => { closeSheet(); commit(E.clearMark(state, id, today())); },
   'add-goal': (t, id) => {
     if (t.dataset.close) closeSheet();
-    doLog({ missionId: id }, t.dataset.close ? $(`.plus[data-id="${id}"]`) || $(`.cbox[data-id="${id}"]`) : t);
+    doLog({ missionId: id, ...(t.dataset.amount ? { amount: Number(t.dataset.amount) } : {}) }, t.dataset.close ? $(`.plus[data-id="${id}"]`) || $(`.cbox[data-id="${id}"]`) : t);
   },
   'undo-progress': (t, id) => {
     const l = state.logs.filter((x) => x.missionId === id && x.day === today() && x.type === 'progress').sort((a, b) => b.ts - a.ts)[0];
@@ -2177,18 +2598,22 @@ const handlers = {
     next.settings.lastTask = task;
     closeSheet(); view = 'hoje'; commit(next); window.scrollTo(0, 0);
   },
-  'timer-cancel': () => confirmSheet('Interromper o bloco?', 'O bloco não será registrado. Dá para começar outro mais curto.', 'Interromper', 'timer-cancel-ok'),
-  'timer-cancel-ok': () => { closeSheet(); commit({ ...state, timer: null }); },
+  'timer-pause': () => commit(E.pauseTimer(state, Date.now())),
+  'timer-resume': () => commit(E.resumeTimer(state, Date.now())),
+  'timer-int': () => { commit(E.interruptTimer(state)); toastText('Anotado. Quando voltar, retome pela mesma tarefa.'); },
+  'timer-end': () => {
+    const t = state.timer;
+    const done = Math.round(E.timerElapsed(t, Date.now()) / 60000);
+    openSheet(`<h1>Encerrar o bloco</h1><p class="small">Você fez ${plural(done, 'minuto')} de ${t.minutes}. Eles ficam guardados.</p>
+      <label class="field"><span>Próximo passo (opcional)</span><input class="input" id="te-next" maxlength="120" placeholder="Onde você vai retomar"></label>
+      <div class="sheet-actions"><button class="btn block" data-act="timer-end-ok">${ic('check')} Encerrar e guardar</button>
+      <button class="btn block quiet mt-s" data-act="timer-discard">Descartar o bloco</button></div>`);
+  },
+  'timer-end-ok': () => { const n = $('#te-next', openSheetEl())?.value.trim(); closeSheet(); finishFocus(Date.now(), n || undefined); },
+  'timer-discard': () => { closeSheet(); commit({ ...state, timer: null }); toastText('Bloco descartado.'); },
 
   activity: () => activitySheet(),
-  'activity-save': () => {
-    const sh = openSheetEl();
-    const key = picked($('#a-key', sh));
-    const ex = E.ACTIVITIES[key].group === 'exercicio';
-    const opts = { activity: { key, minutes: Number(picked($('#a-min', sh))), intensity: ex ? picked($('#w-int', sh)) : undefined } };
-    closeSheet();
-    if (guard('a' + key)) doLog(opts, $('[data-act="activity"]'));
-  },
+
   impulses: () => impulsesSheet(),
   craving: (t, id) => cravingSheet(id),
   'swap-pick': (t, id) => swapSheet(id, t.dataset.swap),
@@ -2197,7 +2622,8 @@ const handlers = {
     const sw = t.dataset.swap;
     clearInterval(swapTimer);
     closeSheet();
-    doLog({ missionId: id, swap: sw }, $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]'));
+    doLog({ missionId: id, swap: sw, ...(ui.cravingCtx ? { meta: { context: [ui.cravingCtx] } } : {}) }, $(`.qbtn[data-id="${id}"]`) || $('[data-act="impulses"]'));
+    ui.cravingCtx = null;
   },
   'gave-in': (t, id) => {
     clearInterval(swapTimer);

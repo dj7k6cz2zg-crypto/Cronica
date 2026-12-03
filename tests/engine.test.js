@@ -795,7 +795,7 @@ test('estratégias: ajudou/não ajudou, favorita a um toque e observação só c
   for (let i = 0; i < 3; i++) s = E.rateStrategy(s, 'cigarro', 'respirar', 'helped');
   s = E.rateStrategy(s, 'cigarro', 'respirar', 'not');
   const ins = E.strategyInsight(s, 'cigarro');
-  assert.equal(ins.kind, 'pattern'); assert.match(ins.lines[0], /4 de 5/);
+  assert.equal(ins.kind, "pattern"); assert.match(ins.lines[0], /4 das 5/);
   assert.ok(E.grimoire(s).some((e) => e.id === 'estr:cigarro'));
   const b = E.parseBackup(JSON.stringify(E.makeBackup(s)));
   assert.ok(b.state.strategies.cigarro.aguaGas.fav);
@@ -1132,4 +1132,164 @@ test('cenário 6: Disciplina 90/100 no nível 2 + 15 XP → nível 3 com 5/100; 
   assert.equal(li.level, 3); assert.equal(li.into, 190 + r.log.xp - 200);
   assert.equal(r.gains.total.after - r.gains.total.before, r.gains.attrs.reduce((a, x) => a + x.after - x.before, 0), 'soma dos atributos fecha com o total');
   assert.equal(E.logAction(r.state, { missionId: 'd', day: MON, now: at(MON) + 200 }).ok, false, 'toque duplo');
+});
+
+// ---------------------------------------------------------------- 3.1: diário das atividades
+
+const treinoPlan = (day) => ({ goals: ['massa'], workDays: [1, 2, 3, 4, 5], training: { mods: { musculacao: { perWeek: 1, days: [weekday(day)], minutes: 60, plan: { [weekday(day)]: { name: 'Treino A — peito e tríceps', items: 'Supino reto\nTríceps testa' } } } } } });
+
+test('treino: planejei peito e tríceps, fiz costas e bíceps — um registro, o plano preservado, a Ficha credita o feito', () => {
+  const p = treinoPlan(MON);
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -7)), p);
+  const m = E.findMission(s, 'tpl-treino');
+  const plan = E.plannedWorkout(s, m, MON);
+  assert.equal(plan.name, 'Treino A — peito e tríceps'); assert.deepEqual(plan.groups.sort(), ['peito', 'triceps']);
+  const r = E.logAction(s, { missionId: m.id, day: MON, now: at(MON, 7), minutes: 50, intensity: 'moderada',
+    detail: { name: 'Costas e bíceps', groups: ['costas', 'biceps'], groupsFrom: 'declarado', as: 'changed', planned: { name: plan.name, groups: plan.groups }, exercises: [{ name: 'Remada curvada', sets: '4', reps: '10', load: '32,5', unit: 'kg' }] } });
+  s = r.state;
+  assert.equal(s.logs.filter((l) => l.missionId === m.id).length, 1, 'um registro só');
+  assert.deepEqual(r.log.detail.groups, ['costas', 'biceps']);
+  assert.deepEqual(r.log.detail.planned.groups.sort(), ['peito', 'triceps']);
+  assert.equal(r.log.detail.exercises[0].load, 32.5, 'vírgula decimal');
+  assert.equal(E.dayStatus(s, m, MON, MON), 'concluida', 'não pede para treinar de novo');
+  assert.equal(E.plannedWorkout(s, m, addDays(MON, 7)).name, 'Treino A — peito e tríceps', 'o plano não mudou');
+  assert.equal(E.journal(s, { group: 'costas' }, MON).length, 1);
+  assert.equal(E.journal(s, { group: 'peito' }, MON).length, 0, 'não ficou salvo como peito');
+  assert.ok(E.journal(s, { exercise: 'remada curvada' }, MON).length === 1);
+  // toque duplo no "concluir" não soma
+  assert.equal(E.logAction(s, { missionId: m.id, day: MON, now: at(MON, 7) + 300 }).ok, false);
+});
+
+test('modelos: editar o modelo não reescreve treinos antigos; repetir traz o anterior; "pernas" fica geral', () => {
+  let s = E.emptyState();
+  let r = E.saveTemplate(s, { name: 'Treino B', family: 'treino', activity: 'musculacao', groups: ['costas', 'biceps'], exercises: [{ name: 'Puxada', sets: 3, reps: 12, load: 50, unit: 'kg' }] }, MON);
+  s = r.state;
+  const tpl = E.templatesOf(s, 'treino')[0];
+  const done = E.logAction(s, { activity: { key: 'musculacao', minutes: 45 }, day: MON, now: at(MON), detail: { ...tpl, template: tpl.id, as: 'planned' } });
+  s = done.state;
+  s = E.saveTemplate(s, { id: tpl.id, name: 'Treino B', family: 'treino', groups: ['costas'], exercises: [{ name: 'Puxada', sets: 4, reps: 10, load: 55, unit: 'kg' }] }, addDays(MON, 1)).state;
+  const old = s.logs.find((l) => l.id === done.log.id);
+  assert.equal(old.detail.exercises[0].load, 50, 'o registro de ontem continua com 50 kg');
+  assert.deepEqual(old.detail.groups, ['costas', 'biceps']);
+  assert.equal(E.templatesOf(s, 'treino').length, 1, 'atualizou o mesmo modelo');
+  assert.deepEqual(E.cleanDetail({ groups: ['pernas'] }).groups, ['pernas'], 'pernas como categoria ampla');
+  assert.deepEqual(E.suggestGroups('agachamento livre'), ['quadriceps', 'gluteos'], 'sugestão pelos exercícios');
+  assert.equal(E.cleanDetail({ load: '' }), null, 'vazio é não informado, não zero');
+  assert.equal(E.cleanDetail({ exercises: [{ name: 'Prancha', load: '0', unit: 'tempo', secs: '60' }] }).exercises[0].load, 0, 'zero informado fica zero');
+  // comparação só entre registros equivalentes
+  s = E.logAction(s, { activity: { key: 'musculacao', minutes: 45 }, day: addDays(MON, 2), now: at(addDays(MON, 2)), detail: { name: 'Treino B', exercises: [{ name: 'Puxada', load: 20, unit: 'kg', perHand: true }] } }).state;
+  const h = E.exerciseHistory(s, 'puxada');
+  assert.equal(h.length, 2, 'total e por halter ficam separados');
+});
+
+test('duas sessões reais no mesmo dia ficam; "é outra sessão" não une ao plano', () => {
+  const p = treinoPlan(MON);
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -7)), p);
+  s = E.logAction(s, { missionId: 'tpl-treino', day: MON, now: at(MON, 7), minutes: 60 }).state;
+  const fut = E.logAction(s, { activity: { key: 'esporte', minutes: 60 }, day: MON, now: at(MON, 20), detail: { name: 'Futebol de segunda' } });
+  assert.ok(fut.ok); s = fut.state;
+  assert.equal(E.journal(s, { family: 'treino' }, MON).length, 2, 'academia de manhã e futebol à noite');
+  // musculação fora do plano com sessão planejada pendente: "é outra sessão"
+  let t = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -7)), p);
+  const sep = E.logAction(t, { activity: { key: 'musculacao', minutes: 30 }, separate: true, day: MON, now: at(MON, 6) });
+  assert.equal(sep.log.type, 'activity');
+  assert.equal(E.dayStatus(sep.state, E.findMission(sep.state, 'tpl-treino'), MON, MON), 'pendente');
+  const link = E.logAction(t, { activity: { key: 'musculacao', minutes: 30 }, day: MON, now: at(MON, 6) });
+  assert.equal(link.log.missionId, 'tpl-treino', 'sem "outra sessão", vincula à sessão de hoje');
+});
+
+test('água: encher a garrafa não é beber; metade de 600 ml soma 300 na meta; resumo separa ocasiões de volume', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { hidratacao: ['esquece'] } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  const agua = E.findMission(s, 'tpl-agua');
+  s = E.logAction(s, { missionId: 'tpl-h-garrafa', day: MON, now: at(MON, 8), detail: { filled: true, container: 'Garrafa', ml: 600 } }).state;
+  assert.equal(E.goalProgress(s, agua, MON).value, 0, 'encher é preparação');
+  s = E.logAction(s, { missionId: 'tpl-h-pausa', day: MON, now: at(MON, 15), detail: { occasion: 'pausa', ml: 300, container: 'Garrafa' } }).state;
+  assert.equal(E.goalProgress(s, agua, MON).value, 300);
+  s = E.addCard(s, 'h-almoco', MON);
+  s = E.logAction(s, { missionId: 'tpl-h-almoco', day: MON, now: at(MON, 12), detail: { occasion: 'almoco' } }).state;
+  const sum = E.waterSummary(s, MON, MON);
+  assert.deepEqual(sum, { occasions: 2, informed: 1, ml: 300 });
+});
+
+test('refeição: preparar não conclui o almoço; favorita reaproveitada; sono: ir para a cama não é dormir', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { alimentacao: ['fora', 'tempo'] } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  s = E.logAction(s, { missionId: 'tpl-a-lanche', day: MON, now: at(MON, 7), detail: { actions: ['preparei'], food: 'cenoura ralada' } }).state;
+  assert.equal(E.dayStatus(s, E.findMission(s, 'tpl-a-restaurante'), MON, MON), 'pendente', 'o almoço não foi concluído antecipadamente');
+  s = E.saveTemplate(s, { family: 'refeicao', food: 'Cenoura com repolho', where: 'restaurante' }, MON).state;
+  assert.equal(E.templatesOf(s, 'refeicao')[0].name, 'Cenoura com repolho');
+  const f = E.sleepFacts({ bed: '23:00', wake: '07:00' });
+  assert.equal(f.inBed, 480); assert.equal(f.asleep, null, 'sem "adormeci", não afirma horas dormidas');
+  assert.equal(E.sleepFacts({ bed: '23:30', asleep: '00:10', wake: '06:40' }).asleep, 390, 'atravessa a meia-noite');
+});
+
+test('foco: pausar não conta o intervalo; encerrar guarda o tempo feito; retomar de onde parou', () => {
+  const p = { goals: ['foco'], workDays: [1, 2, 3, 4, 5] };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  const m = s.missions.find((x) => x.focusTimer);
+  const t0 = at(MON, 9);
+  s.timer = { id: 'tm', missionId: m.id, task: 'Relatório', minutes: 15, startedAt: t0, endsAt: t0 + 15 * 60000 };
+  s = E.pauseTimer(s, t0 + 8 * 60000);
+  assert.equal(Math.round(E.timerElapsed(s.timer, t0 + 60 * 60000) / 60000), 8, 'parado, não conta o intervalo');
+  s = E.resumeTimer(s, t0 + 60 * 60000);
+  s = E.pauseTimer(s, t0 + 61 * 60000);
+  const r = E.finishTimer(s, t0 + 70 * 60000, { nextStep: 'Revisar a tabela' });
+  assert.ok(r.ok); assert.equal(r.log.minutes, 9);
+  assert.equal(r.log.detail.nextStep, 'Revisar a tabela'); assert.equal(r.log.detail.planMin, 15);
+  assert.equal(r.state.timer, null);
+  const full = E.missionXP(m);
+  assert.ok(r.log.xp < full && r.log.xp >= 1, 'parcial vale o proporcional');
+  assert.equal(E.lastFocus(r.state, m.id).detail.task, 'Relatório');
+});
+
+test('estratégia: sem avaliação fica fora do denominador; indiferente entra; favorita por ocasião', () => {
+  let s = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['parar'], track: { cigarro: true } }, MON), { goals: ['parar'], track: { cigarro: true } });
+  for (let i = 0; i < 3; i++) s = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: addDays(MON, -i), now: at(addDays(MON, -i), 9), swap: 'respirar' }).state;
+  assert.equal(E.strategyInsight(s, 'cigarro').lines.some((t) => /ajudou/.test(t)), false, 'tentar não é funcionar');
+  s = E.rateStrategy(s, 'cigarro', 'respirar', 'helped'); s = E.rateStrategy(s, 'cigarro', 'respirar', 'helped'); s = E.rateStrategy(s, 'cigarro', 'respirar', 'helped');
+  s = E.rateStrategy(s, 'cigarro', 'respirar', 'indif');
+  assert.ok(E.strategyInsight(s, 'cigarro').lines.some((t) => /“ajudou” em 3 das 4 vezes/.test(t)));
+  s = E.setFavoriteFor(s, 'cigarro', 'cafe', 'aguaGas');
+  assert.equal(E.favoriteSwap(s, 'cigarro', 'cafe').id, 'aguaGas');
+  assert.notEqual(E.favoriteSwap(s, 'cigarro', 'estresse')?.id, 'aguaGas');
+});
+
+test('aprender: treino repetido à mão vira sugestão de modelo; "não sugerir" respeitado e reversível; não cabe hoje e dias de trabalho', () => {
+  const p = treinoPlan(MON);
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -20)), p);
+  for (const i of [3, 10]) s = E.logAction(s, { activity: { key: 'musculacao', minutes: 40 }, separate: true, day: addDays(MON, -i), now: at(addDays(MON, -i)), detail: { name: 'Treino B', groups: ['costas', 'biceps'] } }).state;
+  let sug = E.learnSuggestions(s, MON).find((x) => x.kind === 'modelo');
+  assert.ok(sug && /Treino B/.test(sug.text) && sug.why);
+  const never = E.answerSuggestion(s, sug, 'never', MON);
+  assert.ok(!E.learnSuggestions(never, MON).some((x) => x.id === sug.id), 'não sugerir novamente');
+  assert.ok(E.learnSuggestions(E.reviveSuggestion(never, sug.id), MON).some((x) => x.id === sug.id), 'dá para rever a decisão');
+  const ok = E.answerSuggestion(s, sug, 'accept', MON, { name: 'Meu treino B' });
+  assert.equal(E.templatesOf(ok, 'treino')[0].name, 'Meu treino B');
+  assert.deepEqual(E.templatesOf(ok, 'treino')[0].groups, ['costas', 'biceps']);
+  // não cabe hoje: não é falta nem planejado
+  let q = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'], workDays: [1, 2, 3, 4, 5] }, MON), { goals: ['saude'], workDays: [1, 2, 3, 4, 5] });
+  q = E.skipToday(q, 'tpl-fruta', MON);
+  assert.equal(E.dayStatus(q, E.findMission(q, 'tpl-fruta'), MON, MON), 'pulada');
+  assert.ok(!E.dayChecklist(q, MON, MON).some((it) => it.m.id === 'tpl-fruta' && it.status === 'pendente'));
+  q = E.notOnWorkdays(q, 'tpl-fruta');
+  assert.deepEqual(E.findMission(q, 'tpl-fruta').days.sort(), [0, 6]);
+});
+
+test('corrigir no Histórico: duração do treino recalcula XP, dia e capítulo, sem duplicar', () => {
+  const p = treinoPlan(MON);
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -7)), p);
+  s = E.setChallenge(s, weekStart(MON), { type: 'variedade', a: 'tpl-treino', b: 'tpl-agua', n: 1 }, MON);
+  const r = E.logAction(s, { missionId: 'tpl-treino', day: MON, now: at(MON, 7), minutes: 20, intensity: 'leve' });
+  s = r.state;
+  const xp0 = E.totals(s).total;
+  const e = E.editLog(s, r.log.id, { minutes: 60, intensity: 'intensa', detail: { name: 'Costas', groups: ['costas'], note: 'Boa sessão' } }, MON);
+  assert.ok(e.ok);
+  assert.ok(E.totals(e.state).total > xp0, 'XP refeito pela duração e intensidade corrigidas');
+  assert.equal(e.state.logs.filter((l) => l.missionId === 'tpl-treino').length, 1, 'sem duplicar');
+  assert.equal(e.log.detail.note, 'Boa sessão'); assert.equal(e.log.intensity, 'intensa');
+  const e2 = E.editLog(e.state, r.log.id, { detail: { note: 'outra nota' } }, MON);
+  assert.equal(E.totals(e2.state).total, E.totals(e.state).total, 'escrever nota não muda XP');
+  const bk = E.parseBackup(JSON.stringify(E.makeBackup(e2.state)));
+  assert.equal(bk.state.logs.find((l) => l.id === r.log.id).detail.note, 'outra nota');
 });

@@ -196,11 +196,13 @@ await step('Treino do dia: intensidade define o XP e distribui entre atributos',
   assert.ok(m.workouts?.[2]?.name, 'treino salvo na terça');
   if (!m.days.includes(today)) { m.days.push(today); await setState(p, st0); await p.reload(); await p.waitForTimeout(300); }
   await p.locator('.cbox[data-id=tpl-treino]').click();
-  await p.locator('#w-int [data-pick=intensa]').click();
-  const prev = await p.locator('#w-prev').innerText();
+  assert.ok(await p.locator('[data-act=w-plan]').count(), 'concluir como planejado em um toque');
+  await p.locator('[data-act=w-diff]').click();
+  await p.locator('#tf-int [data-pick=intensa]').click();
+  const prev = await p.locator('#tf-prev').innerText();
   assert.match(prev, /Vale 27 XP/);
   if (SHOTS) await p.screenshot({ path: SHOTS + '/e2e-treino.png' });
-  await p.locator('[data-act=workout-done]').click();
+  await p.locator('[data-act=w-save]').click();
   await p.waitForTimeout(1500);
   const st = await getState(p);
   const l = st.logs.find((x) => x.missionId === 'tpl-treino');
@@ -420,13 +422,17 @@ await step('Expansão: usuário antigo responde o que atrapalha; Hoje com 1 prin
   const rest = st.missions.find((m) => m.template === 'a-restaurante');
   assert.ok(rest && rest.status === 'active' && /Almoço fora/.test(rest.because), 'obstáculo virou missão, com o porquê');
   assert.equal(await q.locator('.ask-ob').count(), 0);
-  // concluir carta que pergunta algo: a resposta vai para o Grimório
-  await q.locator('.cbox[data-id=tpl-a-restaurante]').click();
-  await q.locator('#ask-note').fill('Prato feito com salada');
-  await q.locator('[data-act=ask-done]').click(); await q.waitForTimeout(600);
+  // registrar é um toque; detalhar é opcional e vira favorita reaproveitável
+  await q.locator('.cbox[data-id=tpl-a-restaurante]').click(); await q.waitForTimeout(400);
   st = await getStateOf(q);
-  assert.equal(st.missions.find((m) => m.id === 'tpl-a-restaurante').favorite, 'Prato feito com salada');
-  assert.equal(st.logs.find((l) => l.missionId === 'tpl-a-restaurante').meta.note, 'Prato feito com salada');
+  assert.ok(st.logs.some((l) => l.missionId === 'tpl-a-restaurante'), 'um toque registra');
+  await q.locator('#toast-root [data-act=log-open]').click();
+  await q.locator('#df-food').fill('Prato feito com salada');
+  await q.locator('#df-savefav').click();
+  await q.locator('[data-act=log-save]').click(); await q.waitForTimeout(400);
+  st = await getStateOf(q);
+  assert.equal(st.logs.find((l) => l.missionId === 'tpl-a-restaurante').detail.food, 'Prato feito com salada');
+  assert.equal(st.templates.find((t) => t.family === 'refeicao').name, 'Prato feito com salada');
   // por que esta missão: fonte verificável e aviso de que XP é regra de jogo
   await q.locator('.check:has([data-id=tpl-a-restaurante]) .body').click();
   assert.match(await q.locator('.why-box').innerText(), /Guia Alimentar[\s\S]*regras de jogo/);
@@ -509,7 +515,7 @@ await step('Cronômetro sobrevive a fechar/reabrir e completa uma vez', async ()
   const clock = await p.locator('#timer-clock').innerText();
   assert.match(clock, /^0[34]:\d\d$/, 'tempo restante recalculado: ' + clock);
   const st = await getState(p);
-  st.timer.endsAt = Date.now() - 1000; // simula o tempo passando com a tela bloqueada
+  st.timer.startedAt = Date.now() - 5 * 60000 - 1000; st.timer.endsAt = Date.now() - 1000; // simula o tempo passando com a tela bloqueada
   await setState(p, st);
   await p.reload(); await p.waitForTimeout(800);
   await p.reload(); await p.waitForTimeout(500);
@@ -600,7 +606,6 @@ await step('Cenário de terça depois do almoço: salada em um toque, estratégi
   const before = JSON.parse(await q.evaluate(() => localStorage.getItem('cronica-v2')));
   const box = q.locator('.cbox[data-id=tpl-a-restaurante]');
   await box.click();
-  if (await q.locator('[data-act=ask-done]').count()) await q.locator('[data-act=ask-done]').click();
   await q.waitForTimeout(500);
   const after = JSON.parse(await q.evaluate(() => localStorage.getItem('cronica-v2')));
   assert.equal(after.logs.length, before.logs.length + 1);
@@ -613,6 +618,192 @@ await step('Cenário de terça depois do almoço: salada em um toque, estratégi
   assert.ok(!/fumar|cigarro/i.test(toast), `aviso sem expor: ${toast}`);
   await q.locator('.tabbar [data-v=historico]').click();
   assert.ok(!/fumar|cigarro/i.test(await q.locator('.summary-line').allInnerTexts().then((x) => x.join(' '))), 'resumo sem expor');
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
+const localDay = (q, off = 0) => q.evaluate((o) => { const d = new Date(); d.setDate(d.getDate() + o); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }, off);
+async function matheus(c, extra = {}) {
+  const q = await c.newPage();
+  const errs = []; q.on('pageerror', (e) => errs.push(e.message));
+  await q.goto(URL0);
+  await q.evaluate(async (extra) => {
+    const E = await import('./js/engine.js');
+    const wd = new Date().getDay();
+    const prof = { onboarded: true, name: 'Matheus', goals: ['massa'], priorities: ['alimentacao'], workDays: [1, 2, 3, 4, 5], workStart: '09:00', workEnd: '18:00', obstaclesAsked: true,
+      obstacles: { hidratacao: ['esquece'] }, training: { mods: { musculacao: { perWeek: 1, days: [wd], minutes: 60, plan: { [wd]: { name: 'Treino A — peito e tríceps', items: 'Supino reto\nTríceps testa' } } } } }, ...extra };
+    const s = E.applyPlan(E.emptyState(), E.generatePlan(prof, '2026-11-01'), prof);
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  }, extra);
+  await q.reload(); await q.waitForTimeout(400);
+  for (let i = 0; i < 6 && await q.locator('.levelup:not(.out)').count(); i++) { await q.locator('.levelup:not(.out)').first().click({ timeout: 1500 }).catch(() => {}); await q.waitForTimeout(250); }
+  return { q, errs };
+}
+
+await step('Percurso 1: treino planejado feito de outro jeito, consultado depois e reutilizado como modelo', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const { q, errs } = await matheus(c);
+  await q.locator('.cbox[data-id=tpl-treino]').click();
+  assert.match(await q.locator('.sheet').innerText(), /Planejado: Treino A — peito e tríceps\n/);
+  await q.locator('[data-act=w-diff]').click();
+  assert.equal(await q.locator('[data-act=w-plan]').isVisible(), false, 'um só botão de salvar');
+  await q.locator('#tf-name').fill('Costas e bíceps');
+  for (const g of ['peito', 'triceps']) await q.locator(`#tf-g [data-pick=${g}]`).click();
+  for (const g of ['costas', 'biceps']) await q.locator(`#tf-g [data-pick=${g}]`).click();
+  await q.locator('details.more summary').click();
+  await q.locator('.ex-n').first().fill('Remada curvada');
+  await q.locator('.ex-sets').first().fill('4'); await q.locator('.ex-reps').first().fill('10'); await q.locator('.ex-load').first().fill('32,5');
+  await q.locator('#tf-save-tpl').click();
+  const save = q.locator('[data-act=w-save]');
+  const box = await save.boundingBox();
+  assert.ok(box && box.y + box.height <= 667 + 1, 'botão Salvar dentro da tela');
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/p1-ficha.png' });
+  await save.dblclick(); await q.waitForTimeout(700);
+  await q.locator('.tabbar [data-v=hoje]').click(); await q.waitForTimeout(300); // a 2ª batida caiu na barra de abas
+  let st = await getStateOf(q);
+  const ls = st.logs.filter((l) => l.missionId === 'tpl-treino');
+  assert.equal(ls.length, 1, 'toque duplo não cria dois treinos');
+  assert.deepEqual(ls[0].detail.groups.sort(), ['biceps', 'costas'], 'salvou o que foi feito');
+  assert.deepEqual(ls[0].detail.planned.groups.sort(), ['peito', 'triceps'], 'guardou o que estava previsto');
+  assert.equal(ls[0].detail.exercises[0].load, 32.5);
+  assert.equal(st.missions.find((m) => m.id === 'tpl-treino').workouts[new Date().getDay()].name, 'Treino A — peito e tríceps', 'agenda preservada');
+  assert.equal(st.templates[0].name, 'Costas e bíceps');
+  assert.equal(await q.locator('.cbox.done[data-id=tpl-treino]').count(), 1, 'Hoje não pede mais para treinar');
+  // consultado depois: Histórico › Diário › Treinos › Costas
+  await q.locator('.tabbar [data-v=historico]').click();
+  await q.locator('[data-act=jfam][data-v=treino]').click();
+  await q.locator('#j-group').selectOption('costas');
+  assert.equal(await q.locator('.jl').count(), 1);
+  await q.locator('#j-group').selectOption('peito');
+  assert.equal(await q.locator('.jl').count(), 0, 'não ficou salvo como peito');
+  // reutilizado: modelo a um toque, sem mudar o registro de hoje
+  await q.locator('.tabbar [data-v=hoje]').click();
+  await q.locator('.qbtn[data-act=activity]').click();
+  await q.locator('[data-act=tf-use]').first().click();
+  assert.equal(await q.locator('#tf-name').inputValue(), 'Costas e bíceps');
+  assert.equal(await q.locator('.ex-load').first().inputValue(), '32.5');
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/p1-repetir.png' });
+  await q.locator('.sheet-x').click(); await q.waitForTimeout(300);
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
+await step('Percurso 2: uma refeição registrada ensina uma favorita que vira um toque; encher a garrafa não conta como beber', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const { q, errs } = await matheus(c, { obstacles: { hidratacao: ['esquece'], alimentacao: ['fora'] } });
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    let s = JSON.parse(localStorage.getItem('cronica-v2'));
+    const x = new Date(); x.setDate(x.getDate() - 2); x.setHours(12, 30);
+    const k = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+    s.missions.find((m) => m.id === 'tpl-a-restaurante').days = [0, 1, 2, 3, 4, 5, 6];
+    s = E.logAction(s, { missionId: 'tpl-a-restaurante', day: k, now: x.getTime(), detail: { food: 'Cenoura com repolho', where: 'restaurante' } }).state;
+    const wsOf = (d) => { const y = new Date(d); y.setDate(y.getDate() - ((y.getDay() + 6) % 7)); return `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`; };
+    const w = wsOf(new Date()), w0 = wsOf(new Date(Date.now() - 7 * 864e5));
+    s.weekReviews = { [w]: k, [w0]: k }; // sem revisão da semana na frente do convite
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  });
+  await q.reload(); await q.waitForTimeout(400);
+  // hoje, no restaurante, a mesma escolha
+  await q.locator('.cbox[data-id=tpl-a-restaurante]').click(); await q.waitForTimeout(300);
+  await q.locator('#toast-root [data-act=log-open]').click();
+  await q.locator('#df-food').fill('cenoura com repolho');
+  await q.locator('[data-act=log-save]').click(); await q.waitForTimeout(400);
+  // o Crônica percebe e pergunta (com o porquê)
+  assert.match(await q.locator('.week-card').innerText(), /apareceu 2 vezes[\s\S]*Por que isto apareceu/i);
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/p2-percebeu.png' });
+  await q.locator('.week-card [data-act=sg][data-v=accept]').click();
+  await q.locator('#sg-name').fill('Meu almoço de restaurante');
+  await q.locator('[data-act=sg-save]').click(); await q.waitForTimeout(300);
+  let st = await getStateOf(q);
+  assert.equal(st.templates.find((t) => t.family === 'refeicao').name, 'Meu almoço de restaurante');
+  // e a próxima escolha fica a um toque (salada, ainda pendente hoje)
+  await q.locator('.check:has([data-id=tpl-salada]) .body').click();
+  await q.locator('[data-act=use-fav]').first().click(); await q.waitForTimeout(500);
+  st = await getStateOf(q);
+  assert.equal(st.logs.find((l) => l.missionId === 'tpl-salada').detail.food, 'Meu almoço de restaurante');
+  // grimório guarda a descoberta
+  await q.locator('.tabbar [data-v=ficha]').click();
+  assert.match(await q.locator('.grimoire').innerText(), /Meu almoço de restaurante/);
+  // garrafa: encher é preparação, não conta como beber
+  await q.locator('.tabbar [data-v=hoje]').click();
+  await q.locator('.cbox[data-id=tpl-h-garrafa]').click(); await q.waitForTimeout(300);
+  await q.locator('#toast-root [data-act=log-open]').click();
+  assert.equal(await q.locator('#df-filled.on').count(), 1, 'enchi = preparação');
+  await q.locator('#df-ml').fill('600');
+  await q.locator('[data-act=log-save]').click(); await q.waitForTimeout(300);
+  st = await getStateOf(q);
+  assert.ok(!st.logs.some((l) => l.missionId === 'tpl-agua'), 'a meta de água não andou');
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
+await step('Percurso 3: corrigir no Histórico atualiza Hoje, Ficha e capítulo sem duplicar', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const { q, errs } = await matheus(c);
+  await q.locator('.cbox[data-id=tpl-treino]').click();
+  await q.locator('[data-act=w-plan]').click(); await q.waitForTimeout(800);
+  let st = await getStateOf(q);
+  const xp0 = xpOf(st);
+  const id = st.logs.find((l) => l.missionId === 'tpl-treino').id;
+  await q.locator('.tabbar [data-v=historico]').click();
+  await q.locator('[data-act=jfam][data-v=treino]').click();
+  await q.locator('.jl').first().click();
+  await q.locator('#tf-min [data-pick="30"]').click();
+  await q.locator('#tf-int [data-pick=leve]').click();
+  await q.locator('details.more summary').click();
+  await q.locator('#tf-note').fill('Fiz só metade, joelho incomodou');
+  await q.locator('[data-act=log-save]').click(); await q.waitForTimeout(500);
+  st = await getStateOf(q);
+  const l = st.logs.find((x) => x.id === id);
+  assert.equal(l.minutes, 30); assert.equal(l.intensity, 'leve');
+  assert.ok(xpOf(st) < xp0, 'XP corrigido para baixo');
+  assert.equal(st.logs.filter((x) => x.missionId === 'tpl-treino').length, 1, 'sem duplicar');
+  await q.locator('.tabbar [data-v=ficha]').click();
+  assert.match(await q.locator('.hero').innerText(), new RegExp(`${xpOf(st)} XP no total`), 'Ficha com o valor novo');
+  await q.locator('.tabbar [data-v=hoje]').click();
+  assert.equal(await q.locator('.cbox.done[data-id=tpl-treino]').count(), 1, 'continua feito em Hoje');
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
+await step('Rascunho só quando há algo escrito; foco pausado não conta o intervalo; Ficha oculta o privado', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const { q, errs } = await matheus(c, { goals: ['foco', 'parar'], track: { cigarro: true }, obstacles: { tabaco: ['gatilho'] } });
+  await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('cronica-v2')); s.settings.hideSensitive = true; localStorage.setItem('cronica-v2', JSON.stringify(s)); });
+  await q.reload(); await q.waitForTimeout(300);
+  await q.locator('.qbtn[data-act=activity]').click(); await q.waitForTimeout(300);
+  assert.ok(!/Rascunho/.test(await q.locator('#toast-root').innerText()), 'abrir não cria rascunho');
+  await q.locator('#tf-name').fill('Pernas');
+  await q.locator('.sheet-x').click(); await q.waitForTimeout(300);
+  await q.locator('.qbtn[data-act=activity]').click(); await q.waitForTimeout(300);
+  assert.equal(await q.locator('#tf-name').inputValue(), 'Pernas', 'fechar sem querer não perde o que foi escrito');
+  await q.locator('.sheet-x').click(); await q.waitForTimeout(300);
+  // foco: começar, pausar, esperar, encerrar → guarda só o tempo trabalhado
+  await q.locator('.cbox[data-id=tpl-foco]').click();
+  await q.locator('#f-task').fill('Proposta');
+  await q.locator('#f-min .chip[data-pick="15"]').click();
+  await q.locator('[data-act=focus-start]').click(); await q.waitForTimeout(300);
+  await q.locator('[data-act=timer-pause]').click(); await q.waitForTimeout(200);
+  // trabalhou 8 min, pausou e ficou meia hora parado
+  await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('cronica-v2')); const t = s.timer; t.startedAt -= 38 * 60000; t.endsAt -= 38 * 60000; t.pausedAt -= 30 * 60000; localStorage.setItem('cronica-v2', JSON.stringify(s)); });
+  await q.reload(); await q.waitForTimeout(300);
+  assert.match(await q.locator('.timer').innerText(), /pausado/i);
+  await q.locator('[data-act=timer-resume]').click(); await q.waitForTimeout(200);
+  await q.locator('[data-act=timer-end]').click();
+  await q.locator('#te-next').fill('Revisar números');
+  await q.locator('[data-act=timer-end-ok]').click(); await q.waitForTimeout(500);
+  const st = await getStateOf(q);
+  const f = st.logs.find((l) => l.type === 'focus');
+  assert.ok(f.minutes >= 7 && f.minutes <= 9, `guardou ~8 min, não o intervalo (${f.minutes})`);
+  assert.equal(f.detail.nextStep, 'Revisar números');
+  assert.equal(st.timer, null);
+  await q.locator('.check:has([data-id=tpl-foco]) .body').click();
+  assert.match(await q.locator('.sheet').innerText(), /Da última vez[\s\S]*Proposta[\s\S]*próximo passo: Revisar números/i);
+  await q.locator('.sheet-x').click(); await q.waitForTimeout(300);
+  // Ficha com "ocultar": nada de cigarro no domínio dos hábitos
+  await q.locator('.tabbar [data-v=ficha]').click();
+  assert.ok(!/fum|cigarro|gatilho/i.test(await q.locator('#app').innerText()), 'Ficha sem conteúdo privado');
   assert.deepEqual(errs, []);
   await c.close();
 });

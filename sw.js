@@ -1,6 +1,6 @@
 // Service worker do Crônica: guarda o Crônica para uso offline depois do primeiro carregamento.
 // Ao publicar uma nova versão, `npm run versao` muda VERSION e renova o cache.
-const VERSION = 'cronica-3.0.8';
+const VERSION = 'cronica-3.1.0';
 // Núcleo: sem qualquer um destes, a versão nova não é instalada (a anterior continua inteira).
 const CORE = [
   './',
@@ -46,7 +46,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    const old = (await caches.keys()).filter((k) => k.startsWith('cronica-') && k !== VERSION);
+    const old = (await caches.keys()).filter((k) => k.startsWith('cronica-3.1.0') && k !== VERSION);
     await Promise.all(old.map((k) => caches.delete(k)));
     await self.clients.claim();
     // As telas abertas recarregam sozinhas quando for seguro (sem painel aberto ou texto sendo digitado).
