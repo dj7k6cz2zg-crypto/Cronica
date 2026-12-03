@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.3';
+const VERSION = '3.1.4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -173,7 +173,8 @@ function renderDock() {
   // Vontade com "Um dia sem…" na lista de hoje já tem o botão lá; aqui só as outras.
   const inList = new Set(view === 'hoje' ? E.dayChecklist(state, today(), today()).filter((it) => it.m.quit).map((it) => it.m.quit) : []);
   const imp = state.missions.filter((m) => m.status === 'active' && m.impulse && !inList.has(m.impulse) && (!E.HABIT_WHEN[m.impulse] || E.habitToday(state.profile, m.impulse, today())));
-  const habits = state.missions.filter((m) => m.status === 'active' && m.kind === 'habit' && !m.impulse && !m.triggers?.length);
+  // treino nunca vira botão de um toque aqui: sessão extra entra por "Atividade", com o tempo real
+  const habits = state.missions.filter((m) => m.status === 'active' && m.kind === 'habit' && !m.impulse && !m.triggers?.length && !E.isRetired(m) && E.ACTIVITIES[m.activity]?.group !== 'exercicio');
   const q = (m) => `<button class="qbtn" data-act="${m.impulse ? 'craving' : 'quick'}" data-id="${m.id}" aria-label="${esc(m.impulse ? E.IMPULSES[m.impulse].want : m.name)}"><span class="seal">${ic(m.icon)}</span><span class="lbl">${esc(shortName(m))}</span></button>`;
   const btns = habits.map(q);
   // Até 4 botões cabem inteiros; mais que isso, as vontades se juntam em "Vontade".

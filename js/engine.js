@@ -674,7 +674,7 @@ export function logAction(state0, opts) {
     rebalance(state, day, 'livre');
   } else {
     const m = findMission(state, opts.missionId);
-    if (!m) return { state: state0, ok: false, dup: 'missing' };
+    if (!m || isRetired(m)) return { state: state0, ok: false, dup: 'missing' };
     if (m.status !== 'active') return { state: state0, ok: false, dup: 'inactive' };
     const win = m.goal ? 450 : RAPID_TAP_MS; // contador aceita toques seguidos, mas não toque duplo
     if (!opts.timerId && !opts.complete && opts.triggerIndex == null && state.logs.some((l) => l.missionId === m.id && l.day === day && l.type !== 'complete' && Math.abs(now - l.ts) < win)) {
@@ -1996,10 +1996,19 @@ export function applyPlan(state0, plan, profile) {
 }
 
 export const UPGRADED = 8;
-const isOldShortSession = (m) => m.card === 't-curto' || m.template === 't-curto' || /^sess[aã]o curta\b/i.test(m.name || '');
+/** Missão de uma carta retirada ("Sessão curta"): reconhecida pela marca ou pelo nome, com qualquer acentuação. */
+export const isRetired = (m) => m.card === 't-curto' || m.template === 't-curto' || m.id === 'tpl-t-curto'
+  || /^sessao curta\b/.test(String(m.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase());
+function retire(s) {
+  let n = 0;
+  for (const m of s.missions || []) if (m.status === 'active' && isRetired(m)) { m.status = 'archived'; n++; }
+  return n;
+}
 // Atualiza dados salvos por versões anteriores do Crônica (perfil e missões).
 export function upgradeState(st) {
-  if (!st || st.upgraded === UPGRADED) return st;
+  if (!st) return st;
+  // a cada abertura, não só na mudança de versão: missão de carta retirada não volta a aparecer
+  if (st.upgraded === UPGRADED) { if (!(st.missions || []).some((m) => m.status === 'active' && isRetired(m))) return st; const c = clone(st); retire(c); return c; }
   const s = clone(st);
   if ((s.upgraded || 0) < 3) {
     if (s.profile) s.profile = { ...normProfile(s.profile), onboarded: s.profile.onboarded };
@@ -2017,7 +2026,7 @@ export function upgradeState(st) {
   }
   // 6 → 7: a "sessão curta" virou escolher um tempo menor ao concluir o treino.
   // 7 → 8: a carta antiga perdia a marca ao ser recriada; reconhecer também pelo nome. O histórico fica.
-  for (const m of s.missions) if (isOldShortSession(m) && m.status === 'active') m.status = 'archived';
+  retire(s);
   s.upgraded = UPGRADED;
   return s;
 }

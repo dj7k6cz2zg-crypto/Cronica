@@ -1338,3 +1338,13 @@ test('missão antiga "Sessão curta" que perdeu a marca da carta sai na atualiza
   assert.ok(u.logs.some((l) => l.id === 'l-old'), 'registro antigo continua');
   assert.ok(u.missions.filter((m) => m.status === 'active').every((m) => !/sess[aã]o curta/i.test(m.name)));
 });
+
+test('carta retirada: some a cada abertura (até com acento decomposto) e não rende XP', () => {
+  const s = stateWith(profileA);
+  s.missions.push(E.makeMission({ id: 'm-x', name: 'Sessão curta de 20 min no dia apertado', kind: 'habit', activity: 'funcional', minutes: 20, area: 'treino' }));
+  s.upgraded = E.UPGRADED; // já na versão atual
+  const u = E.upgradeState(s);
+  assert.equal(u.missions.find((m) => m.id === 'm-x').status, 'archived');
+  const r = E.logAction(s, { missionId: 'm-x', day: MON, now: at(MON) });
+  assert.equal(r.ok, false);
+});
