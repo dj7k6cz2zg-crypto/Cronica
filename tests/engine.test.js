@@ -1327,3 +1327,14 @@ test('3.1: modalidade personalizada só para registrar; região guardada na mobi
   assert.equal(E.journal(r.state, { family: 'treino' }, MON)[0].detail.name, 'Futebol de quarta');
   assert.equal(E.cleanDetail({ region: 'quadril e ombros' }).region, 'quadril e ombros');
 });
+
+test('missão antiga "Sessão curta" que perdeu a marca da carta sai na atualização (histórico fica)', () => {
+  const s = stateWith(profileA);
+  s.missions.push(E.makeMission({ id: 'old-curta', name: 'Sessão curta de 20 min no dia apertado', kind: 'habit', activity: 'funcional', minutes: 20, area: 'treino' }));
+  s.logs.push({ id: 'l-old', missionId: 'old-curta', day: MON, ts: at(MON), type: 'habit', xp: 5, name: 'Sessão curta de 20 min no dia apertado' });
+  s.upgraded = 7;
+  const u = E.upgradeState(s);
+  assert.equal(u.missions.find((m) => m.id === 'old-curta').status, 'archived');
+  assert.ok(u.logs.some((l) => l.id === 'l-old'), 'registro antigo continua');
+  assert.ok(u.missions.filter((m) => m.status === 'active').every((m) => !/sess[aã]o curta/i.test(m.name)));
+});

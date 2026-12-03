@@ -1995,7 +1995,8 @@ export function applyPlan(state0, plan, profile) {
   return state;
 }
 
-export const UPGRADED = 7;
+export const UPGRADED = 8;
+const isOldShortSession = (m) => m.card === 't-curto' || m.template === 't-curto' || /^sess[aã]o curta\b/i.test(m.name || '');
 // Atualiza dados salvos por versões anteriores do Crônica (perfil e missões).
 export function upgradeState(st) {
   if (!st || st.upgraded === UPGRADED) return st;
@@ -2015,7 +2016,8 @@ export function upgradeState(st) {
     if (typeof m.because === 'string') m.because = m.because.replace(/^Em manutenção: (.*?)\.?$/, 'Já é seu: $1. Fica opcional e ainda rende XP.');
   }
   // 6 → 7: a "sessão curta" virou escolher um tempo menor ao concluir o treino.
-  for (const m of s.missions) if ((m.card === 't-curto' || m.template === 't-curto') && m.status === 'active') m.status = 'archived';
+  // 7 → 8: a carta antiga perdia a marca ao ser recriada; reconhecer também pelo nome. O histórico fica.
+  for (const m of s.missions) if (isOldShortSession(m) && m.status === 'active') m.status = 'archived';
   s.upgraded = UPGRADED;
   return s;
 }
