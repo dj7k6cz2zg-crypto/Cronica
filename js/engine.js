@@ -10,9 +10,9 @@ import {
   dayKey, addDays, weekday, weekStart, diffDays, isDayKey, uid, hash, clone,
   fmtDays, periodOf, stripAccents, pad,
 } from './util.js';
-import { CARDS, CARD, REF_CARD, TRAILS, OBSTACLES, SOURCES, TEMPLATE_TRAIL, ALCOHOL_CARE, ALCOHOL_CARE_SRC } from './cards.js';
+import { CARDS, CARD, REF_CARD, TRAILS, OBSTACLES, SOURCES, TEMPLATE_TRAIL, ALCOHOL_CARE, ALCOHOL_CARE_SRC, CARD_TYPES, WORK_STYLES } from './cards.js';
 
-export { CARDS, CARD, TRAILS, OBSTACLES, SOURCES, ALCOHOL_CARE, ALCOHOL_CARE_SRC };
+export { CARDS, CARD, TRAILS, OBSTACLES, SOURCES, ALCOHOL_CARE, ALCOHOL_CARE_SRC, CARD_TYPES, WORK_STYLES };
 
 export const SCHEMA = 2;
 export const XP_PER_LEVEL = 100;
@@ -92,8 +92,8 @@ export const ACTIVITIES = {
   hidratacao: { name: 'Hidratação', icon: 'drop', xp: 10, attrs: { vitalidade: 1 }, why: 'Bater a meta de água do dia sustenta energia, treino e foco.' },
   proteina: { name: 'Proteína', icon: 'leaf', xp: 10, attrs: { forca: 0.5, vitalidade: 0.5 }, why: 'Proteína distribuída no dia é matéria-prima para músculo e recuperação.' },
   fruta: { name: 'Fruta', icon: 'leaf', xp: 10, attrs: { vitalidade: 0.8, disciplina: 0.2 }, why: 'Fruta no lugar do lanche pronto: fibras, vitaminas e uma escolha consciente.' },
-  cafeina: { name: 'Cafeína sob controle', icon: 'moon', xp: 8, attrs: { vitalidade: 0.5, disciplina: 0.5 }, why: 'Cortar a cafeína cedo protege o sono profundo; exige autocontrole.' },
-  luz: { name: 'Luz natural', icon: 'sun', xp: 8, attrs: { vitalidade: 0.6, foco: 0.4 }, why: 'Luz da manhã ajusta o relógio biológico e melhora o sono à noite.' },
+  cafeina: { name: 'Cafeína sob controle', icon: 'moon', xp: 8, attrs: { vitalidade: 0.5, disciplina: 0.5 }, why: 'Cafeína perto da hora de dormir pode atrapalhar o sono; parar cedo exige autocontrole.' },
+  luz: { name: 'Luz natural', icon: 'sun', xp: 8, attrs: { vitalidade: 0.6, foco: 0.4 }, why: 'Luz natural durante o dia ajuda a marcar o ritmo de dormir e acordar.' },
   alimentacao: { name: 'Alimentação', icon: 'leaf', xp: 10, attrs: { vitalidade: 1 }, why: 'Escolha alimentar concreta em uma refeição.' },
   sono: { name: 'Sono', icon: 'moon', xp: 10, attrs: { vitalidade: 0.7, disciplina: 0.3 }, why: 'Começar a desacelerar no horário depende de você e melhora o sono.' },
   foco: { name: 'Bloco de foco', icon: 'hourglass', xp: 10, attrs: { foco: 1 }, why: 'Atenção protegida por um tempo definido.' },
@@ -187,18 +187,18 @@ const TRIGGER_XP = 5;
 // subir, atingir o pico e passar em poucos minutos — a troca ocupa corpo e mente
 // nesse intervalo. Cada troca tem efeito próprio (attrs) e vale 5 XP (até 5/dia).
 const S = {
-  respirar: { id: 'respirar', name: 'Respire fundo 10 vezes', minutes: 2, icon: 'mind', attrs: { foco: 0.6, vitalidade: 0.4 }, how: 'Inspire pelo nariz contando 4, segure 4, solte pela boca contando 6.', why: 'Respiração lenta acalma o corpo e reduz a intensidade da fissura.' },
-  aguaGas: { id: 'aguaGas', name: 'Beba um copo de água com gás gelada', minutes: 0, icon: 'drop', attrs: { vitalidade: 1 }, how: 'Aos goles, devagar. Com limão, se tiver.', why: 'Ocupa a boca e as mãos e dá a sensação de "pausa" que o cigarro dava.' },
-  mexer: { id: 'mexer', name: 'Caminhe rápido ou suba escadas por 5 min', minutes: 5, icon: 'run', attrs: { vitalidade: 0.6, forca: 0.4 }, how: 'Qualquer movimento que acelere a respiração: escada, quarteirão, 30 polichinelos.', why: 'Exercício curto reduz a fissura de nicotina e de doce de forma comprovada.' },
+  respirar: { id: 'respirar', name: 'Respire fundo 10 vezes', minutes: 2, icon: 'mind', attrs: { foco: 0.6, vitalidade: 0.4 }, how: 'Inspire pelo nariz contando 4, segure 4, solte pela boca contando 6.', why: 'Respirar devagar ajuda a atravessar os minutos em que a vontade está mais forte.' },
+  aguaGas: { id: 'aguaGas', name: 'Beba um copo de água com gás gelada', minutes: 0, icon: 'drop', attrs: { vitalidade: 1 }, how: 'Aos goles, devagar. Com limão, se tiver.', why: 'Ocupa a boca e as mãos durante a pausa que antes era do cigarro.' },
+  mexer: { id: 'mexer', name: 'Caminhe rápido ou suba escadas por 5 min', minutes: 5, icon: 'run', attrs: { vitalidade: 0.6, forca: 0.4 }, how: 'Qualquer movimento que acelere a respiração: escada, quarteirão, 30 polichinelos.', why: 'Mexer o corpo distrai e pode diminuir a vontade enquanto ela passa.' },
   mastigar: { id: 'mastigar', name: 'Mastigue algo: chiclete sem açúcar ou cenoura', minutes: 0, icon: 'leaf', attrs: { disciplina: 0.7, vitalidade: 0.3 }, how: 'Chiclete sem açúcar, palito de cenoura, cravo ou canela em pau.', why: 'Substitui o gesto mão-boca, que é metade do hábito.' },
-  esperar: { id: 'esperar', name: 'Espere 5 minutos, só observando a vontade', minutes: 5, icon: 'hourglass', attrs: { disciplina: 0.6, foco: 0.4 }, how: 'Sinta onde a vontade aparece no corpo e deixe ela subir e descer, como uma onda.', why: 'Vontade é onda: não precisa obedecer, só esperar o pico passar.' },
+  esperar: { id: 'esperar', name: 'Espere 5 minutos, só observando a vontade', minutes: 5, icon: 'hourglass', attrs: { disciplina: 0.6, foco: 0.4 }, how: 'Sinta onde a vontade aparece no corpo e deixe ela subir e descer, como uma onda.', why: 'A vontade costuma subir e baixar; esperar alguns minutos já é uma escolha.' },
   semAlcool: { id: 'semAlcool', name: 'Troque por uma bebida sem álcool', minutes: 0, icon: 'drop', attrs: { vitalidade: 0.6, disciplina: 0.4 }, how: 'Água com gás e limão, kombucha, chá gelado ou cerveja zero — num copo bonito.', why: 'Mantém o ritual de "ter algo na mão" sem o álcool.' },
-  comer: { id: 'comer', name: 'Coma algo com proteína', minutes: 0, icon: 'leaf', attrs: { vitalidade: 0.6, forca: 0.4 }, how: 'Iogurte natural, ovos, castanhas ou um sanduíche simples.', why: 'Fome, raiva, solidão e cansaço aumentam a vontade de beber; comer resolve a primeira.' },
+  comer: { id: 'comer', name: 'Coma algo com proteína', minutes: 0, icon: 'leaf', attrs: { vitalidade: 0.6, forca: 0.4 }, how: 'Iogurte natural, ovos, castanhas ou um sanduíche simples.', why: 'Fome pode aumentar a vontade de beber; comer cuida dessa parte.' },
   sairGatilho: { id: 'sairGatilho', name: 'Saia do lugar por 10 minutos', minutes: 10, icon: 'walk', attrs: { vitalidade: 0.5, disciplina: 0.5 }, how: 'Dê uma volta, mude de cômodo ou de ambiente.', why: 'Longe do gatilho (bar, geladeira, sofá) a vontade perde força.' },
-  ligar: { id: 'ligar', name: 'Mande mensagem ou ligue para alguém', minutes: 0, icon: 'phone', attrs: { disciplina: 0.6, foco: 0.4 }, how: 'Alguém de confiança. Não precisa falar da vontade.', why: 'Conexão social é um dos melhores freios para o impulso de beber.' },
-  fruta: { id: 'fruta', name: 'Coma uma fruta', minutes: 0, icon: 'leaf', attrs: { vitalidade: 1 }, how: 'Banana, maçã, uvas, manga — a mais doce que tiver.', why: 'Alivia a vontade de doce com açúcar natural e fibras, que saciam mais.' },
-  cha: { id: 'cha', name: 'Beba água ou um chá', minutes: 0, icon: 'drop', attrs: { vitalidade: 1 }, how: 'Um copo cheio. Chá de canela ou hortelã ajuda no "gosto de doce".', why: 'Sede e cansaço costumam se disfarçar de vontade de doce.' },
-  dentes: { id: 'dentes', name: 'Escove os dentes ou masque chiclete de menta', minutes: 2, icon: 'star', attrs: { disciplina: 1 }, how: 'Escovar sinaliza ao cérebro que a refeição acabou.', why: 'O gosto de menta corta a vontade de doce.' },
+  ligar: { id: 'ligar', name: 'Mande mensagem ou ligue para alguém', minutes: 0, icon: 'phone', attrs: { disciplina: 0.6, foco: 0.4 }, how: 'Alguém de confiança. Não precisa falar da vontade.', why: 'Pedir apoio a alguém de confiança ajuda a lidar com a tentação.' },
+  fruta: { id: 'fruta', name: 'Coma uma fruta', minutes: 0, icon: 'leaf', attrs: { vitalidade: 1 }, how: 'Banana, maçã, uvas, manga — a mais doce que tiver.', why: 'Uma opção doce com fibras, no lugar do doce industrializado.' },
+  cha: { id: 'cha', name: 'Beba água ou um chá', minutes: 0, icon: 'drop', attrs: { vitalidade: 1 }, how: 'Um copo cheio. Chá de canela ou hortelã ajuda no "gosto de doce".', why: 'Às vezes a vontade vem junto com sede ou cansaço; um copo d’água ajuda a perceber.' },
+  dentes: { id: 'dentes', name: 'Escove os dentes ou masque chiclete de menta', minutes: 2, icon: 'star', attrs: { disciplina: 1 }, how: 'Escovar sinaliza ao cérebro que a refeição acabou.', why: 'Escovar os dentes marca o fim da refeição para muita gente.' },
   chocolate: { id: 'chocolate', name: 'Dois quadradinhos de chocolate 70%', minutes: 0, icon: 'candy', attrs: { vitalidade: 0.5, disciplina: 0.5 }, how: 'Coma devagar, sentado, sem tela.', why: 'Se a vontade não passar, a versão menos pior: pouco açúcar e porção pequena.' },
   caseiro: { id: 'caseiro', name: 'Faça um lanche rápido em casa', minutes: 10, icon: 'leaf', attrs: { vitalidade: 0.7, disciplina: 0.3 }, how: 'Ovos mexidos, sanduíche natural, tapioca com frango — pronto em 10 min.', why: 'Mata a fome de verdade com comida de verdade e menos sal e gordura.' },
   aguaEspera: { id: 'aguaEspera', name: 'Beba um copo de água e espere 10 minutos', minutes: 10, icon: 'drop', attrs: { vitalidade: 0.6, disciplina: 0.4 }, how: 'Depois de 10 min, veja se ainda é fome ou era só vontade.', why: 'Muitas vezes o impulso é tédio ou sede, e passa.' },
@@ -212,11 +212,11 @@ const S = {
 // Vontades que a pessoa pode escolher acompanhar (todas desligadas por padrão).
 export const IMPULSES = {
   cigarro: { clean: 'Um dia sem fumar', label: 'Cigarro', want: 'Quero fumar', title: 'Vontade de fumar', name: 'Venci a vontade de fumar', icon: 'shield', sensitive: true, sum: 'sem fumar', attrs: { disciplina: 1 },
-    tip: 'A fissura de nicotina dura em geral de 3 a 5 minutos. Escolha uma troca e atravesse a onda.', swaps: [S.respirar, S.aguaGas, S.mexer, S.mastigar, S.esperar] },
+    tip: 'A vontade costuma passar em alguns minutos. Escolha uma troca para atravessar esse tempo.', swaps: [S.respirar, S.aguaGas, S.mexer, S.mastigar, S.esperar] },
   alcool: { clean: 'Um dia sem beber', label: 'Álcool', want: 'Quero beber', title: 'Vontade de beber', name: 'Venci a vontade de beber', icon: 'shield', sensitive: true, sum: 'sem beber', attrs: { disciplina: 1 },
     tip: 'Pergunte-se: estou com fome, irritado, sozinho ou cansado? Escolha uma troca para os próximos minutos.', swaps: [S.semAlcool, S.comer, S.sairGatilho, S.ligar, S.esperar] },
   doce: { clean: 'Um dia sem doce', label: 'Doce', want: 'Quero doce', title: 'Vontade de doce', name: 'Venci a vontade de doce', icon: 'candy', sum: 'sem doce', attrs: { disciplina: 0.7, vitalidade: 0.3 },
-    tip: 'A vontade de doce costuma passar em 10 a 15 minutos — e muitas vezes é sede ou cansaço.', swaps: [S.fruta, S.cha, S.mexer, S.dentes, S.chocolate] },
+    tip: 'A vontade de doce costuma passar com o tempo. Escolha uma troca para os próximos minutos.', swaps: [S.fruta, S.cha, S.mexer, S.dentes, S.chocolate] },
   fastfood: { clean: 'Um dia sem fast food', label: 'Fast food', want: 'Quero fast food', title: 'Vontade de fast food', name: 'Venci a vontade de fast food', icon: 'leaf', sum: 'sem fast food', attrs: { disciplina: 0.7, vitalidade: 0.3 },
     tip: 'Fome de verdade se resolve com comida de verdade. Escolha uma troca.', swaps: [S.caseiro, S.aguaEspera, S.comer, S.versaoCaseira] },
   redes: { clean: 'Um dia sem rolar o feed à toa', label: 'Rolagem no celular', want: 'Quero rolar o feed', title: 'Vontade de rolar o feed', name: 'Larguei o celular', icon: 'phone', sum: 'sem rolagem', attrs: { disciplina: 0.6, foco: 0.4 },
@@ -225,6 +225,9 @@ export const IMPULSES = {
     tip: 'Impulsos passam. Ganhe alguns minutos com uma troca.', swaps: [S.respirar, S.esperar, S.mexer, S.cha] },
 };
 for (const i of Object.values(IMPULSES)) i.short = i.want;
+// "Escolhi não…": registrar a escolha mesmo sem usar uma troca.
+const CHOSE = { cigarro: 'Escolhi não fumar', alcool: 'Escolhi não beber', doce: 'Escolhi não comer doce', fastfood: 'Escolhi não pedir fast food', redes: 'Larguei o celular', outro: 'Segurei o impulso' };
+for (const [k, i] of Object.entries(IMPULSES)) i.chose = CHOSE[k];
 export const SWAP_XP = 5;
 
 // ---------------------------------------------------------------- faltas e recaídas
@@ -432,6 +435,9 @@ export function makeMission(o) {
   if (Array.isArray(o.stageLog)) m.stageLog = o.stageLog.filter((x) => x && Number.isInteger(x.stage) && isDayKey(x.day)).map((x) => ({ stage: x.stage, day: x.day })).slice(-12);
   if (typeof o.favorite === 'string' && o.favorite.trim()) m.favorite = o.favorite.trim().slice(0, 120);
   if (isDayKey(o.trialUntil)) m.trialUntil = o.trialUntil;
+  if (o.flex === 'week') m.flex = 'week';
+  if (typeof o.min === 'string' && o.min) m.min = o.min.slice(0, 120);
+  if (CARD_TYPES[o.ctype]) m.ctype = o.ctype;
   if (typeof o.because === 'string' && o.because) m.because = o.because.slice(0, 160);
   if (Array.isArray(o.off)) m.off = o.off.filter((x) => x && isDayKey(x.from)).map((x) => ({ from: x.from, ...(isDayKey(x.to) ? { to: x.to } : {}) })).slice(-20);
   if (!m.activity && !m.impulse) { m.attr = normalizeAttr(o.attr); m.xp = clampXP(o.xp ?? 10); }
@@ -488,7 +494,17 @@ export function isScheduled(state, m, day) {
   if (mk?.type === 'moved-in') return true;
   if (m.kind === 'once') return m.date ? m.date === day : false;
   if (m.kind === 'habit' && !(m.triggers && m.triggers.length)) return false;
+  if (m.flex === 'week') return flexDue(state, m, day);
   return m.days.includes(weekday(day));
+}
+// Ação semanal (compras, revisão…): aparece no dia marcado e, se não deu, volta nos dias
+// seguintes da mesma semana até ser feita. Só no fim da semana pode virar falta.
+function flexDue(state, m, day) {
+  const ws = weekStart(day);
+  const first = weekDays(ws).find((d) => m.days.includes(weekday(d)));
+  if (!first || day < first) return false;
+  for (let d = first; d < day; d = addDays(d, 1)) if (completionOf(state, m.id, d)) return false;
+  return true;
 }
 
 export function hasCompletion(state, mid, day) {
@@ -533,6 +549,7 @@ export function dayStatus(state, m, day, today = dayKey()) {
   if (mk?.type === 'rescheduled') return 'reagendada';
   if (!isScheduled(state, m, day)) return null;
   if (m.goal && goalProgress(state, m, day).value > 0) return 'parcial';
+  if (m.flex === 'week' && day < today && day !== addDays(weekStart(day), 6)) return null; // foi para o dia seguinte
   if (day < today) return dayHasInfo(state, day) ? 'perdida' : 'sem-info';
   if (day === today) return 'pendente';
   return 'planejada';
@@ -719,9 +736,11 @@ export function logAction(state0, opts) {
       const minutes = timed ? (opts.minutes || m.minutes) : undefined;
       // Tempo e intensidade são os que você registrou; o XP conta até o tempo planejado
       // (treinar além do plano não rende mais XP).
-      const xp = timed ? activityXP(m.activity, m.minutes ? Math.min(minutes, m.minutes) : minutes, opts.intensity) : missionXP(m);
+      const full = timed ? activityXP(m.activity, m.minutes ? Math.min(minutes, m.minutes) : minutes, opts.intensity) : missionXP(m);
+      const small = !!(opts.small && m.min);
+      const xp = small ? Math.max(1, Math.round(full / 2)) : full; // versão mínima conta como feita e vale metade
       const wk = workoutFor(state, m, day);
-      log = { ...base, id, type: 'complete', name: wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
+      log = { ...base, id, type: small ? 'small' : 'complete', name: small ? `${m.name} · versão mínima` : wk?.name ? `${m.name} · ${wk.name}` : m.name, xp };
       if (opts.outcome) log.outcome = opts.outcome;
       if (timed) { log.minutes = minutes; if (opts.intensity) log.intensity = opts.intensity; const r = budgetRule(m.activity, xp); if (r) log.rule = r; }
       if (!isScheduled(state, m, day) && m.kind === 'scheduled') log.bonus = true;
@@ -931,7 +950,48 @@ export function claimMilestones(state0) {
   if (!fresh.length) return { state: state0, fresh };
   const state = clone(state0);
   state.marcos = [...(state.marcos || []), ...fresh.map((x) => x.key)];
+  const day = dayKey();
+  state.marcosAt = { ...(state.marcosAt || {}), ...Object.fromEntries(fresh.map((x) => [x.key, day])) };
   return { state, fresh };
+}
+/** O que a pessoa fez para merecer um marco (a partir dos registros). */
+export function marcoStory(state, key) {
+  const [kind, id] = key.split(':');
+  const x = (kind === 'frame' ? FRAMES : EMBLEMS).find((y) => y.id === id);
+  if (!x) return null;
+  const lines = [];
+  const at = state.marcosAt?.[key];
+  if (x.req?.level) lines.push(`Você chegou ao nível ${x.req.level} da jornada somando registros de verdade.`);
+  if (x.req?.seal) {
+    const s = (state.seals || []).filter((y) => y.days >= x.req.seal).sort((a, b) => (a.day < b.day ? -1 : 1))[0];
+    lines.push(s ? `Selo de ${s.days} dias: quest diária zerada de ${addDays(s.day, -(s.days - 1))} a ${s.day}.` : `Uma quest de ${x.req.seal} dias completa.`);
+  }
+  if (x.req?.attr) {
+    const t = totals(state);
+    const top = Object.entries(t.byAttr).sort((a, b) => b[1] - a[1])[0];
+    if (top) lines.push(`${attrName(top[0], state)} chegou ao nível ${levelInfo(top[1]).level}.`);
+  }
+  if (!x.req) lines.push('Desde o início da sua jornada.');
+  return { name: x.name, kind, at, lines };
+}
+// Padrões observados (sem dizer por quê): só com dados suficientes.
+const WD_NAME = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+export function patterns(state, today = dayKey()) {
+  const from = addDays(today, -28);
+  const done = state.logs.filter((l) => l.day >= from && l.day < today && (l.type === 'complete' || l.type === 'small' || l.type === 'focus'));
+  const days = new Set(done.map((l) => l.day));
+  if (done.length < 20 || days.size < 10) return [];
+  const out = [];
+  const per = {};
+  for (const l of done) { const p = periodOf(new Date(l.ts)); per[p] = (per[p] || 0) + 1; }
+  const top = Object.entries(per).sort((a, b) => b[1] - a[1])[0];
+  const NAME = { manha: 'de manhã', tarde: 'à tarde', noite: 'à noite' };
+  if (top && NAME[top[0]]) out.push(`${Math.round((top[1] / done.length) * 100)}% das suas conclusões nas últimas 4 semanas foram ${NAME[top[0]]}.`);
+  const wd = {};
+  for (const l of done) wd[weekday(l.day)] = (wd[weekday(l.day)] || 0) + 1;
+  const best = Object.entries(wd).sort((a, b) => b[1] - a[1])[0];
+  if (best) out.push(`O dia da semana com mais conclusões foi ${WD_NAME[best[0]]} (${best[1]}).`);
+  return out;
 }
 
 // ---------------------------------------------------------------- patente: endurecer a quest diária
@@ -1332,6 +1392,26 @@ export const CHALLENGE_TYPES = {
   retomada: { name: 'Retomada', icon: 'phoenix', hint: 'Voltar depois de uma falha ou pausa — retomada.' },
 };
 
+// Cada capítulo ganha um nome pela trilha da primeira ação (regra de jogo, só identidade).
+const CHAPTER_NAME = { hidratacao: 'Fonte Clara', alimentacao: 'Mesa Posta', movimento: 'Passo Firme', treino: 'Ritmo de Ferro', sono: 'A Vigília', foco: 'Lâmina Afiada', tabaco: 'O Juramento', alcool: 'O Juramento' };
+export function chapterName(state, c) {
+  const a = findMission(state, c.a), b = findMission(state, c.b);
+  if (c.type === 'retomada') return 'O Retorno';
+  return CHAPTER_NAME[trailOf(a)] || CHAPTER_NAME[trailOf(b)] || (c.type === 'dupla' ? 'Dupla Constante' : 'Duas Frentes');
+}
+// Uma linha para Hoje: o que falta no capítulo (o cartão completo fica em Missões).
+export function chapterHint(state, today = dayKey()) {
+  const ws = weekStart(today);
+  const c = state.challenges?.[ws];
+  if (!c) return null;
+  const p = challengeProgress(state, c, ws);
+  const name = chapterName(state, c);
+  if (p.done) return { name, done: true, text: `Capítulo “${name}” concluído nesta semana.` };
+  const part = p.parts.find((x) => x.v < x.n);
+  const what = part?.mid ? `“${findMission(state, part.mid)?.name || ''}”` : part?.label || 'ações';
+  return { name, done: false, text: `Capítulo “${name}”: falta${part.n - part.v > 1 ? 'm' : ''} ${part.n - part.v} × ${what}.` };
+}
+
 export function challengeText(state, c) {
   const a = findMission(state, c.a)?.name || '—';
   const b = findMission(state, c.b)?.name || '—';
@@ -1391,7 +1471,7 @@ function reconcileChallenges(state, day) {
     // Data da recompensa: o último dia da semana em que uma das duas ações foi registrada.
     const set = new Set(weekDays(ws));
     const grantDay = state.logs.filter((l) => (l.missionId === c.a || l.missionId === c.b) && set.has(l.day)).map((l) => l.day).sort().pop() || day;
-    const log = { id, day: grantDay, ts: Date.now(), name: `Desafio: ${CHALLENGE_TYPES[c.type].name}`, w, attr: primaryAttr(w), xp: CHALLENGE_XP, type: 'challenge', missionId: null };
+    const log = { id, day: grantDay, ts: Date.now(), name: `Capítulo: ${chapterName(state, c)}`, w, attr: primaryAttr(w), xp: CHALLENGE_XP, type: 'challenge', missionId: null };
     state.logs.push(log);
     return { granted: log };
   }
@@ -1566,6 +1646,7 @@ export function normProfile(p0) {
   }
   p.obstacles = ob;
   if (!EXPERIENCE[p.experience]) delete p.experience;
+  if (!WORK_STYLES[p.workStyle]) delete p.workStyle;
   const when = {};
   for (const [k, def] of Object.entries(HABIT_WHEN)) {
     const w = p.when?.[k];
@@ -1630,6 +1711,8 @@ function itemBuilders(p, gk) {
   const tDays = trainingDays(p);
   const restDays = ALL_DAYS.filter((d) => !tDays.includes(d));
   const focusMin = 25;
+  // Desacelerar 30 min antes de dormir — de manhã para quem dorme de dia (turno da noite).
+  const windDown = p.windDown || toTime(toMin(p.sleep || '23:00') - 30);
   return {
     agua: () => ({ template: 'agua', area: 'hidratacao', name: `Beba ${fmtAmount(water, 'ml')} de água`, activity: 'hidratacao', days: ALL_DAYS, period: 'qualquer',
       goal: { target: water, step: 250, unit: 'ml' }, criterion: 'Toque em +250 ml a cada copo. Bateu a meta, a missão conclui.',
@@ -1642,8 +1725,8 @@ function itemBuilders(p, gk) {
       goal: { target: 3, step: 1, unit: 'x' }, criterion: 'Toque a cada refeição com uma boa fonte de proteína.', reason: `${goalTxt}, distribuir proteína no dia ajuda a construir músculo.` }),
     caminhada: () => ({ template: 'caminhada', area: 'treino', name: 'Caminhe 30 min', activity: 'caminhada', minutes: 30, days: restDays.length ? restDays : ALL_DAYS, period: per[0],
       criterion: 'Uma caminhada de 30 min, de uma vez ou em partes.', reason: `${goalTxt}, movimento diário soma muito${tDays.length ? ' — fica nos dias sem treino' : ''}.` }),
-    sono: () => ({ template: 'sono', area: 'sono', name: `Desacelere às ${p.windDown || '22:30'}`, activity: 'sono', days: ALL_DAYS, period: 'noite', anchor: 'antes de dormir',
-      time: p.windDown || '22:30', adaptive: 'adjust',
+    sono: () => ({ template: 'sono', area: 'sono', name: `Desacelere às ${windDown}`, activity: 'sono', days: ALL_DAYS, period: toMin(windDown) < 12 * 60 ? 'manha' : 'noite', anchor: 'antes de dormir',
+      time: windDown, adaptive: 'adjust',
       criterion: 'No horário, baixar as luzes e largar as telas.', reason: `${goalTxt}, dormir bem é quando o corpo se recupera. Vale começar a rotina — isso depende de você.` }),
     cafeina: () => ({ template: 'cafeina', area: 'sono', name: 'Sem cafeína depois das 16h', activity: 'cafeina', days: ALL_DAYS, period: 'noite',
       criterion: 'Marque à noite se o último café ou energético foi antes das 16h.', reason: `${goalTxt}: a cafeína fica horas no corpo e atrapalha o sono profundo.` }),
@@ -1981,6 +2064,19 @@ const TEMPLATE_WHY = {
   organizacao: { why: 'Fazer um plano concreto para o que ficou pendente libera a cabeça.', src: 'masicampo' },
 };
 /** "Por que esta missão?": frase curta + fonte verificável (quando houver). */
+/** Uma frase: por que esta missão está aqui hoje (obstáculo, prioridade escolhida, horário). */
+export function whyShort(state, m, day = dayKey()) {
+  if (m.because) return m.because;
+  const p = state.profile || {};
+  const gk = goalsOf(p).find((k) => GOALS[k].items.includes(itemKeyOf(m.template)) || (k && m.reason?.includes(GOALS[k].label.toLowerCase())));
+  const t = missionTime(m, day, p);
+  const bits = [];
+  if (gk) bits.push(`Você escolheu “${GOALS[gk].label.toLowerCase()}”`);
+  if (t) bits.push(`${bits.length ? 'e ' : ''}${t} cabe no seu tempo livre`);
+  if (bits.length) return bits.join(' ') + '.';
+  const w = whyOf(m)?.why || m.reason || '';
+  return w.split(/(?<=\.)\s/)[0];
+}
 export function whyOf(m) {
   const c = cardOf(m);
   const x = c ? { why: c.why, src: c.src } : TEMPLATE_WHY[m?.template] || null;
@@ -2015,15 +2111,17 @@ export function cardBase(c, p0) {
   const rest = ALL_DAYS.filter((d) => !tDays.includes(d));
   const hk = TRAILS[c.trail]?.impulse;
   const hd = hk ? habitDays(p, hk) : ALL_DAYS;
-  const days = { all: ALL_DAYS, work, off: off.length ? off : [0, 6], weekly: [off.length ? off[0] : 0], train: tDays.length ? tDays : [1, 3, 5], rest: tDays.length && rest.length ? rest : [0],
+  const days = { all: ALL_DAYS, work, off: off.length ? off : [0, 6], weekly: [off.length ? [...off].sort(byWeekOrder)[0] : 6], // 1ª folga da semana: sobra a semana para voltar train: tDays.length ? tDays : [1, 3, 5], rest: tDays.length && rest.length ? rest : [0],
     habit: hd, habitFirst: [hd[0]], habitAfter: [(hd[hd.length - 1] + 1) % 7] }[c.days] || ALL_DAYS;
   const mob = c.alt && (p.obstacles?.movimento || []).includes('mobilidade');
   const place = c.byPlace?.[p.place];
+  const job = !mob && c.byWork?.[p.workStyle];
   const time = c.time === 'screens' ? toTime(toMin(p.sleep || '23:00') - 45) : c.time === 'wake' ? p.wake || null : null;
   return {
     id: `tpl-${c.id}`, template: c.id, card: c.id, trail: c.trail, area: TRAILS[c.trail].area,
     kind: 'scheduled', activity: c.activity, ...(c.minutes ? { minutes: c.minutes } : {}),
-    name: mob ? c.alt.name : c.name, criterion: mob ? c.alt.criterion : place || c.criterion, days,
+    name: mob ? c.alt.name : job ? job.name : c.name, criterion: mob ? c.alt.criterion : job ? job.criterion : place || c.criterion, days,
+    ...(['weekly', 'habitFirst', 'habitAfter'].includes(c.days) ? { flex: 'week' } : {}), ...(c.min ? { min: c.min } : {}), ...(c.type ? { ctype: c.type } : {}),
     period: c.period || 'qualquer', ...(time ? { time } : {}), reason: c.why, adaptive: 'adjust',
   };
 }
@@ -2089,6 +2187,16 @@ export function addCard(state0, cardId, today = dayKey(), extra = {}) {
   state.profile = { ...state.profile, declined: p.declined.filter((x) => x !== c.id) };
   return state;
 }
+/** "Já faço isso": o hábito vira "já é seu" (opcional, sem falta) e continua acessível. */
+export function alreadyDo(state0, mid, today = dayKey()) {
+  const state = clone(state0);
+  const m = findMission(state, mid);
+  if (!m) return state0;
+  m.maintenance = true; delete m.keepByOb; m.stage = 3; m.stageSince = today;
+  m.stageLog = [...(m.stageLog || []).filter((x) => x.stage !== 3), { stage: 3, day: today }];
+  m.because = 'Já é seu: você disse que já faz isso. Fica opcional e ainda rende XP.';
+  return state;
+}
 /** "Não cabe na minha realidade": arquiva e não sugere de novo. */
 export function declineMission(state0, mid) {
   const state = clone(state0);
@@ -2106,6 +2214,44 @@ export function swapCards(state, m) {
   const p = normProfile(state.profile);
   const active = new Set(state.missions.filter((x) => x.status === 'active').map((x) => x.template));
   return CARDS.filter((c) => c.trail === t && !c.ref && c.id !== m.card && !active.has(c.id) && !p.declined.includes(c.id) && trackOk(p, t));
+}
+
+// ---------------------------------------------------------------- revisão da semana (uma vez só)
+
+/** Semana a revisar: no domingo, a atual; na segunda e na terça, a anterior (se não foi revista). */
+export function weekReviewDue(state, today = dayKey()) {
+  if (!state.profile?.onboarded) return null;
+  const wd = weekday(today);
+  const ws = wd === 0 ? weekStart(today) : wd === 1 || wd === 2 ? addDays(weekStart(today), -7) : null;
+  if (!ws || state.weekReviews?.[ws]) return null;
+  const set = new Set(weekDays(ws));
+  return state.logs.some((l) => set.has(l.day) && !AUTO_LOG.has(l.type)) ? ws : null;
+}
+export function finishWeekReview(state0, ws, today = dayKey()) {
+  const state = clone(state0);
+  state.weekReviews = { ...(state.weekReviews || {}), [ws]: today };
+  return state;
+}
+
+// ---------------------------------------------------------------- retomada
+
+/**
+ * Depois de alguns dias sem abrir o Crônica: uma ação conhecida que cabe hoje,
+ * no horário em que a pessoa costumava fazer. Nada de lista de pendências.
+ */
+export function comeback(state, today = dayKey()) {
+  if (!state.profile?.onboarded || state.comebackSeen === today) return null;
+  const mine = state.logs.filter((l) => !AUTO_LOG.has(l.type) && l.day < today);
+  const last = mine.map((l) => l.day).sort().pop();
+  if (!last || diffDays(last, today) < 3) return null;
+  const counts = {};
+  for (const l of mine) if (l.missionId && (l.type === 'complete' || l.type === 'small')) counts[l.missionId] = (counts[l.missionId] || 0) + 1;
+  const pick = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([id]) => findMission(state, id))
+    .find((m) => m && m.status === 'active' && !m.impulse && !m.quit && isScheduled(state, m, today) && !completionOf(state, m.id, today));
+  if (!pick) return { days: diffDays(last, today), m: null };
+  const ls = mine.filter((l) => l.missionId === pick.id && (l.type === 'complete' || l.type === 'small')).sort((a, b) => b.ts - a.ts);
+  const hour = new Date(ls[0].ts).getHours();
+  return { days: diffDays(last, today), m: pick, hour, lastDay: ls[0].day };
 }
 
 // ---------------------------------------------------------------- carta da semana (variedade)
@@ -2369,6 +2515,16 @@ export function grimoire(state) {
       out.push({ id: `dom:${m.id}:${x.stage}`, kind: 'dominio', icon: m.icon, title: `${STAGES[x.stage].name} · ${m.name}`, day: x.day, missionId: m.id, sensitive: isSensitiveMission(m), logs: logs.map((l) => l.id), learned: missionLearned(state, m) });
     }
   }
+  for (const [ws, c] of Object.entries(state.challenges || {})) {
+    const r = state.logs.find((l) => l.id === `ch:${ws}`);
+    if (!c || !r) continue;
+    const set = new Set(weekDays(ws));
+    const logs = state.logs.filter((l) => (l.missionId === c.a || l.missionId === c.b) && set.has(l.day) && l.xp > 0);
+    const days = [...new Set(logs.map((l) => l.day))].sort();
+    out.push({ id: `cap:${ws}`, kind: 'capitulo', icon: CHALLENGE_TYPES[c.type]?.icon || 'scroll', title: `Capítulo: ${chapterName(state, c)}`, day: r.day,
+      sensitive: [c.a, c.b].some((id) => isSensitiveMission(byId.get(id))), logs: logs.map((l) => l.id),
+      learned: [challengeText(state, c), `Cumprido em ${days.length} ${days.length === 1 ? 'dia' : 'dias'}: ${days.map((d) => d.slice(8) + '/' + d.slice(5, 7)).join(', ')}.`] });
+  }
   for (const imp of Object.keys(state.strategies || {})) {
     const fav = favoriteSwap(state, imp);
     if (!fav) continue;
@@ -2523,8 +2679,10 @@ export function parseBackup(input, today = dayKey()) {
         }
       }
     }
+    if (data.weekReviews && typeof data.weekReviews === 'object') st.weekReviews = Object.fromEntries(Object.entries(data.weekReviews).filter(([k, v]) => isDayKey(k) && isDayKey(v)));
     if (Array.isArray(data.weekCards)) st.weekCards = data.weekCards.filter((x) => x && isDayKey(x.ws) && CARD[x.id] && ['accepted', 'skipped', 'dismissed'].includes(x.status)).map((x) => ({ ws: x.ws, id: x.id, status: x.status })).slice(-60);
     if (data.notes && typeof data.notes === 'object') st.notes = Object.fromEntries(Object.entries(data.notes).filter(([, v]) => typeof v === 'string').map(([k, v]) => [safeId(k), v.slice(0, 280)]));
+    if (data.marcosAt && typeof data.marcosAt === 'object') st.marcosAt = Object.fromEntries(Object.entries(data.marcosAt).filter(([k, v]) => /^(frame|emblem):[a-z]+$/.test(k) && isDayKey(v)));
     if (Array.isArray(data.marcos)) st.marcos = data.marcos.filter((k) => typeof k === 'string' && /^(frame|emblem):[a-z]+$/.test(k));
     if (FRAMES.some((f) => f.id === ds.frame)) st.settings.frame = ds.frame;
     if (EMBLEMS.some((f) => f.id === ds.emblem)) st.settings.emblem = ds.emblem;
@@ -2586,6 +2744,7 @@ export function mergeState(cur0, inc, opts = {}) {
     }
   }
   if (inc.weekCards?.length) { const k = new Set((cur.weekCards || []).map((x) => x.ws + x.id)); cur.weekCards = [...(cur.weekCards || []), ...inc.weekCards.filter((x) => !k.has(x.ws + x.id))].slice(-60); }
+  if (inc.weekReviews) cur.weekReviews = { ...inc.weekReviews, ...(cur.weekReviews || {}) };
   if (inc.notes) cur.notes = { ...inc.notes, ...(cur.notes || {}) };
   const sealIds = new Set((cur.seals || []).map((x) => x.id));
   cur.seals = [...(cur.seals || []), ...(inc.seals || []).filter((x) => !sealIds.has(x.id))];

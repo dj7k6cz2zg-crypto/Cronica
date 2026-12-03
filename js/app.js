@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.0.6';
+const VERSION = '3.0.8';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -196,7 +196,7 @@ function missionSub(m, d, status) {
 }
 
 // Linha do checklist: caixa de marcar à esquerda, contador à direita quando há meta.
-function checkRow({ m, status }, d, isNext) {
+function checkRow({ m, status }, d, isNext, later = false) {
   if (isNext && ui.lastMain !== m.id) { ui.swapIn = !!ui.lastMain; ui.lastMain = m.id; } else ui.swapIn = false;
   const done = status === 'concluida' || status === 'menor';
   const gp = m.goal ? E.goalProgress(state, m, d) : null;
@@ -213,7 +213,7 @@ function checkRow({ m, status }, d, isNext) {
     const on = E.triggerDone(state, m.id, d, i);
     return `<button class="chip ${on ? 'on' : ''}" data-act="${on ? 'undo-trigger' : 'trigger'}" data-id="${m.id}" data-idx="${i}">${on ? ic('check', 'sm') : ic(m.icon, 'sm')} ${esc(t)}</button>`;
   }).join('')}</div>`;
-  return `<div class="check ${done ? 'is-done' : ''} ${isNext ? 'is-next' : ''} ${isNext && ui.swapIn ? 'swap-in' : ''}">
+  return `<div class="check ${done ? 'is-done' : ''} ${isNext ? 'is-next' : ''} ${later ? 'later' : ''} ${isNext && ui.swapIn ? 'swap-in' : ''}">
     ${box}
     <button class="body" data-act="mission-menu" data-id="${m.id}">
       <div class="name">${esc(m.name)}${isNext ? ' <span class="now">agora</span>' : ''}${m.maintenance ? ' <span class="tag">já é seu · opcional</span>' : ''}</div>
@@ -252,15 +252,16 @@ function viewHoje() {
   }
   const f = E.todayFocus(state, new Date());
   const trial = E.trialsEnded(state, d)[0];
-  const off = trial ? null : E.masteryOffers(state, d)[0];
-  const wc = trial || off ? null : E.weeklyCard(state, d);
-  const rv = trial || off || wc ? null : E.pendingReviews(state, d)[0]; // um convite por vez
+  const back = trial ? null : E.comeback(state, d);
+  const wr = trial || back ? null : E.weekReviewDue(state, d);
+  const off = trial || back || wr ? null : E.masteryOffers(state, d)[0];
+  const wc = trial || back || wr || off ? null : E.weeklyCard(state, d); // um convite por vez
   // Uma lista só: a de agora primeiro (com o porquê), depois as próximas, as feitas e as opcionais.
   const isDone = (it) => it.status === 'concluida' || it.status === 'menor' || it.status === 'recaida';
   const pending = [f.main, ...f.second, ...f.rest.filter((it) => !isDone(it))].filter(Boolean);
   const quitOpen = f.quit.filter((it) => !isDone(it)), quitDone = f.quit.filter(isDone);
   const rows = [
-    ...pending.map((it) => checkRow(it, d, it === f.main)),
+    ...pending.map((it, i) => checkRow(it, d, it === f.main, i >= 3)),
     ...quitOpen.map(quitRow),
     ...f.rest.filter(isDone).map((it) => checkRow(it, d, false)),
     ...quitDone.map(quitRow),
@@ -269,12 +270,56 @@ function viewHoje() {
   if (rows.length) html += `<section class="card list checklist-card">${rows.join('')}</section>`;
   else html += `<section class="card"><p class="muted">Nenhuma missão marcada para hoje. Use “Atividade” ou “Boa escolha” para registrar o que fizer.</p></section>`;
   if (trial) html += trialCard(trial);
+  if (back) html += comebackCard(back);
+  if (wr) html += `<section class="card ornate week-card"><div class="kicker">${wr === weekStart(d) ? 'Fim de semana' : 'Semana passada'}</div><p class="mt-s">Hora de olhar a semana: o que funcionou, como foi cada missão e qual capítulo você quer viver na próxima.</p>
+    <button class="btn small mt" data-act="week-review" data-ws="${wr}">${ic('scroll', 'sm')} Revisar a semana</button></section>`;
   if (off) html += masteryCard(off);
   if (wc) html += weekCardHTML(wc);
-  html += questCard();
-  if (rv) html += reviewCard(rv);
-  if (state.challenges?.[weekStart(d)]) html += challengeCard(d);
+  // Quest e capítulo: uma linha aqui; o cartão completo fica em Missões.
+  const hints = [questHint(d), E.chapterHint(state, d)?.text].filter(Boolean);
+  if (hints.length) html += `<button class="card hints" data-act="tab" data-v="missoes">${hints.map((t) => `<span class="hint-line">${ic('flame', 'sm')} ${esc(t)}</span>`).join('')}</button>`;
   return html;
+}
+
+function questHint(d) {
+  const q = state.quest;
+  if (q?.status !== 'active') return null;
+  const n = E.questProgress(state, q, d);
+  return E.isDayComplete(state, d, d) ? `Quest de ${q.days} dias: ${n} de ${q.days}, hoje já conta.` : `Quest de ${q.days} dias: ${n} de ${q.days} — zere hoje para seguir.`;
+}
+
+function comebackCard(b) {
+  if (!b.m) return `<section class="card ornate week-card"><div class="kicker">Bem-vindo de volta</div><p class="mt-s">Que bom te ver. Escolha uma coisa da lista abaixo — uma só já conta.</p>
+    <button class="btn small quiet mt" data-act="comeback-ok">Vamos</button></section>`;
+  const m = b.m;
+  return `<section class="card ornate week-card"><div class="kicker">Bem-vindo de volta</div>
+    <p class="mt-s">A última vez que você fez “${esc(pubName(m))}” foi por volta das ${b.hour}h. Quer usar esse horário hoje?</p>
+    <div class="btn-row mt"><button class="btn small" data-act="mission-menu" data-id="${m.id}">Ver a missão</button><button class="btn small quiet" data-act="comeback-ok">Agora não</button></div></section>`;
+}
+
+// Nome que pode aparecer em público (avisos, animações): sensível fica oculto quando pedido.
+const pubName = (m) => (state.settings.hideSensitive && E.isSensitiveMission(m) ? 'Escolha de disciplina' : m.name);
+const pubCard = (c) => (state.settings.hideSensitive && E.IMPULSES[E.TRAILS[c.trail]?.impulse]?.sensitive ? 'Escolha de disciplina' : c.name);
+
+function weekReviewSheet(ws) {
+  const end = addDays(ws, 6);
+  const sum = E.weekSummary(state, ws, today(), { hideSensitive: state.settings.hideSensitive });
+  const strat = Object.keys(state.strategies || {}).filter((k) => !(state.settings.hideSensitive && E.IMPULSES[k]?.sensitive))
+    .map((k) => ({ k, ins: E.strategyInsight(state, k) })).filter((x) => x.ins.kind === 'pattern');
+  const ms = state.missions.filter((m) => m.status === 'active' && m.kind === 'scheduled' && !m.impulse && !m.quit && E.weekStats(state, m, ws, today()).planned > 0);
+  const next = addDays(ws, 7);
+  const proposals = ms.map((m) => E.reviewFor(state, m, next)).filter((r) => r && (r.kind === 'increase' || r.kind === 'adjust'));
+  const sug = E.suggestChallenge(state, next);
+  const nextC = state.challenges?.[next];
+  openSheet(`<h1 id="wr-open">A semana de ${fmtDayShort(ws)} a ${fmtDayShort(end)}</h1>
+    <div class="section-title"><h2>O que aconteceu</h2></div>${sum.lines.length ? sum.lines.map((l) => `<p class="small">${esc(l.text)}</p>`).join('') : '<p class="small muted">Poucos registros nesta semana.</p>'}
+    ${strat.length ? `<div class="section-title"><h2>Estratégias que você avaliou</h2></div>${strat.map((x) => `<p class="small">${esc(E.IMPULSES[x.k].label)}: ${esc(x.ins.lines.join(' '))}</p>`).join('')}` : ''}
+    ${ms.length ? `<div class="section-title"><h2>Como foi cada missão?</h2></div>${ms.map((m) => { const e = m.reviews?.[ws]?.effort; return `<div class="wr-row"><span class="small grow">${esc(pubName(m))}</span><span class="chips">${[['tranquilo', 'Fácil'], ['ok', 'Na medida'], ['puxado', 'Pesado']].map(([k, l]) => `<button class="chip ${e === k ? 'on' : ''}" data-act="rv-effort" data-id="${m.id}" data-ws="${ws}" data-e="${k}">${l}</button>`).join('')}</span></div>`; }).join('')}` : ''}
+    ${proposals.length ? `<div class="section-title"><h2>Ajustes propostos</h2></div>${proposals.map(reviewCard).join('')}` : ''}
+    <div class="section-title"><h2>Próximo capítulo</h2></div>
+    ${nextC ? `<p class="small">“${esc(E.chapterName(state, nextC))}”: ${esc(E.challengeText(state, nextC))}</p>` : sug ? `<p class="small"><b>${esc(E.chapterName(state, sug))}</b> — ${esc(E.challengeText(state, sug))}</p>
+      <div class="btn-row mt-s"><button class="btn small" data-act="wr-chapter" data-ws="${next}" data-c='${esc(JSON.stringify(sug))}'>Assumir</button><button class="btn small ghost" data-act="ch-edit" data-ws="${next}">Montar outro</button></div>` : '<p class="small muted">Com duas missões ativas, o Crônica sugere um capítulo.</p>'}
+    <button class="btn block mt" data-act="wr-done" data-ws="${ws}">${ic('check')} Fechar a semana</button>`);
 }
 
 function reviewCard(rv) {
@@ -303,11 +348,7 @@ function reviewCard(rv) {
 }
 
 // Frase curta que explica por que a missão está ali.
-function shortWhy(m) {
-  if (m.because) return m.because;
-  const w = E.whyOf(m)?.why || m.reason || '';
-  return w.split(/(?<=\.)\s/)[0];
-}
+const shortWhy = (m) => E.whyShort(state, m, today());
 
 const stageTrack = (stage) => `<div class="stage-track">${E.STAGES.map((x, i) => `<span class="${i < stage ? 'done' : ''} ${i === stage ? 'cur' : ''}">${x.name}</span>`).join('')}</div>`;
 const EFFORT_LABEL = { tranquilo: 'fácil', ok: 'na medida', puxado: 'pesado' };
@@ -408,6 +449,7 @@ function obstaclesSheet() {
   openSheet(`<h1 id="ob-open">O que costuma atrapalhar?</h1><p class="muted small">Até 2 por área. O Crônica troca as missões pelas que respondem ao seu obstáculo e explica a escolha. “Já faço” marca o hábito como seu: ele fica opcional e ainda rende XP.</p>
     ${obstaclesHTML(p, 'ob-chip')}
     ${Object.keys(E.HABIT_WHEN).filter((k) => p.track[k]).map((k) => `<div class="ob-group">${whenHTML(p, k, 'set')}</div>`).join('')}
+    ${p.workDays?.length ? `<div class="ob-group"><div class="lbl">${ic('briefcase', 'sm')} No trabalho você fica mais</div><div class="chips">${Object.entries(E.WORK_STYLES).map(([k, v]) => `<button class="chip ${p.workStyle === k ? 'on' : ''}" data-act="ob-one" data-g="workStyle" data-k="${k}">${esc(v)}</button>`).join('')}</div></div>` : ''}
     <div class="ob-group"><div class="lbl">${ic('dumbbell', 'sm')} Seu treino</div><div class="chips">${Object.entries(E.EXPERIENCE).map(([k, v]) => `<button class="chip ${p.experience === k ? 'on' : ''}" data-act="ob-one" data-g="experience" data-k="${k}">${esc(v.label)}</button>`).join('')}</div>
       <div class="chips mt-s">${Object.entries(E.PLACES).map(([k, v]) => `<button class="chip ${p.place === k ? 'on' : ''}" data-act="ob-one" data-g="place" data-k="${k}">${esc(v.label)}</button>`).join('')}</div></div>
     <button class="btn block mt" data-act="ob-save">${ic('check')} Ajustar minhas missões</button>`);
@@ -852,7 +894,7 @@ function cravingSheet(id) {
     <div class="opt-list mt">${order.map((sw) => `<button class="opt swap ${fav?.id === sw.id ? 'fav' : ''}" data-act="swap-pick" data-id="${m.id}" data-swap="${sw.id}">
       <span class="ico">${ic(sw.icon)}</span><span class="grow">${fav?.id === sw.id ? '<span class="tiny gold">★ Sua favorita</span><br>' : ''}<b>${esc(sw.name)}</b><br><span class="small muted">${esc(sw.why)}</span></span>
       <span class="swap-meta">${sw.minutes ? `<span class="tag">${sw.minutes} min</span>` : ''}${swapChips(sw)}</span></button>`).join('')}</div>
-    <button class="btn block ghost mt" data-act="quick" data-id="${m.id}" data-close="1">${ic('check')} Já passou, não cedi</button>
+    <button class="btn block ghost mt" data-act="quick" data-id="${m.id}" data-close="1">${ic('check')} ${esc(im.chose)}</button>
     <button class="btn block quiet mt" data-act="gave-in" data-id="${m.id}">Cedi desta vez</button>`);
 }
 
@@ -918,6 +960,7 @@ function missionMenu(id) {
       acts += `<button class="btn block" data-act="focus" data-id="${m.id}">${ic('play')} Iniciar bloco</button>`;
     } else if (!done) {
       acts += `<button class="btn block" data-act="complete" data-id="${m.id}" data-close="1">${ic('check')} ${isExercise(m) ? 'Concluir treino' : `Concluir · +${m.xp} XP`}</button>`;
+      if (m.min) acts += `<button class="btn block ghost mt" data-act="small-done" data-id="${m.id}">Fiz a versão mínima: ${esc(m.min)} · +${Math.max(1, Math.round(m.xp / 2))} XP</button>`;
     } else {
       const l = E.completionOf(state, m.id, d) || state.logs.find((x) => x.missionId === m.id && x.type === 'complete');
       if (l) acts += `<button class="btn block ghost" data-act="undo-log" data-id="${esc(l.id)}">${ic('undo')} Desfazer conclusão</button>`;
@@ -939,14 +982,14 @@ function missionMenu(id) {
     ${m.because ? `<p class="small"><b>${esc(m.because)}</b></p>` : ''}
     <p class="small">${esc(w?.why || why || 'Missão criada por você.')}</p>
     ${w?.source ? `<a class="tiny src" href="${esc(w.source.url)}" target="_blank" rel="noopener">Fonte: ${esc(w.source.label)} ↗</a>` : ''}
-    <p class="tiny muted mt-s">XP, patentes, etapas e emblemas são regras de jogo do Crônica, não recomendações de saúde.</p></div>`;
+    <p class="tiny muted mt-s">XP, patentes, etapas e emblemas são regras de jogo do Crônica, não recomendações de saúde. O Crônica acompanha hábitos; não faz diagnóstico nem tratamento.</p></div>`;
   const mx = m.kind === 'scheduled' && !m.impulse && !m.quit ? E.mastery(state, m, d) : null;
   const domBox = mx ? `<div class="dom mt"><div class="kicker">Domínio do hábito</div>${stageTrack(mx.stage)}<p class="tiny muted mt-s">${esc(E.STAGES[mx.stage].hint)} · ${mx.done} de ${mx.planned} nas últimas semanas</p></div>` : '';
   const alts = m.status === 'active' && m.id.startsWith('tpl-') ? E.swapCards(state, m) : [];
-  const cardActs = m.status === 'active' && E.trailOf(m) && m.id.startsWith('tpl-') && !m.impulse && !m.quit && !mk2
-    ? `<div class="btn-row mt">${alts.length ? `<button class="btn small ghost" data-act="card-swap" data-id="${m.id}">Trocar por outra</button>` : ''}<button class="btn small quiet" data-act="card-decline" data-id="${m.id}">Não cabe na minha realidade</button></div>` : '';
+  const cardActs = m.status === 'active' && m.id.startsWith('tpl-') && !m.impulse && !m.quit && !mk2
+    ? `<button class="btn block quiet mt" data-act="adjust" data-id="${m.id}">Ajustar esta sugestão</button>` : '';
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
-    <div class="small muted">${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
+    <div class="small muted">${m.ctype ? `${E.CARD_TYPES[m.ctype]} · ` : ''}${kindLabel(m)}${st ? ' · ' + E.STATUS_LABEL[st] : ''}</div></div></div>
     ${wk ? `<div class="workout mt"><b class="gold">${esc(wk.name || 'Treino de hoje')}</b>${wk.items ? `<p class="small">${esc(wk.items).replace(/\n/g, '<br>')}</p>` : ''}</div>` : ''}
     <p class="xpline">${isExercise(m) ? `~${m.xp} XP em ${m.minutes} min (intensidade moderada)` : `${m.xp} XP`}, divididos assim:</p>
     ${m.impulse ? '<p class="small muted mt-s">Registrar que cedeu não custa XP: é informação para você, não punição.</p>' : ''}
@@ -1087,6 +1130,7 @@ function viewMissoes() {
   for (const [title, ms] of groups) if (ms.length) html += `<div class="section-title"><h2>${title}</h2></div><section class="card list">${ms.map(row).join('')}</section>`;
   if (!list.length) html += `<p class="muted center mt">Nada por aqui.</p>`;
   if (f === 'active') {
+    html += `<div class="section-title"><h2>Quest</h2></div>${questCard()}`;
     if (state.challenges?.[weekStart(today())]) html += challengeCard(today(), true);
     else {
       const sug = E.suggestChallenge(state, today());
@@ -1256,20 +1300,19 @@ function setTracking(key, on) {
   commit(next);
 }
 
-function challengeSheet() {
-  const ws = weekStart(today());
-  const cur = state.challenges?.[ws] || E.suggestChallenge(state, today()) || {};
-  const ms = state.missions.filter((m) => m.status === 'active' && m.kind !== 'once' && !m.impulse);
+function challengeSheet(ws = weekStart(today())) {
+  const cur = state.challenges?.[ws] || E.suggestChallenge(state, ws > today() ? ws : today()) || {};
+  const ms = state.missions.filter((m) => m.status === 'active' && m.kind !== 'once' && !m.impulse && !m.quit);
   if (ms.length < 2) { toastText('São necessárias ao menos duas missões ativas para um capítulo da semana.'); return; }
-  const opt = (sel) => ms.map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
-  openSheet(`<h1>Capítulo da semana</h1><p class="muted small">Combine duas ações suas. Conta o que você já registra — sem registro duplo.</p>
+  const opt = (sel) => ms.map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(pubName(m))}</option>`).join('');
+  openSheet(`<h1>${ws > today() ? 'Capítulo da próxima semana' : 'Capítulo da semana'}</h1><p class="muted small">Combine duas ações suas. Conta o que você já registra — sem registro duplo.</p>
     <div class="field"><span>Tipo</span><div class="opt-list" id="ch-type">${Object.entries(E.CHALLENGE_TYPES).map(([k, t]) => `<button class="opt ${cur.type === k ? 'on' : ''}" data-pick="${k}">${ic(t.icon)}<span><b>${t.name}</b><br><span class="small muted">${t.hint}</span></span></button>`).join('')}</div></div>
     <label class="field"><span>Ação A</span><select class="input" id="ch-a">${opt(cur.a || ms[0].id)}</select></label>
     <label class="field"><span>Ação B</span><select class="input" id="ch-b">${opt(cur.b || ms[1].id)}</select></label>
     <div class="field"><span>Meta</span>${chipsHTML('ch-n', [1, 2, 3, 4, 5], cur.n || 3, (n) => `${n}×`)}</div>
     <p class="preview">Recompensa: +${E.CHALLENGE_XP} XP, divididos pelos atributos das duas ações.</p>
-    <button class="btn block mt" data-act="ch-save">${ic('check')} Abrir capítulo</button>
-    ${state.challenges?.[ws] ? '<button class="btn block quiet mt" data-act="ch-remove">Remover capítulo</button>' : ''}`, (sh) => { pickOne($('#ch-type', sh)); pickOne($('#ch-n', sh)); });
+    <button class="btn block mt" data-act="ch-save" data-ws="${ws}">${ic('check')} Abrir capítulo</button>
+    ${state.challenges?.[ws] ? `<button class="btn block quiet mt" data-act="ch-remove" data-ws="${ws}">Remover capítulo</button>` : ''}`, (sh) => { pickOne($('#ch-type', sh)); pickOne($('#ch-n', sh)); });
 }
 
 // ------------------------------------------------------------------ Ficha
@@ -1359,10 +1402,10 @@ function fichaProgress(level) {
   h += `<div class="seals mt">${E.QUEST_LENGTHS.map((n) => { const c = seals.filter((x) => x.days === n).length; const last = seals.find((x) => x.days === n); return last ? `<button class="seal-badge on" data-act="grim" data-id="${esc(last.id)}" aria-label="Selo de ${n} dias no Grimório"><b>${n}</b><i>dias</i>${c > 1 ? `<em>×${c}</em>` : ''}</button>` : `<span class="seal-badge"><b>${n}</b><i>dias</i></span>`; }).join('')}</div>
     <p class="tiny muted mt-s">${seals.length ? `${plural(seals.length, 'selo conquistado', 'selos conquistados')}.` : 'Complete uma quest para ganhar o primeiro selo.'}</p></section>`;
   const ms = E.milestones(state);
-  h += `<div class="section-title"><h2>Marcos · ${ms.filter((x) => x.done).length}/${ms.length}</h2></div><button class="card marcos" data-act="looks" aria-label="Marcos e aparência">${ms.map((x) => `<span class="marco ${x.done ? 'on' : ''}">
+  h += `<div class="section-title"><h2>Marcos · ${ms.filter((x) => x.done).length}/${ms.length}</h2></div><div class="card marcos">${ms.map((x) => `<button class="marco ${x.done ? 'on' : ''}" data-act="marco" data-k="${x.key}" aria-label="${esc(x.name)}${x.done ? ', conquistado' : ', bloqueado'}">
     <span class="look-art">${x.kind === 'emblem' ? `<span class="mini-emb">${ic(x.icon)}</span>` : `<span class="mini-medal fr-${x.id}">${medalSVG(0.7, x.id)}</span>`}</span>
-    <b>${x.name}</b><span class="tiny ${x.done ? 'gold' : 'muted'}">${x.done ? 'Conquistado' : `🔒 ${E.reqText(x.req)}`}</span></span>`).join('')}
-    <span class="btn small ghost marcos-cta">${ic('shield', 'sm')} Mudar aparência</span></button>`;
+    <b>${x.name}</b><span class="tiny ${x.done ? 'gold' : 'muted'}">${x.done ? 'Conquistado' : `🔒 ${E.reqText(x.req)}`}</span></button>`).join('')}
+    <button class="btn small ghost marcos-cta" data-act="looks">${ic('shield', 'sm')} Mudar aparência</button></div>`;
   return h;
 }
 
@@ -1425,6 +1468,7 @@ function viewHistorico() {
       <button class="icon-btn" data-act="hweek" data-v="7" ${isCur ? 'disabled' : ''} aria-label="Próxima semana">${ic('right')}</button></div>
     <hr class="divider">
     ${sum.lines.length ? sum.lines.map((l) => `<div class="summary-line">${esc(l.text)}</div>`).join('') : '<p class="muted">Sem registros nesta semana.</p>'}
+    ${ws === weekStart(d) && E.patterns(state, d).length ? `<div class="patterns"><div class="kicker">Padrões das últimas 4 semanas</div>${E.patterns(state, d).map((t) => `<p class="small">${esc(t)}</p>`).join('')}<p class="tiny muted">Observações dos seus registros, não explicações.</p></div>` : ''}
     <hr class="divider">
     <div class="row small"><span class="grow">${plural(sum.count, 'registro')}</span><b class="gold">${sum.xp} XP</b></div>
     ${Object.entries(sum.xpBy).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([a, v]) => `<div class="row small mt-s">${gl(a, 'sm')}<span class="w96">${esc(E.attrName(a, state))}</span><div class="bar thin grow grow-in"><i style="width:${(v / maxXP) * 100}%"></i></div><span class="gold w44">${v}</span></div>`).join('')}
@@ -1513,19 +1557,19 @@ function settingsSheet() {
 
 async function exportBackup() {
   const json = JSON.stringify(E.makeBackup(state), null, 1);
-  const name = `cronica-backup-${today()}.json`;
+  const name = `cronica-backup-PRIVADO-${today()}.json`; // contém dados pessoais e de saúde
   // Dentro do APK: o Android pergunta onde salvar o arquivo.
   if (window.CronicaAndroid?.saveBackup) { window.CronicaAndroid.saveBackup(name, json); return; }
   let file = null;
   try { file = new File([json], name, { type: 'application/json' }); } catch {}
   if (file && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Backup do Crônica' }); toastText('Backup pronto. Guarde no app Arquivos.'); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [file], title: 'Backup do Crônica' }); toastText('Backup pronto. Ele tem seus dados pessoais e de saúde: guarde num lugar só seu (ex.: app Arquivos).'); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  toastText('Backup exportado.');
+  toastText('Backup exportado. Ele tem seus dados pessoais e de saúde: guarde num lugar só seu.');
 }
 
 let pendingImport = null;
@@ -1680,7 +1724,8 @@ function renderOnboarding() {
         <button class="varia-toggle ${p[flag] ? 'on' : ''}" data-act="onb-varia" data-k="${flag}">${p[flag] ? 'Definir horário' : 'Varia'}</button></div>`;
       body = `<div class="field"><span>Dias de trabalho</span>${chipSet('workDays', WEEK, p.workDays, WD_SHORT)}
           <p class="tiny muted mt-s">${p.workDays.length ? 'Toque para tirar ou pôr dias.' : 'Nenhum dia marcado: todos os dias contam como livres.'}</p></div>
-        ${p.workDays.length ? `<div class="field"><span>Horário de trabalho</span><div class="tgrid">${t('workStart', 'Começo')}${t('workEnd', 'Fim')}</div></div>` : ''}
+        ${p.workDays.length ? `<div class="field"><span>Horário de trabalho</span><div class="tgrid">${t('workStart', 'Começo')}${t('workEnd', 'Fim')}</div></div>
+          <div class="field"><span>No trabalho você fica mais</span>${chipSet('workStyle', Object.keys(E.WORK_STYLES), p.workStyle || null, (k) => E.WORK_STYLES[k], false)}</div>` : ''}
         <div class="field"><span>Sono</span><div class="tgrid">${t('wake', 'Acordo às')}${t('sleep', 'Durmo às')}</div></div>
         <div class="field"><span>Nos dias de folga</span><div class="tgrid">${tv('wakeOff', 'offWakeVaries', 'Acordo às')}${tv('sleepOff', 'offSleepVaries', 'Durmo às')}</div>
           <p class="tiny muted mt-s">Deixe em branco se for igual aos dias de trabalho. “Varia”: os itens da noite ficam como “antes de dormir”, sem hora fixa.</p></div>
@@ -1917,7 +1962,7 @@ const handlers = {
     const obstacles = {};
     for (const c of $$('.chip.on[data-t]', sh)) (obstacles[c.dataset.t] ||= []).push(c.dataset.k);
     const p = { ...state.profile, obstacles, obstaclesAsked: true };
-    for (const g of ['experience', 'place']) { const c = $(`.chip.on[data-g="${g}"]`, sh); if (c) p[g] = c.dataset.k; else delete p[g]; }
+    for (const g of ['experience', 'place', 'workStyle']) { const c = $(`.chip.on[data-g="${g}"]`, sh); if (c) p[g] = c.dataset.k; else delete p[g]; }
     const before = new Set(state.missions.filter((m) => m.status === 'active').map((m) => m.id));
     const next = E.applyPlan(state, E.generatePlan(p, today()), p);
     const added = next.missions.filter((m) => m.status === 'active' && !before.has(m.id));
@@ -1950,7 +1995,7 @@ const handlers = {
       if (st === 2) { routeSheet(id); return; }
       if (st === 3) { keepSheet(id); return; }
       commit(E.applyMastery(state, id, 'accept', today()));
-      await A.levelUp(`Domínio: ${E.STAGES[st].name}`, { level: '★', text: `${m.name} — ${E.STAGES[st].hint}` });
+      await A.levelUp(`Domínio: ${E.STAGES[st].name}`, { level: '★', text: `${pubName(m)} — ${E.STAGES[st].hint}` });
     } else if (d === 'resume') {
       closeSheet(); commit(E.applyMastery(state, id, 'resume', today())); toastText('De volta às prioridades do dia.');
     } else {
@@ -1964,15 +2009,40 @@ const handlers = {
     const c = t.dataset.c && E.CARD[t.dataset.c];
     if (c) next = E.chooseRoute(next, id, c.id, today());
     closeSheet(); commit(next);
-    await A.levelUp('Domínio: Adaptar', { level: '★', text: c ? `${m.name} — nova rota: ${c.name}.` : m.name });
+    await A.levelUp('Domínio: Adaptar', { level: '★', text: c ? `${pubName(m)} — nova rota: ${pubCard(c)}.` : pubName(m) });
   },
   'keep-done': async (t, id) => {
     const m = E.findMission(state, id);
     const fav = $('#keep-fav', openSheetEl())?.value.trim();
     closeSheet(); commit(E.applyMastery(state, id, 'accept', today(), { favorite: fav }));
-    await A.levelUp('Domínio: Manter', { level: '★', text: `${m.name} já é seu. Espaço aberto no Hoje para um novo desafio.` });
+    await A.levelUp('Domínio: Manter', { level: '★', text: `${pubName(m)} já é seu. Espaço aberto no Hoje para um novo desafio.` });
   },
   'close-day': (t, id) => closeDaySheet(id),
+  marco: (t) => {
+    const k = t.dataset.k, x = E.milestones(state).find((y) => y.key === k);
+    const story = E.marcoStory(state, k);
+    const [kind, id] = k.split(':');
+    openSheet(`<div class="kicker">${kind === 'frame' ? 'Moldura' : 'Emblema'}</div><h1 class="mt-s">${esc(x.name)}</h1>
+      ${x.done ? `<p class="small gold mt-s">Conquistado${story.at ? ` em ${fmtDayShort(story.at)}` : ''}.</p>${story.lines.map((l) => `<p class="small">${esc(l)}</p>`).join('')}
+        <button class="btn block mt" data-act="look" data-k="${kind}" data-v="${id}">${ic('check')} Usar ${kind === 'frame' ? 'esta moldura' : 'este emblema'}</button>`
+      : `<p class="small mt-s">Ainda bloqueado. Como conquistar: ${esc(E.reqText(x.req).toLowerCase())}.</p>`}`);
+  },
+  'small-done': (t, id) => { if (!guard('c' + id)) return; closeSheet(); doLog({ missionId: id, small: true }, $(`.cbox[data-id="${id}"]`)); },
+  adjust: (t, id) => {
+    const m = E.findMission(state, id);
+    const alts = E.swapCards(state, m);
+    openSheet(`<h1>Ajustar esta sugestão</h1><p class="muted small">“${esc(m.name)}”. O que acontece?</p>
+      <div class="opt-list mt">
+        <button class="opt" data-act="${alts.length ? 'card-swap' : 'card-decline-ok'}" data-id="${id}"><span class="grow"><b>Não cabe no meu dia</b><br><span class="small muted">${alts.length ? 'Escolho outra da mesma área.' : 'Sai do seu dia e não volta a ser sugerida.'}</span></span></button>
+        <button class="opt" data-act="already-do" data-id="${id}"><span class="grow"><b>Já faço isso</b><br><span class="small muted">Vira “já é seu”: opcional, sem falta, ainda rende XP.</span></span></button>
+        <button class="opt" data-act="card-decline-ok" data-id="${id}"><span class="grow"><b>Não quero acompanhar</b><br><span class="small muted">Sai do seu dia e não volta a ser sugerida. O histórico fica.</span></span></button>
+      </div>`);
+  },
+  'already-do': (t, id) => { closeSheet(); commit(E.alreadyDo(state, id, today())); toastText('Anotado: já é seu. Fica opcional na sua lista.'); },
+  'week-review': (t) => weekReviewSheet(t.dataset.ws),
+  'wr-chapter': (t) => { commit(E.setChallenge(state, t.dataset.ws, JSON.parse(t.dataset.c), today())); weekReviewSheet(addDays(t.dataset.ws, -7)); },
+  'wr-done': async (t) => { closeSheet(); commit(E.finishWeekReview(state, t.dataset.ws, today())); toastText('Semana fechada. A próxima começa com o que você aprendeu nesta.'); },
+  'comeback-ok': () => commit({ ...state, comebackSeen: today() }),
   'when-mode': (t) => setWhen(t.dataset.k, (w) => ({ mode: w.mode === t.dataset.v ? null : t.dataset.v, days: w.days || [] })),
   'when-day': (t) => setWhen(t.dataset.k, (w) => { const d = Number(t.dataset.v); const days = (w.days || []).includes(d) ? w.days.filter((x) => x !== d) : [...(w.days || []), d]; return { ...w, days }; }),
   'ob-one': (t) => { const on = t.classList.contains('on'); $$(`.chip[data-g="${t.dataset.g}"]`, openSheetEl()).forEach((c) => c.classList.toggle('on', false)); if (!on) t.classList.add('on'); },
@@ -1982,12 +2052,12 @@ const handlers = {
     if (!guard('wc' + c.id)) return;
     if (v === 'accept') A.stamp(t);
     commit(E.answerWeekCard(state, c.id, v, today()), { delay: v === 'accept' ? 300 : 0 });
-    if (v === 'accept') toastText(`“${c.name}” entrou no seu dia por 7 dias. No fim, você decide se fica.`);
+    if (v === 'accept') toastText(`“${pubCard(c)}” entrou no seu dia por 7 dias. No fim, você decide se fica.`);
   },
   trial: (t, id) => {
     const m = E.findMission(state, id);
     commit(E.endTrial(state, id, t.dataset.v === 'keep'));
-    toastText(t.dataset.v === 'keep' ? `“${m.name}” agora é sua.` : `“${m.name}” saiu. Ela continua em Sugestões, se quiser voltar.`);
+    toastText(t.dataset.v === 'keep' ? `“${pubName(m)}” agora é sua.` : `“${pubName(m)}” saiu. Ela continua em Sugestões, se quiser voltar.`);
   },
   'close-pick': (t, id) => {
     if (!guard('cd' + id)) return;
@@ -2014,14 +2084,13 @@ const handlers = {
     const c = E.CARD[t.dataset.c];
     closeSheet();
     commit(E.addCard(E.declineMission(state, id), c.id, today(), { score: m.score, because: `Você trocou “${m.name}” por esta.` }));
-    toastText(`“${c.name}” entrou no lugar.`);
+    toastText(`“${pubCard(c)}” entrou no lugar.`);
   },
-  'card-decline': (t, id) => confirmSheet('Não cabe na sua realidade?', 'A missão sai do seu dia e deixa de ser sugerida. O histórico continua. Dá para trazê-la de volta em Sugestões.', 'Tirar', 'card-decline-ok', { id }),
-  'card-decline-ok': (t, id) => { closeSheet(); commit(E.declineMission(state, id)); toastText('Tirada. Não será sugerida de novo.'); },
+  'card-decline-ok': (t, id) => { closeSheet(); commit(E.declineMission(state, id)); toastText('Tirada. Não será sugerida de novo — dá para trazer de volta em Sugestões.'); },
   'cat-card': (t) => {
     const c = E.CARD[t.dataset.c];
     closeSheet(); commit(E.addCard(state, c.id, today()));
-    toastText(`“${c.name}” adicionada.`);
+    toastText(`“${pubCard(c)}” adicionada.`);
   },
   grim: (t, id) => grimSheet(id),
   'grim-all': () => { ui.grimAll = true; render(); },
@@ -2156,7 +2225,7 @@ const handlers = {
     doLog({ free: { name, cat } }, $('[data-act="free-log"]'));
   },
 
-  'rv-effort': (t, id) => commit(E.setReviewEffort(state, id, t.dataset.ws, t.dataset.e)),
+  'rv-effort': (t, id) => { commit(E.setReviewEffort(state, id, t.dataset.ws, t.dataset.e)); if ($('#wr-open')) weekReviewSheet(t.dataset.ws); },
   rv: (t, id) => {
     const dec = t.dataset.d;
     commit(E.applyReview(state, id, t.dataset.ws, dec));
@@ -2185,16 +2254,17 @@ const handlers = {
   'rv-trigger-ok': (t, id) => { const v = $('#rv-trig', openSheetEl()).value.trim(); closeSheet(); commit(E.applyReview(state, id, t.dataset.ws, 'trigger', { trigger: v })); },
 
   'ch-accept': (t) => { commit(E.setChallenge(state, weekStart(today()), JSON.parse(t.dataset.c), today())); toastText('Capítulo aberto! Ele conta o que você já registra — sem registro duplo.'); },
-  'ch-edit': () => challengeSheet(),
-  'ch-save': () => {
+  'ch-edit': (t) => challengeSheet(t.dataset.ws || weekStart(today())),
+  'ch-save': (t) => {
     const sh = openSheetEl();
     const a = $('#ch-a', sh).value, b = $('#ch-b', sh).value;
     if (a === b) { toastText('Escolha duas ações diferentes.'); return; }
     const c = { type: picked($('#ch-type', sh)) || 'dupla', a, b, n: Number(picked($('#ch-n', sh)) || 3) };
-    closeSheet(); commit(E.setChallenge(state, weekStart(today()), c, today()));
-    toastText('Capítulo aberto! Ele conta o que você já registra — sem registro duplo.');
+    const ws = t.dataset.ws || weekStart(today());
+    closeSheet(); commit(E.setChallenge(state, ws, c, today()));
+    toastText(ws > today() ? 'Capítulo da próxima semana escolhido.' : 'Capítulo aberto! Ele conta o que você já registra — sem registro duplo.');
   },
-  'ch-remove': () => { closeSheet(); commit(E.setChallenge(state, weekStart(today()), null)); toastText('Capítulo removido.'); },
+  'ch-remove': (t) => { closeSheet(); commit(E.setChallenge(state, t.dataset.ws || weekStart(today()), null)); toastText('Capítulo removido.'); },
 
   mfilter: (t) => { ui.missionFilter = t.dataset.v; render(); },
   'new-mission': () => missionEditor(null),

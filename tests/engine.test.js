@@ -995,3 +995,141 @@ test('beber só no fim de semana e fumar só quando bebe: missões só nesses di
   const txt = JSON.stringify([E.OBSTACLES.alcool, E.OBSTACLES.tabaco, ms.map((m) => [m.name, m.criterion, m.because])]);
   assert.ok(!/manutenção|trabalho/i.test(txt.replace(/"[^"]*Escolhida porque[^"]*"/g, '')), 'sem termos de sistema e sem beber no trabalho');
 });
+
+// ---------------------------------------------------------------- 3.0.7: cartas que nascem da realidade
+
+test('cartas: tipo de ação, versão mínima, semanais que voltam e justificativa curta', () => {
+  for (const c of E.CARDS) assert.ok(E.CARD_TYPES[c.type], `${c.id} sem tipo`);
+  assert.ok(new Set(E.CARDS.map((c) => c.type)).size === 4, 'preparar, praticar, refletir e oportunidade');
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { alimentacao: ['compras'] } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -7)), p);
+  const compra = E.findMission(s, 'tpl-a-compras');
+  assert.equal(compra.flex, 'week'); assert.equal(compra.ctype, 'preparar');
+  assert.match(compra.min, /um ingrediente/);
+  // semanal: no dia marcado; não deu, volta no dia seguinte; não é falta no meio da semana
+  const ws = weekStart(MON);
+  const first = E.weekDays(ws).find((d) => compra.days.includes(weekday(d)));
+  const next = addDays(first, 1);
+  s = E.logAction(s, { missionId: 'tpl-agua', day: first, now: at(first) }).state; // houve registro no dia
+  assert.equal(E.dayStatus(s, compra, first, next), null, 'não virou falta: foi para o dia seguinte');
+  assert.ok(E.isScheduled(s, compra, next), 'volta na próxima oportunidade');
+  // versão mínima conta como feita e vale metade
+  const r = E.logAction(s, { missionId: 'tpl-a-compras', day: next, now: at(next), small: true });
+  assert.equal(r.log.type, 'small'); assert.equal(r.log.xp, Math.round(compra.xp / 2));
+  assert.equal(E.dayStatus(r.state, compra, next, next), 'menor');
+  assert.ok(!E.isScheduled(r.state, compra, addDays(next, 1)), 'feita: não volta mais nesta semana');
+  // justificativa curta
+  assert.match(E.whyShort(s, compra, MON), /Compro|comprar/i);
+  const agua = E.findMission(s, 'tpl-agua');
+  assert.match(E.whyShort(s, agua, MON), /mais saúde e energia/);
+});
+
+test('"já faço isso" vira já é seu; trabalho em pé e em turnos mudam as missões', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], obstacles: { movimento: ['sentado'] } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, MON), p);
+  s = E.alreadyDo(s, 'tpl-fruta', MON);
+  const f = E.findMission(s, 'tpl-fruta');
+  assert.ok(f.maintenance && f.stage === 3);
+  assert.ok(!E.dayChecklist(s, MON, MON).some((it) => it.m.id === 'tpl-fruta'), 'sai das prioridades');
+  s = E.applyPlan(s, E.generatePlan(p, MON), p);
+  assert.ok(E.findMission(s, 'tpl-fruta').maintenance, 'refazer o plano respeita a resposta');
+  const sentado = E.cardBase(E.CARD['m-levantar'], { ...p }).name;
+  const emPe = E.cardBase(E.CARD['m-levantar'], { ...p, workStyle: 'em-pe' }).name;
+  assert.notEqual(sentado, emPe); assert.match(emPe, /em pé/);
+  // turno da noite: dorme às 08:00 → desacelera às 07:30, de manhã
+  const turno = E.generatePlan({ goals: ['sono'], workDays: [1, 2, 3, 4, 5], wake: '15:00', sleep: '08:00', workStart: '22:00', workEnd: '06:00' }, MON).missions.find((m) => m.template === 'sono');
+  assert.equal(turno.time, '07:30'); assert.equal(turno.period, 'manha');
+});
+
+test('cenário 5: escolha da manhã vale; recaída anula o "dia sem" daquela noite; desfazer restaura', () => {
+  const p = { goals: ['parar'], track: { cigarro: true } };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -3)), p);
+  const manha = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: MON, now: at(MON, 9), swap: 'respirar' });
+  s = manha.state;
+  const fechado = E.closeDay(s, 'tpl-limpo-cigarro', 'sem-vontade', { day: MON, now: at(MON, 19) });
+  s = fechado.state;
+  const xpLimpo = E.totals(s).total;
+  const r = E.logAction(s, { missionId: 'tpl-resist-cigarro', day: MON, now: at(MON, 22), relapse: true });
+  assert.ok(r.voided, 'o "dia sem" contraditório foi anulado');
+  assert.equal(E.dayStatus(r.state, E.findMission(r.state, 'tpl-limpo-cigarro'), MON, MON), 'recaida');
+  assert.ok(r.state.logs.some((l) => l.id === manha.log.id && l.xp > 0), 'a escolha da manhã continua valendo');
+  assert.equal(E.totals(r.state).total, xpLimpo - fechado.log.xp, 'só o fechamento limpo saiu');
+  const u = E.undoLog(r.state, r.log.id, MON);
+  assert.equal(E.totals(u.state).total, xpLimpo, 'desfazer a recaída restaura o "dia sem"');
+  assert.equal(E.dayStatus(u.state, E.findMission(u.state, 'tpl-limpo-cigarro'), MON, MON), 'concluida');
+  const bk = E.parseBackup(JSON.stringify(E.makeBackup(r.state)));
+  assert.equal(E.totals(bk.state).total, E.totals(r.state).total, 'backup mantém a anulação');
+});
+
+test('retomada, revisão da semana uma vez só e capítulo com nome e páginas no Grimório', () => {
+  const p = { goals: ['saude'], workDays: [1, 2, 3, 4, 5], onboarded: true };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -30)), p);
+  for (let i = 10; i <= 20; i++) { const d = addDays(MON, -i); s = E.logAction(s, { missionId: 'tpl-agua', day: d, now: at(d, 14), complete: true }).state; }
+  const back = E.comeback(s, MON);
+  assert.equal(back.days, 10); assert.equal(back.m.id, 'tpl-agua'); assert.equal(back.hour, 14);
+  assert.equal(E.comeback({ ...s, comebackSeen: MON }, MON), null);
+  // revisão: domingo revê a semana; depois de fechada não aparece de novo
+  const sun = addDays(MON, 6);
+  s = E.logAction(s, { missionId: 'tpl-fruta', day: addDays(MON, 2), now: at(addDays(MON, 2)) }).state;
+  assert.equal(E.weekReviewDue(s, sun), MON);
+  assert.equal(E.weekReviewDue(s, addDays(sun, 1)), MON, 'segunda ainda pode revisar a semana anterior');
+  assert.equal(E.weekReviewDue(E.finishWeekReview(s, MON, sun), addDays(sun, 1)), null);
+  assert.equal(E.weekReviewDue(s, addDays(MON, 3)), null, 'no meio da semana não pede');
+  // capítulo: nome, conclusão uma vez e página no Grimório com datas reais
+  let c = E.applyPlan(E.emptyState(), E.generatePlan({ goals: ['saude'], obstacles: { hidratacao: ['esquece'] }, workDays: [1, 2, 3, 4, 5] }, MON), { goals: ['saude'], obstacles: { hidratacao: ['esquece'] }, workDays: [1, 2, 3, 4, 5] });
+  c = E.setChallenge(c, MON, { type: 'variedade', a: 'tpl-h-garrafa', b: 'tpl-fruta', n: 1 }, MON);
+  assert.match(E.chapterHint(c, MON).text, /falta/);
+  c = E.logAction(c, { missionId: 'tpl-h-garrafa', day: MON, now: at(MON, 9) }).state;
+  const done = E.logAction(c, { missionId: 'tpl-fruta', day: MON, now: at(MON, 12) });
+  assert.ok(done.reward?.granted); assert.equal(done.state.logs.filter((l) => l.type === 'challenge').length, 1);
+  assert.equal(E.chapterName(done.state, done.state.challenges[MON]), 'Fonte Clara');
+  const page = E.grimoire(done.state).find((e) => e.id === `cap:${MON}`);
+  assert.ok(page && page.logs.length >= 2 && /Cumprido em 1 dia/.test(page.learned.join(' ')));
+  const und = E.undoLog(done.state, done.log.id, MON);
+  assert.equal(und.state.logs.filter((l) => l.type === 'challenge').length, 0, 'corrigir o registro reconcilia o capítulo');
+});
+
+// ---------------------------------------------------------------- cenários de aceite
+
+test('cenário 1: perfil antigo mantém tudo após duas aberturas e duas importações do mesmo backup', () => {
+  const p = { goals: ['massa'], workDays: [1, 2, 3, 4, 5], name: 'Matheus' };
+  let s = E.applyPlan(E.emptyState(), E.generatePlan(p, addDays(MON, -20)), p);
+  s.missions.push(E.makeMission({ id: 'minha', name: 'Violão', xp: 10, attr: 'foco', kind: 'scheduled', days: [2], createdDay: addDays(MON, -20) }));
+  for (let i = 1; i <= 5; i++) s = E.logAction(s, { missionId: 'tpl-agua', day: addDays(MON, -i), now: at(addDays(MON, -i)), complete: true }).state;
+  s.seals = [{ id: 'selo:a', days: 5, day: addDays(MON, -1) }]; s.marcos = ['frame:aco']; s.tier = 1; s.upgraded = 3;
+  const before = E.totals(s);
+  let a = E.upgradeState(E.upgradeState(JSON.parse(JSON.stringify(s))));
+  const bk = JSON.stringify(E.makeBackup(s));
+  for (let i = 0; i < 2; i++) a = E.mergeState(a, E.parseBackup(bk).state).state;
+  assert.deepEqual(E.totals(a), before, 'mesmo XP e atributos');
+  assert.equal(a.logs.length, s.logs.length, 'sem registros duplicados');
+  assert.equal(a.missions.length, s.missions.length);
+  assert.ok(E.findMission(a, 'minha')); assert.equal(a.profile.name, 'Matheus');
+  assert.deepEqual(a.seals, s.seals); assert.deepEqual(a.marcos, s.marcos);
+});
+
+test('cenário 3: dia sem oportunidades planejadas não conta como falha', () => {
+  let s = E.emptyState();
+  s.missions.push(E.makeMission({ id: 'a', activity: 'alimentacao', days: [1, 3, 5], createdDay: '2026-11-01' }));
+  s = E.startQuest(s, 5, MON);
+  s = E.logAction(s, { missionId: 'a', day: MON, now: at(MON) }).state;
+  const tue = addDays(MON, 1); // terça: nada planejado
+  assert.equal(E.dayChecklist(s, tue, tue).length, 0);
+  assert.equal(E.dayStatus(s, s.missions[0], tue, addDays(MON, 2)), null);
+  assert.equal(E.settleQuest(s, addDays(MON, 2)).events.length, 0, 'a quest não expira por um dia sem nada planejado');
+  assert.equal(E.weekStats(s, s.missions[0], MON, addDays(MON, 2)).planned, 1);
+});
+
+test('cenário 6: Disciplina 90/100 no nível 2 + 15 XP → nível 3 com 5/100; total e atributo fecham; toque duplo não soma', () => {
+  let s = E.emptyState();
+  s.logs.push({ id: 'base', day: MON, ts: 1, name: 'Base', attr: 'disciplina', w: { disciplina: 1 }, xp: 190, type: 'legacy' });
+  s.missions.push(E.makeMission({ id: 'd', name: 'Planeje o dia', xp: 15, attr: 'disciplina', kind: 'scheduled', days: [0, 1, 2, 3, 4, 5, 6], createdDay: '2026-11-01' }));
+  assert.deepEqual([E.levelInfo(E.totals(s).byAttr.disciplina).level, E.levelInfo(E.totals(s).byAttr.disciplina).into], [2, 90]);
+  const r = E.logAction(s, { missionId: 'd', day: MON, now: at(MON) });
+  const g = r.gains.attrs.find((x) => x.attr === 'disciplina');
+  assert.equal(g.after - g.before, r.log.xp);
+  const li = E.levelInfo(E.totals(r.state).byAttr.disciplina);
+  assert.equal(li.level, 3); assert.equal(li.into, 190 + r.log.xp - 200);
+  assert.equal(r.gains.total.after - r.gains.total.before, r.gains.attrs.reduce((a, x) => a + x.after - x.before, 0), 'soma dos atributos fecha com o total');
+  assert.equal(E.logAction(r.state, { missionId: 'd', day: MON, now: at(MON) + 200 }).ok, false, 'toque duplo');
+});

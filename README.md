@@ -69,6 +69,12 @@ Aplicativo pessoal de saúde, hábitos e performance, com progressão de RPG. Fe
 - Quem acompanha álcool vê o aviso de cuidado com fontes (MedlinePlus/NIH e CAPS do Ministério da Saúde).
 - **Quando você bebe ou fuma** (3.0.3): só no fim de semana, em festas, em dias específicos, só quando bebe ou todo dia. As missões de álcool e cigarro aparecem só nesses dias, e a pergunta de dificuldade é sobre não beber/fumar nessas ocasiões — sem tom de dependência. O aviso médico só aparece para quem bebe quase todo dia.
 - **Hoje** mostra as missões do dia numa lista só, a de agora primeiro, com o porquê. Hábitos dominados ficam na mesma lista como “já é seu · opcional”.
+- **3.0.8 — sem perder o que você conquistou**: falta não tira XP (perde-se o bônus do dia e a sequência); a quest de sequência expira e recomeça sem custo; dia sem nenhum registro é “sem registro”, não falha. Recaída registrada à noite não apaga a escolha da manhã; só anula o “dia sem” daquele dia, que volta se a recaída for desfeita.
+- **Telas com papel claro**: Hoje (a de agora + duas, Quest e Capítulo numa linha), Missões (plano, Quests e Capítulo), Ficha (evolução, marcos que contam a própria história, Grimório) e Histórico (balanço e padrões observados).
+- **Revisão da semana** uma vez só, no domingo: o que aconteceu, estratégias que você avaliou, esforço de cada missão, ajustes e o próximo Capítulo (com nome: “Fonte Clara”, “Ritmo de Ferro”…). Capítulos concluídos viram páginas do Grimório com datas e ações reais.
+- **Retomada**: depois de dias sem abrir, o Crônica sugere uma ação conhecida no horário em que você costumava fazê-la.
+- **Cartas**: tipo de ação, versão mínima (“colocar um ingrediente na lista”), ações semanais que voltam até serem feitas, justificativa curta (“Você escolheu… e 12:30 cabe no seu tempo livre”), e “Ajustar esta sugestão” com motivo. Perguntas novas: como é o trabalho (sentado, em pé, em movimento); quem dorme de dia (turno) desacelera antes do seu sono, mesmo de manhã.
+- **Estabilidade**: instalação offline atômica (núcleo inteiro ou nada), página e scripts sempre da mesma versão, atualização só quando nenhum painel está aberto (o foco continua), gravação que falha não vira conquista, duas abas se mantêm iguais. Backup exportado como “PRIVADO”.
 - XP, patentes, prazos e emblemas são **regras de jogo**, não recomendações de saúde.
 
 ## Quests, patentes e marcos

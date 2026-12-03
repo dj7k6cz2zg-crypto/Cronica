@@ -368,7 +368,7 @@ await step('Marcar tudo zera a quest diária (+bônus) e o Histórico registra',
 });
 
 await step('Quest: firmar 10 dias, um dia sem zerar faz a quest recomeçar sem custo; aparência só com marco conquistado', async () => {
-  await p.locator('.tabbar [data-v=hoje]').click();
+  await p.locator('.tabbar [data-v=missoes]').click(); // aceitar Quests é em Missões
   await p.locator('[data-act=quest-new]').click();
   await p.locator('#q-len [data-pick="10"]').click();
   await p.locator('[data-act=quest-start]').click();
@@ -376,6 +376,9 @@ await step('Quest: firmar 10 dias, um dia sem zerar faz a quest recomeçar sem c
   let st = await getState(p);
   assert.equal(st.quest.days, 10); assert.equal(st.quest.status, 'active');
   assert.match(await p.locator('.quest-card').innerText(), /de 10 dias/);
+  await p.locator('.tabbar [data-v=hoje]').click();
+  assert.match(await p.locator('.hints').innerText(), /Quest de 10 dias/, 'Hoje mostra só uma linha da quest');
+  assert.equal(await p.locator('#app .quest-card').count(), 0, 'o cartão completo não se repete em Hoje');
   // simula: a quest começou ontem e ontem ficou sem zerar
   const d2 = await p.evaluate(() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   st.quest = { ...st.quest, start: d2, since: d2, checked: d2 };
@@ -387,7 +390,7 @@ await step('Quest: firmar 10 dias, um dia sem zerar faz a quest recomeçar sem c
   while (await p.locator('.levelup').count()) { await p.locator('.levelup').click(); await p.waitForTimeout(300); }
   await p.locator('.tabbar [data-v=ficha]').click();
   assert.ok(await p.locator('.tier-track .cur').count() === 1);
-  await p.locator('.marcos[data-act=looks]').click();
+  await p.locator('.marcos-cta').click();
   assert.ok(await p.locator('.look[data-v=lendario]:disabled').count() === 1, 'moldura bloqueada não pode ser escolhida');
   await p.locator('.sheet-x').click();
   await p.waitForTimeout(300);
@@ -570,6 +573,46 @@ await step('Instalação limpa em /Cronica/ abre offline; atualização espera o
   await q.waitForTimeout(500);
   assert.equal(await q.locator('.timer').count(), 1, 'foco continua depois da atualização');
   assert.match(await q.locator('.timer').innerText(), /Relatório/);
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
+await step('Cenário de terça depois do almoço: salada em um toque, estratégia favorita a um toque; com privacidade e movimento reduzido nada sensível aparece', async () => {
+  const c = await mkctx(); const q = await c.newPage();
+  const errs = []; q.on('pageerror', (e) => errs.push(e.message));
+  await q.goto(URL0);
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    const prof = { onboarded: true, name: 'Matheus', goals: ['saude', 'parar'], priorities: ['alimentacao'], track: { cigarro: true }, when: { cigarro: { mode: 'diario' } },
+      workDays: [0, 1, 2, 3, 4, 5, 6], workStart: '08:00', workEnd: '12:00', obstacles: { alimentacao: ['fora'], tabaco: ['situacao'] }, obstaclesAsked: true };
+    let s = E.applyPlan(E.emptyState(), E.generatePlan(prof), prof);
+    s = E.rateStrategy(s, 'cigarro', 'aguaGas', 'fav');
+    s.settings = { ...s.settings, hideSensitive: true, motion: 'reduce' };
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  });
+  await q.reload(); await q.waitForTimeout(500);
+  while (await q.locator('.levelup').count()) { await q.locator('.levelup').click(); await q.waitForTimeout(200); }
+  assert.ok(await q.evaluate(() => document.documentElement.classList.contains('reduce-motion') || document.body.classList.contains('reduce-motion')), 'movimento reduzido ativo');
+  // estratégia favorita a um toque, na própria linha do "dia sem fumar"
+  const fav = q.locator('.quit-row .chip.fav');
+  assert.match(await fav.innerText(), /água com gás/i);
+  // registrar a almoço/salada em um toque (está na lista de hoje)
+  const before = JSON.parse(await q.evaluate(() => localStorage.getItem('cronica-v2')));
+  const box = q.locator('.cbox[data-id=tpl-a-restaurante]');
+  await box.click();
+  if (await q.locator('[data-act=ask-done]').count()) await q.locator('[data-act=ask-done]').click();
+  await q.waitForTimeout(500);
+  const after = JSON.parse(await q.evaluate(() => localStorage.getItem('cronica-v2')));
+  assert.equal(after.logs.length, before.logs.length + 1);
+  assert.match(await q.locator('#toast-root').innerText(), /XP/, 'o resultado aparece em texto');
+  // escolha de não fumar sem troca: o aviso não expõe o hábito
+  await q.locator('.quit-row [data-act=craving]').click();
+  assert.match(await q.locator('.sheet').innerText(), /Escolhi não fumar/i);
+  await q.locator('.sheet [data-act=quick]').click(); await q.waitForTimeout(400);
+  const toast = await q.locator('#toast-root').innerText();
+  assert.ok(!/fumar|cigarro/i.test(toast), `aviso sem expor: ${toast}`);
+  await q.locator('.tabbar [data-v=historico]').click();
+  assert.ok(!/fumar|cigarro/i.test(await q.locator('.summary-line').allInnerTexts().then((x) => x.join(' '))), 'resumo sem expor');
   assert.deepEqual(errs, []);
   await c.close();
 });

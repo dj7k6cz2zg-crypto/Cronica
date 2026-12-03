@@ -686,3 +686,15 @@ button.seal-badge { background: radial-gradient(circle at 50% 30%, var(--gold-hi
 .when { margin-top: 12px; }
 .when .lbl { font-family: var(--display); font-size: 13px; color: var(--gold); letter-spacing: .04em; margin-bottom: 6px; }
 @media (prefers-reduced-motion: reduce) { .check.swap-in { animation: none; } }
+
+/* ---------- 3.0.7: prioridades, atalhos e revisão da semana ---------- */
+.check.later .name { font-size: 15.5px; }
+.check.later .sub { opacity: .85; }
+.hints { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; color: var(--parch-2); font: inherit; padding: 12px 14px; }
+.hint-line { display: flex; align-items: flex-start; gap: 8px; font-size: 14.5px; line-height: 1.35; }
+.hint-line svg { color: var(--gold); flex: none; margin-top: 2px; }
+.wr-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.wr-row .chips { margin: 0; }
+button.marco { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.patterns { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.patterns p { margin: 4px 0 0; }
