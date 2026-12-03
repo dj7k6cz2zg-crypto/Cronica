@@ -2832,7 +2832,8 @@ export function finishTimer(state0, now = Date.now(), extra = {}) {
   const endTs = t.pausedAt || Math.min(now, t.endsAt);
   if (minutes < 1) { const s = clone(state0); s.timer = null; return { state: s, ok: false, dup: 'curto' }; }
   const detail = { task: t.task, planMin: t.minutes, interruptions: t.interruptions, nextStep: extra.nextStep };
-  const r = logAction(state0, { missionId: t.missionId, timerId: t.id, day: dayKey(new Date(endTs)), now: endTs, minutes, plannedMinutes: t.minutes, meta: { task: t.task }, detail });
+  // o bloco pertence ao dia em que começou (23:40 → 00:10 conta para a noite de ontem)
+  const r = logAction(state0, { missionId: t.missionId, timerId: t.id, day: dayKey(new Date(t.startedAt || endTs)), now: endTs, minutes, plannedMinutes: t.minutes, meta: { task: t.task }, detail });
   const next = r.ok ? r.state : clone(state0);
   next.timer = null;
   return { ...r, state: next };
@@ -3166,7 +3167,13 @@ export function mergeState(cur0, inc, opts = {}) {
   }
   if (inc.weekCards?.length) { const k = new Set((cur.weekCards || []).map((x) => x.ws + x.id)); cur.weekCards = [...(cur.weekCards || []), ...inc.weekCards.filter((x) => !k.has(x.ws + x.id))].slice(-60); }
   if (inc.templates?.length) { const ids = new Set((cur.templates || []).map((t) => t.id)); cur.templates = [...(cur.templates || []), ...inc.templates.filter((t) => !ids.has(t.id))]; }
-  if (inc.prefs && !cur.prefs) cur.prefs = inc.prefs;
+  // decisões e atalhos somam; num conflito, vale o que já está neste aparelho
+  if (inc.prefs) {
+    const p = (cur.prefs ||= {});
+    for (const k of ['suggest', 'defaults']) if (inc.prefs[k]) p[k] = { ...inc.prefs[k], ...(p[k] || {}) };
+    if (inc.prefs.containers?.length) { const n = new Set((p.containers || []).map((c) => c.name)); p.containers = [...(p.containers || []), ...inc.prefs.containers.filter((c) => !n.has(c.name))]; }
+  }
+  for (const [imp, by] of Object.entries(inc.strategyFor || {})) cur.strategyFor = { ...cur.strategyFor, [imp]: { ...by, ...(cur.strategyFor?.[imp] || {}) } };
   if (inc.weekReviews) cur.weekReviews = { ...inc.weekReviews, ...(cur.weekReviews || {}) };
   if (inc.notes) cur.notes = { ...inc.notes, ...(cur.notes || {}) };
   const sealIds = new Set((cur.seals || []).map((x) => x.id));

@@ -1293,3 +1293,27 @@ test('corrigir no Histórico: duração do treino recalcula XP, dia e capítulo,
   const bk = E.parseBackup(JSON.stringify(E.makeBackup(e2.state)));
   assert.equal(bk.state.logs.find((l) => l.id === r.log.id).detail.note, 'outra nota');
 });
+
+test('3.1: foco que passa da meia-noite conta para a noite em que começou; importar duas vezes não duplica nem perde decisões', () => {
+  let s = stateWith(profileB);
+  const foco = s.missions.find((m) => E.familyOf(m) === 'foco');
+  assert.ok(foco);
+  const st = new Date(2026, 11, 2, 23, 40).getTime();
+  s.timer = { id: 't-mn', missionId: foco.id, task: 'Proposta', minutes: 30, startedAt: st, endsAt: st + 30 * 6e4 };
+  const r = E.finishTimer(s, st + 30 * 6e4);
+  assert.equal(r.log.day, '2026-12-02');
+  // backup com modelo, decisão e favorita por ocasião
+  let b = E.saveTemplate(r.state, { family: 'treino', name: 'Costas', groups: ['costas'] }, MON).state;
+  b.prefs = { ...(b.prefs || {}), suggest: { 'refeicao:x': { never: true, text: 'X' } } };
+  b.strategyFor = { cigarro: { festa: 'agua' } };
+  const inc = E.parseBackup(JSON.stringify(E.makeBackup(b))).state;
+  const dev = stateWith(profileA);
+  dev.prefs = { suggest: { 'modelo:y': { never: true, text: 'Y' } } };
+  const once = E.mergeState(dev, inc).state;
+  const twice = E.mergeState(once, inc);
+  assert.equal(twice.added, 0);
+  assert.equal(E.totals(twice.state).total, E.totals(once).total);
+  assert.equal(twice.state.templates.length, once.templates.length);
+  assert.ok(twice.state.prefs.suggest['refeicao:x'].never && twice.state.prefs.suggest['modelo:y'].never, 'decisões dos dois lados');
+  assert.equal(twice.state.strategyFor.cigarro.festa, 'agua');
+});
