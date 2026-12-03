@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.1';
+const VERSION = '3.1.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -570,6 +570,7 @@ function readExercises(sh) {
 const ESFORCO = { leve: 'Leve — dava para conversar', moderada: 'Moderado — falar custava', intensa: 'Intenso — quase sem fôlego' };
 const withGroups = (a) => ['musculacao', 'funcional', 'luta', 'pilates', 'yoga'].includes(a);
 const withKm = (a) => ['corrida', 'caminhada', 'ciclismo', 'natacao'].includes(a);
+const withRegion = (a) => ['mobilidade', 'yoga', 'pilates'].includes(a);
 
 // A ficha de treino: a mesma para "Fiz diferente", "Registrar treino" e corrigir no Histórico.
 function trainingFormHTML(pre, mode) {
@@ -580,7 +581,7 @@ function trainingFormHTML(pre, mode) {
   const g = pre.groups || [];
   return `<div class="tf" data-mode="${mode}" data-activity="${a}" data-cap="${cap}">
     ${mode !== 'edit' && (tpls.length || recent.length) ? `<div class="field"><span>Repetir</span><div class="chips">${tpls.map((t) => `<button class="chip" data-act="tf-use" data-tpl="${t.id}">${ic('scroll', 'sm')} ${esc(t.name)}</button>`).join('')}${recent.map((n) => `<button class="chip" data-act="tf-use" data-name="${esc(n)}">${esc(n)}</button>`).join('')}</div></div>` : ''}
-    ${mode === 'free' ? `<div class="field"><span>Modalidade</span><div class="chips" id="tf-act">${E.EXERCISES.map((k) => `<button class="chip ${k === a ? 'on' : ''}" data-pick="${k}">${ic(E.ACTIVITIES[k].icon, 'sm')} ${E.ACTIVITIES[k].name}</button>`).join('')}</div></div>` : ''}
+    ${mode === 'free' ? `<div class="field"><span>Modalidade</span><div class="chips" id="tf-act">${[...E.EXERCISES, 'outra'].map((k) => `<button class="chip ${k === a ? 'on' : ''}" data-pick="${k}">${ic(E.ACTIVITIES[k].icon, 'sm')} ${E.ACTIVITIES[k].name}</button>`).join('')}</div></div>` : ''}
     <label class="field"><span>Nome (opcional)</span><input class="input" id="tf-name" maxlength="60" value="${esc(pre.name || '')}" placeholder="Ex.: Treino B, Superiores, Futebol de quarta"></label>
     <div class="field tf-groups" ${withGroups(a) ? '' : 'hidden'}><span>Grupos musculares (opcional)</span>
       <div class="chips">${Object.entries(E.MUSCLE_SETS).map(([k, v]) => `<button class="chip quiet" data-act="tf-set" data-v="${k}">${v.label}</button>`).join('')}</div>
@@ -589,11 +590,12 @@ function trainingFormHTML(pre, mode) {
     <div class="field"><span>Duração</span>${chipsHTML('tf-min', [...new Set([...DURATIONS, pre.minutes || 0].filter(Boolean))].sort((x, y) => x - y), pre.minutes || 45, (v) => `${v} min`)}</div>
     <div class="field"><span>Esforço</span><div class="opt-list" id="tf-int">${Object.entries(ESFORCO).map(([k, v]) => `<button class="opt ${k === (pre.intensity || 'moderada') ? 'on' : ''}" data-pick="${k}"><b>${v}</b></button>`).join('')}</div></div>
     ${mode === 'planned' || (mode === 'edit' && pre.as) ? `<div class="field"><span>Como foi</span>${chipsHTML('tf-as', ['changed', 'partial'], pre.as === 'partial' ? 'partial' : 'changed', (v) => E.WORKOUT_AS[v])}</div>` : ''}
-    <details class="more" ${pre.exercises?.length || pre.note || pre.km ? 'open' : ''}><summary>Mais detalhes (exercícios, distância, nota)</summary>
+    <details class="more" ${pre.exercises?.length || pre.note || pre.km != null || pre.region ? 'open' : ''}><summary>Mais detalhes (exercícios, distância, região, nota)</summary>
       <div id="tf-ex">${(pre.exercises?.length ? pre.exercises : [{}]).map(exRow).join('')}</div>
       <button class="btn small quiet" data-act="ex-add">${ic('plus', 'sm')} Exercício</button>
       <datalist id="ex-names">${E.exerciseNames(state).map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
       <div class="tgrid mt-s tf-km" ${withKm(a) ? '' : 'hidden'}>${numIn('tf-km', 'Distância (km)', pre.km != null ? E.fmtNum(pre.km) : '', 'ex.: 5,2')}</div>
+      <label class="field tf-region" ${withRegion(a) ? '' : 'hidden'}><span>Região trabalhada</span><input class="input" id="tf-region" maxlength="40" value="${esc(pre.region || '')}" placeholder="ex.: quadril e ombros"></label>
       <label class="field"><span>Nota</span><textarea class="input" id="tf-note" maxlength="280" rows="2" placeholder="O que vale lembrar desta sessão?">${esc(pre.note || '')}</textarea></label>
     </details>
     ${mode !== 'edit' ? `<button class="chip mt" id="tf-save-tpl">${ic('scroll', 'sm')} Salvar como modelo</button>` : ''}
@@ -608,6 +610,7 @@ function mountTrainingForm(sh, onChange) {
     tf.dataset.activity = a;
     $('.tf-groups', sh).hidden = !withGroups(a);
     if ($('.tf-km', sh)) $('.tf-km', sh).hidden = !withKm(a);
+    if ($('.tf-region', sh)) $('.tf-region', sh).hidden = !withRegion(a);
     const chosen = $$('#tf-g .on', sh).map((b) => b.dataset.pick);
     const sug = E.suggestGroups(readExercises(sh).map((e) => e.name).join(' ')).filter((x) => !chosen.includes(x));
     const p = $('#tf-sug', sh);
@@ -630,7 +633,7 @@ function readTraining(sh) {
   const groups = $$('#tf-g .on', sh).map((b) => b.dataset.pick);
   const activity = tf.dataset.activity;
   const detail = { name: $('#tf-name', sh).value, groups: withGroups(activity) ? groups : [], groupsFrom: groups.length ? tf.dataset.groupsFrom || 'declarado' : undefined,
-    exercises: readExercises(sh), km: $('#tf-km', sh)?.value, note: $('#tf-note', sh).value, template: tf.dataset.template || undefined };
+    exercises: readExercises(sh), km: $('#tf-km', sh)?.value, region: withRegion(activity) ? $('#tf-region', sh)?.value : undefined, note: $('#tf-note', sh).value, template: tf.dataset.template || undefined };
   if ($('#tf-as', sh)) detail.as = picked($('#tf-as', sh));
   return { activity, minutes: Number(picked($('#tf-min', sh))), intensity: picked($('#tf-int', sh)), detail, saveTpl: $('#tf-save-tpl', sh)?.classList.contains('on') };
 }
@@ -653,11 +656,15 @@ function workoutSheet(id) {
   const last = E.lastWithGroups(state, plan.groups, d);
   const key = `w:${id}:${d}`;
   const inName = E.groupsInName(plan.name);
+  // plano sem modelo, mas há um modelo seu com os mesmos grupos ou o mesmo nome: oferecer, sem trocar nada sozinho
+  const same = (a, b) => a.length && a.length === b.length && a.every((x) => b.includes(x));
+  const offer = plan.template ? null : E.templatesOf(state, 'treino').find((t) => (plan.name && t.name.toLowerCase() === plan.name.toLowerCase()) || same(t.groups || [], plan.groups));
   const showGroups = plan.groups.length && !plan.groups.every((g) => inName.includes(g));
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
       ${plan.name || plan.groups.length ? `<div class="gold small">Planejado: ${esc(plan.name || '')}${showGroups ? `${plan.name ? ' · ' : ''}${esc(groupsText(plan.groups))}` : ''}</div>` : ''}</div></div>
     ${plan.items ? `<p class="small muted mt-s">${esc(plan.items).replace(/\n/g, ' · ')}</p>` : ''}
     ${last ? `<button class="link small mt-s" data-act="log-open" data-id="${esc(last.id)}">Último treino marcado como ${esc(groupsText(plan.groups))}: ${fmtDayRel(last.day)}</button>` : ''}
+    ${offer ? `<button class="chip mt-s" data-act="tpl-use" data-tpl="${offer.id}">${ic('scroll', 'sm')} Quer repetir seu modelo “${esc(offer.name)}”?</button>` : ''}
     <div class="btn-row mt" id="w-choice"><button class="btn" data-act="w-plan" data-id="${m.id}">${ic('check')} Concluir como planejado</button><button class="btn ghost" data-act="w-diff" data-id="${m.id}">Fiz diferente</button></div>
     <div id="w-form" hidden>${trainingFormHTML({ activity: m.activity, name: plan.name, groups: plan.groups, minutes: m.minutes, cap: m.minutes, exercises: plan.template?.exercises, as: 'changed' }, 'planned')}
       <div class="sheet-actions"><button class="btn block" data-act="w-save" data-id="${m.id}">${ic('check')} Salvar treino</button></div></div>`, (sh) => {
@@ -781,7 +788,7 @@ function logSheet(id) {
     <p class="small gold">${train && l.minutes ? `${l.minutes} min · ` : ''}${l.xp > 0 ? `+${l.xp} XP` : l.xp < 0 ? `${l.xp} XP` : 'Registrado'}${l.type === 'small' ? ' · versão menor' : ''}${d.planned?.name && d.name !== d.planned.name ? ` · planejado era ${esc(d.planned.name)}` : ''}</p>
     ${summary && !hidden ? `<p class="small mt-s">${esc(summary)}</p>` : ''}
     ${hidden ? '<p class="small muted mt">Detalhes ocultos (Ajustes › Ocultar cigarro e álcool).</p>' : `<div class="section-title"><h2>Detalhar ou corrigir</h2></div>
-      ${train ? trainingFormHTML({ activity: l.activity || m?.activity, name: d.name, groups: d.groups, minutes: l.minutes, intensity: l.intensity, exercises: d.exercises, km: d.km, note: d.note, as: d.as || (d.planned ? 'changed' : undefined) }, 'edit')
+      ${train ? trainingFormHTML({ activity: l.activity || m?.activity, name: d.name, groups: d.groups, minutes: l.minutes, intensity: l.intensity, exercises: d.exercises, km: d.km, region: d.region, note: d.note, as: d.as || (d.planned ? 'changed' : undefined) }, 'edit')
         : `${familyFormHTML(fam, d, m)}<label class="field"><span>Algo que quer lembrar</span><textarea class="input" id="df-note" maxlength="280" rows="2">${esc(d.note || l.meta?.note || '')}</textarea></label>`}
       <div class="sheet-actions"><button class="btn block" data-act="log-save" data-id="${esc(id)}">${ic('check')} Salvar</button></div>
       ${E.canUndo(l, today()) && l.type !== 'swap' ? `<button class="btn block quiet mt" data-act="undo-log" data-id="${esc(id)}">${ic('undo', 'sm')} Desfazer registro</button>` : ''}`}`, (sh) => {
@@ -802,6 +809,7 @@ function detailSummary(l) {
   if (d.groups?.length && !d.groups.every((g) => inName.includes(g))) b.push(groupsText(d.groups));
   if (d.exercises?.length) b.push(d.exercises.map((e) => `${e.name}${e.sets && e.reps ? ` ${E.fmtNum(e.sets)}×${E.fmtNum(e.reps)}` : ''}${e.load != null ? ` ${E.fmtNum(e.load)} ${E.LOAD_UNITS[e.unit] || ''}${e.perHand ? ' por lado' : ''}` : ''}`).join('; '));
   if (d.km != null) b.push(`${E.fmtNum(d.km)} km`);
+  if (d.region) b.push(d.region);
   if (d.occasion) b.push(E.OPTIONS.aguaOcasiao[d.occasion].toLowerCase());
   if (d.filled) b.push('preparou (não conta como beber)');
   if (d.ml) b.push(E.fmtAmount(d.ml, 'ml'));

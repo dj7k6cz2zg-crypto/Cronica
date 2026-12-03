@@ -84,6 +84,7 @@ export const ACTIVITIES = {
   pilates: { name: 'Pilates', icon: 'spine', group: 'exercicio', rate: 0.3, minutes: 50, attrs: { forca: 0.4, vitalidade: 0.4, foco: 0.2 }, why: 'Controle do core, postura e concentração no movimento.' },
   esporte: { name: 'Esporte coletivo', icon: 'ball', group: 'exercicio', rate: 0.35, minutes: 60, attrs: { vitalidade: 0.6, forca: 0.2, foco: 0.2 }, why: 'Condicionamento intermitente e leitura de jogo.' },
   caminhada: { name: 'Caminhada', icon: 'walk', group: 'exercicio', rate: 0.2, minutes: 30, attrs: { vitalidade: 0.8, foco: 0.2 }, why: 'Movimento leve que melhora a disposição e clareia a cabeça.' },
+  outra: { name: 'Outra modalidade', icon: 'pulse', group: 'exercicio', custom: true, rate: 0.3, minutes: 45, attrs: { vitalidade: 0.6, forca: 0.3, foco: 0.1 }, why: 'A modalidade que você pratica, com o nome que você der.' },
   mobilidade: { name: 'Mobilidade', icon: 'flame', group: 'exercicio', rate: 0.25, minutes: 10, attrs: { vitalidade: 0.7, forca: 0.3 }, why: 'Recuperação ativa: amplitude de movimento e menos rigidez.' },
   meditacao: { name: 'Meditação', icon: 'mind', group: 'mente', rate: 0.5, minutes: 10, attrs: { foco: 0.6, vitalidade: 0.4 }, why: 'Treina atenção e reduz a carga de estresse.' },
   leitura: { name: 'Leitura', icon: 'book', group: 'mente', rate: 0.3, minutes: 20, attrs: { inteligencia: 0.5, foco: 0.4, disciplina: 0.1 }, why: 'Conhecimento novo e atenção sustentada longe de telas.' },
@@ -112,7 +113,8 @@ export const ACTIVITIES = {
   autocontrole: { name: 'Plano contra a vontade', icon: 'shield', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Preparar a resposta antes da vontade fortalece a escolha.' },
   tarefa: { name: 'Tarefa pessoal', icon: 'scroll', xp: 8, attrs: { disciplina: 0.7, foco: 0.3 }, why: 'Fechar pendências libera atenção.' },
 };
-export const EXERCISES = Object.keys(ACTIVITIES).filter((k) => ACTIVITIES[k].group === 'exercicio');
+// "Outra modalidade" serve só para registrar (com nome livre); não entra nas perguntas do plano.
+export const EXERCISES = Object.keys(ACTIVITIES).filter((k) => ACTIVITIES[k].group === 'exercicio' && !ACTIVITIES[k].custom);
 export const isTimed = (k) => ACTIVITIES[k]?.rate != null;
 
 // Intensidade percebida da sessão: multiplica o XP de atividades com duração.
@@ -2672,7 +2674,7 @@ export function cleanDetail(d) {
     name: txt(d.name, 60), groups: Array.isArray(d.groups) ? [...new Set(d.groups.filter((g) => MUSCLES[g]))] : undefined,
     groupsFrom: ['declarado', 'plano', 'confirmado'].includes(d.groupsFrom) ? d.groupsFrom : undefined,
     as: WORKOUT_AS[d.as] ? d.as : undefined, rpe: Number.isInteger(d.rpe) && d.rpe >= 0 && d.rpe <= 10 ? d.rpe : undefined,
-    km: parseNum(d.km), exercises: ex, note: txt(d.note, 280), template: typeof d.template === 'string' ? safeId(d.template) : undefined,
+    km: parseNum(d.km), region: txt(d.region, 40), exercises: ex, note: txt(d.note, 280), template: typeof d.template === 'string' ? safeId(d.template) : undefined,
     planned: d.planned && typeof d.planned === 'object' ? prune({ name: txt(d.planned.name, 60), groups: Array.isArray(d.planned.groups) ? d.planned.groups.filter((g) => MUSCLES[g]) : undefined }) : undefined,
     custom: txt(d.custom, 40),
     occasion: okOpt('aguaOcasiao', d.occasion), ml: parseNum(d.ml), container: txt(d.container, 40), filled: d.filled ? true : undefined,

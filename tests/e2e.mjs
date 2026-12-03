@@ -808,6 +808,42 @@ await step('Rascunho só quando há algo escrito; foco pausado não conta o inte
   await c.close();
 });
 
+await step('Modalidade própria, região na mobilidade e convite para repetir o modelo do plano', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const { q, errs } = await matheus(c);
+  // registrar fora do plano com modalidade própria
+  await q.locator('.qbtn[data-act=activity]').click();
+  await q.locator('#tf-act [data-pick=outra]').click();
+  await q.locator('#tf-name').fill('Futebol de quarta');
+  await q.locator('[data-act=activity-save]').click(); await q.waitForTimeout(500);
+  let st = await getStateOf(q);
+  const fut = st.logs.find((l) => l.activity === 'outra');
+  assert.ok(fut && fut.xp > 0 && fut.detail.name === 'Futebol de quarta');
+  // mobilidade mostra região, musculação não
+  await q.locator('.qbtn[data-act=activity]').click();
+  assert.equal(await q.locator('.tf-region').isVisible(), false);
+  await q.locator('#tf-act [data-pick=mobilidade]').click();
+  await q.locator('details.more summary').click();
+  await q.locator('#tf-region').fill('quadril');
+  await q.locator('[data-act=activity-save]').click(); await q.waitForTimeout(500);
+  st = await getStateOf(q);
+  assert.equal(st.logs.find((l) => l.activity === 'mobilidade').detail.region, 'quadril');
+  // um modelo com os mesmos grupos do plano vira convite no treino do dia, sem trocar nada sozinho
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    const s = JSON.parse(localStorage.getItem('cronica-v2'));
+    localStorage.setItem('cronica-v2', JSON.stringify(E.saveTemplate(s, { family: 'treino', name: 'Meu A', groups: ['peito', 'triceps'], exercises: [{ name: 'Supino reto', sets: 4, reps: 8, load: 40, unit: 'kg' }] }).state));
+  });
+  await q.reload(); await q.waitForTimeout(400);
+  await q.locator('.cbox[data-id=tpl-treino]').click();
+  await q.locator('.sheet [data-act=tpl-use]', { hasText: 'Quer repetir seu modelo “Meu A”' }).click(); await q.waitForTimeout(300);
+  assert.equal(await q.locator('#tf-name').inputValue(), 'Meu A');
+  assert.equal(await q.locator('.ex-load').first().inputValue(), '40');
+  assert.equal((await getStateOf(q)).logs.filter((l) => l.missionId === 'tpl-treino').length, 0, 'nada salvo sem confirmar');
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
 await step('Layout em tela pequena (320px) sem rolagem lateral', async () => {
   const c = await mkctx({ viewport: { width: 320, height: 568 } });
   const q = await c.newPage();

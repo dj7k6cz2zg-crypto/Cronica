@@ -1317,3 +1317,13 @@ test('3.1: foco que passa da meia-noite conta para a noite em que começou; impo
   assert.ok(twice.state.prefs.suggest['refeicao:x'].never && twice.state.prefs.suggest['modelo:y'].never, 'decisões dos dois lados');
   assert.equal(twice.state.strategyFor.cigarro.festa, 'agua');
 });
+
+test('3.1: modalidade personalizada só para registrar; região guardada na mobilidade', () => {
+  assert.ok(!E.EXERCISES.includes('outra'), 'não entra nas perguntas do plano');
+  assert.equal(E.familyOf('outra'), 'treino');
+  let s = stateWith(profileA);
+  const r = E.logAction(s, { activity: { key: 'outra', minutes: 60 }, day: MON, now: at(MON, 19), detail: { name: 'Futebol de quarta' } });
+  assert.ok(r.ok && r.log.xp > 0);
+  assert.equal(E.journal(r.state, { family: 'treino' }, MON)[0].detail.name, 'Futebol de quarta');
+  assert.equal(E.cleanDetail({ region: 'quadril e ombros' }).region, 'quadril e ombros');
+});
