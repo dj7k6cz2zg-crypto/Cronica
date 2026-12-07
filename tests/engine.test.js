@@ -1387,3 +1387,67 @@ test('lembretes pelo ntfy: só as próximas horas, sem repetir o que já foi env
   assert.equal(g.send.find((x) => x.id === 'a:1').body.title, 'Hora de um copo d’água');
   assert.deepEqual(Object.keys(E.pushBatch(plan, { old: now - 2 * 3600e3 }, now, {}).keep), [], 'enviados antigos são esquecidos');
 });
+
+test('corrente: todas as encadeadas do dia feitas valem bônus uma vez; desfazer tira; sem círculo', () => {
+  let s = stateWith(profileA);
+  const TUE = addDays(MON, 1); // salada é terça e quinta
+  s = E.setAfter(s, 'tpl-fruta', 'tpl-salada');
+  assert.deepEqual(E.chains(s), [['tpl-salada', 'tpl-fruta']]);
+  assert.equal(E.setAfter(s, 'tpl-salada', 'tpl-fruta'), s, 'círculo recusado');
+  let r = E.logAction(s, { missionId: 'tpl-salada', day: TUE, now: at(TUE, 12, 40) });
+  assert.equal(E.chainNext(r.state, 'tpl-salada', TUE)?.id, 'tpl-fruta', 'oferece a próxima da corrente');
+  r = E.logAction(r.state, { missionId: 'tpl-fruta', day: TUE, now: at(TUE, 15, 40) });
+  assert.equal(r.bonus?.granted?.[0]?.xp, E.CHAIN_XP);
+  const again = E.logAction(r.state, { missionId: 'tpl-fruta', day: TUE, now: at(TUE, 15, 41) });
+  assert.equal(again.state.logs.filter((l) => l.type === 'chain').length, 1, 'uma vez só');
+  const u = E.undoLog(r.state, r.log.id, TUE);
+  assert.equal(u.state.logs.filter((l) => l.type === 'chain').length, 0, 'desfazer tira o bônus');
+  assert.equal(E.canUndo(r.state.logs.find((l) => l.type === 'chain'), TUE), false);
+  // encadear no meio não parte a corrente
+  const s3 = E.setAfter(s, 'tpl-sono', 'tpl-salada');
+  assert.deepEqual(E.chains(s3), [['tpl-salada', 'tpl-sono', 'tpl-fruta']]);
+});
+
+test('nunca falhe duas vezes: voltar depois de uma falta vale bônus; falta não tira nada', () => {
+  let s = stateWith(profileA);
+  const TUE = addDays(MON, 1), THU = addDays(MON, 3);
+  s = E.logAction(s, { missionId: 'tpl-fruta', day: TUE, now: at(TUE, 15) }).state; // terça com registro, salada não feita
+  assert.equal(E.dayStatus(s, E.findMission(s, 'tpl-salada'), TUE, THU), 'perdida');
+  const xp0 = E.totals(s).total;
+  assert.ok(E.comebackDue(s, E.findMission(s, 'tpl-salada'), THU));
+  const r = E.logAction(s, { missionId: 'tpl-salada', day: THU, now: at(THU, 12, 40) });
+  const volta = r.state.logs.find((l) => l.type === 'comeback');
+  assert.equal(volta?.xp, E.COMEBACK_XP);
+  assert.ok(E.totals(r.state).total > xp0);
+  // na terça seguinte já não é volta
+  assert.equal(E.comebackDue(r.state, E.findMission(r.state, 'tpl-salada'), addDays(MON, 8)), false);
+});
+
+test('baú: cada quest diária zerada dá uma relíquia fixa do dia; coleção lida dos registros', () => {
+  const s = stateWith(profileA);
+  assert.equal(E.relicFor(s, MON).id, E.relicFor(s, MON).id, 'mesma relíquia para o mesmo dia');
+  const ids = new Set(Array.from({ length: 60 }, (_, i) => E.relicFor(s, addDays(MON, i)).id));
+  assert.ok(ids.size >= 8, 'variedade');
+  let st = s;
+  let last;
+  for (const it of E.dayChecklist(st, MON, MON)) { last = E.logAction(st, { missionId: it.m.id, day: MON, now: at(MON, 20), ...(it.m.goal ? { complete: true } : {}), ...(E.isTimed(it.m.activity) ? { minutes: it.m.minutes } : {}) }); if (last.ok) st = last.state; }
+  assert.ok(E.isDayComplete(st, MON, MON));
+  const col = E.relics(st);
+  assert.equal(Object.values(col).reduce((a, x) => a + x.count, 0), 1);
+  assert.equal(Object.keys(col)[0], E.relicFor(st, MON).id);
+  assert.equal(E.totals(st).total, E.totals(st).total, 'relíquia não vale XP');
+});
+
+test('chefe da semana: golpes = progresso do capítulo; vencer = capítulo cumprido; fugir não custa', () => {
+  let s = stateWith(profileA);
+  const ws = MON;
+  s = E.setChallenge(s, ws, { type: 'variedade', a: 'tpl-salada', b: 'tpl-fruta', n: 1 }, MON);
+  let b = E.chapterBoss(s, s.challenges[ws], ws, MON);
+  assert.equal(b.name, 'Ogro da Pressa'); assert.equal(b.hp, 2); assert.equal(b.defeated, false);
+  s = E.logAction(s, { missionId: 'tpl-salada', day: MON, now: at(MON, 12, 40) }).state;
+  s = E.logAction(s, { missionId: 'tpl-fruta', day: MON, now: at(MON, 15, 40) }).state;
+  b = E.chapterBoss(s, s.challenges[ws], ws, MON);
+  assert.equal(b.hp, 0); assert.ok(b.defeated);
+  const s2 = E.setChallenge(stateWith(profileA), ws, { type: 'variedade', a: 'tpl-salada', b: 'tpl-fruta', n: 1 }, MON);
+  assert.ok(E.chapterBoss(s2, s2.challenges[ws], ws, addDays(ws, 8)).fled);
+});

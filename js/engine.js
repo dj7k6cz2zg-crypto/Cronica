@@ -429,6 +429,7 @@ export function makeMission(o) {
   if (o.legacy) m.legacy = o.legacy;
   if (TRAILS[o.trail]) m.trail = o.trail;
   if (CARD[o.card]) m.card = o.card;
+  if (typeof o.after === 'string' && o.after && o.after !== m.id) m.after = safeId(o.after);
   if (o.maintenance) m.maintenance = true;
   if (o.maintenance && o.keepByOb) m.keepByOb = true;
   if (Number.isInteger(o.stage) && o.stage > 0 && o.stage < 4) m.stage = o.stage;
@@ -762,12 +763,13 @@ export function logAction(state0, opts) {
   }
 
   if (log?.detail?.ml) for (const w of state.missions.filter((x) => x.status === 'active' && x.goal?.unit === 'ml' && x.activity === 'hidratacao' && x.id !== log.missionId)) reconcileGoal(state, w, day, now);
+  const bonus = reconcileBonuses(state, day, now);
   const dayDone = reconcileDay(state, day, now);
   const reward = reconcileChallenges(state, day);
   const quest = day === dayKey(new Date(now)) ? reconcileQuest(state, day) : null;
   const after = snapshot(state);
   const finalLog = state.logs.find((l) => l.id === log.id);
-  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone, quest, voided };
+  return { state, ok: true, log: finalLog, gains: gainsBetween(before, after), reward, dayDone, quest, voided, bonus, relic: dayDone?.granted ? relicFor(state, day) : null };
 }
 
 // Mantém a conclusão de uma meta com contador coerente com o total registrado.
@@ -794,6 +796,7 @@ export function isDayComplete(state, day, today = dayKey()) {
   return zeroed(dayChecklist(state, day, today));
 }
 function reconcileDay(state, day, now = Date.now()) {
+  reconcileBonuses(state, day, now);
   const id = `dia:${day}`;
   const items = dayChecklist(state, day, day);
   const has = state.logs.some((l) => l.id === id);
@@ -810,8 +813,160 @@ function reconcileDay(state, day, now = Date.now()) {
   return null;
 }
 
+// ---------------------------------------------------------------- corrente e "dia de volta"
+// Regras de jogo, decididas aqui (nunca pela pessoa):
+// • Corrente: missões encadeadas ("depois de X, faço Y"). No dia em que todas as da corrente
+//   marcadas para aquele dia são feitas (2+), a corrente vale um bônus.
+// • Nunca falhe duas vezes: fazer a missão na primeira vez depois de uma falta vale um bônus de
+//   retorno. Recomeçar é a jogada que mais conta; a falta em si não tira nada.
+export const CHAIN_XP = 5;
+export const COMEBACK_XP = 5;
+const DONE_TYPES = new Set(['complete', 'small']);
+const doneOn = (state, mid, day) => state.logs.some((l) => l.missionId === mid && l.day === day && DONE_TYPES.has(l.type));
+
+/** Correntes: listas de missões ativas na ordem (raiz primeiro). Uma missão está em uma corrente só. */
+export function chains(state) {
+  const act = state.missions.filter((m) => m.status === 'active' && !m.impulse && !m.quit);
+  const byId = new Map(act.map((m) => [m.id, m]));
+  const next = new Map();
+  for (const m of act) if (m.after && byId.has(m.after) && m.after !== m.id && !next.has(m.after)) next.set(m.after, m.id);
+  const out = [];
+  for (const m of act) {
+    if (m.after && byId.has(m.after)) continue; // não é raiz
+    if (!next.has(m.id)) continue; // sozinha não é corrente
+    const list = [m.id];
+    for (let x = next.get(m.id); x && !list.includes(x); x = next.get(x)) list.push(x);
+    out.push(list);
+  }
+  return out;
+}
+export const chainOf = (state, mid) => chains(state).find((c) => c.includes(mid)) || null;
+/** Encadeia `mid` depois de `afterId` (null desfaz). Não deixa fechar um círculo. */
+export function setAfter(state0, mid, afterId) {
+  const state = clone(state0);
+  const m = findMission(state, mid);
+  if (!m) return state0;
+  if (!afterId) { delete m.after; return state; }
+  for (let x = afterId, n = 0; x && n < 50; x = findMission(state, x)?.after, n++) if (x === mid) return state0; // círculo
+  // quem já vinha depois de `afterId` passa a vir depois de `mid` (a corrente não se parte)
+  for (const o of state.missions) if (o.after === afterId && o.id !== mid) o.after = mid;
+  m.after = afterId;
+  return state;
+}
+/** Próxima missão da corrente que ainda falta hoje (para oferecer logo depois de concluir). */
+export function chainNext(state, mid, day) {
+  const c = chainOf(state, mid);
+  if (!c) return null;
+  const i = c.indexOf(mid);
+  for (const id of c.slice(i + 1)) { const m = findMission(state, id); if (m && isScheduled(state, m, day) && !doneOn(state, id, day)) return m; }
+  return null;
+}
+/** A missão foi perdida da última vez que estava marcada? (então fazê-la agora é "dia de volta") */
+export function comebackDue(state, m, day) {
+  if (!m || m.kind !== 'scheduled' || m.maintenance || m.quit || m.impulse) return false;
+  for (let i = 1; i <= 14; i++) {
+    const d = addDays(day, -i);
+    if (d < (m.createdDay || d)) return false;
+    if (!isScheduled(state, m, d)) continue;
+    return dayStatus(state, m, d, day) === 'perdida';
+  }
+  return false;
+}
+function reconcileBonuses(state, day, now = Date.now()) {
+  const want = new Map();
+  for (const c of chains(state)) {
+    const ms = c.map((id) => findMission(state, id)).filter((m) => m && isScheduled(state, m, day));
+    if (ms.length >= 2 && ms.every((m) => doneOn(state, m.id, day))) {
+      const w = {};
+      for (const m of ms) for (const [k, v] of Object.entries(weightsOf(m))) w[k] = (w[k] || 0) + v / ms.length;
+      want.set(`corrente:${c[0]}:${day}`, { name: `Corrente completa: ${ms.map((m) => m.name).join(' → ')}`, w, xp: CHAIN_XP, type: 'chain' });
+    }
+  }
+  for (const m of state.missions) {
+    if (!doneOn(state, m.id, day) || !comebackDue(state, m, day)) continue;
+    const w = weightsOf(m);
+    want.set(`volta:${m.id}:${day}`, { name: `De volta: ${m.name}`, w, xp: COMEBACK_XP, type: 'comeback', missionRef: m.id });
+  }
+  const granted = [], revoked = [];
+  state.logs = state.logs.filter((l) => {
+    if ((l.type === 'chain' || l.type === 'comeback') && l.day === day && !want.has(l.id)) { revoked.push(l); return false; }
+    return true;
+  });
+  for (const [id, x] of want) {
+    if (state.logs.some((l) => l.id === id)) continue;
+    const log = { id, day, ts: now + 1, name: x.name, w: x.w, attr: primaryAttr(x.w), xp: x.xp, type: x.type, missionId: null, ...(x.missionRef ? { ref: x.missionRef } : {}) };
+    state.logs.push(log); granted.push(log);
+  }
+  return granted.length || revoked.length ? { granted, revoked } : null;
+}
+
+// ---------------------------------------------------------------- baú e relíquias
+// Cada Quest diária zerada abre um baú com uma relíquia (só coleção e visual, nunca XP).
+// O sorteio depende do dia: desfazer e refazer não troca o prêmio. A coleção é lida dos
+// próprios registros "Quest diária zerada", então desfazer, corrigir e importar ficam coerentes.
+export const RARITY = { comum: { name: 'Comum', w: 60 }, rara: { name: 'Rara', w: 28 }, epica: { name: 'Épica', w: 10 }, lendaria: { name: 'Lendária', w: 2 } };
+export const RELICS = [
+  { id: 'gota', name: 'Gota de orvalho', icon: 'drop', r: 'comum', lore: 'Colhida antes do sol. Lembra que o pequeno, repetido, enche o cálice.' },
+  { id: 'folha', name: 'Folha do carvalho', icon: 'leaf', r: 'comum', lore: 'Caiu de uma árvore que cresceu um anel por ano.' },
+  { id: 'pena', name: 'Pena de escriba', icon: 'feather', r: 'comum', lore: 'Escreve sozinha o que você fez — nunca o que deixou de fazer.' },
+  { id: 'moeda', name: 'Moeda antiga', icon: 'coin', r: 'comum', lore: 'Cunhada por um reino que poupava um pouco todo dia.' },
+  { id: 'vela', name: 'Vela de vigília', icon: 'flame', r: 'comum', lore: 'Queima devagar e até o fim.' },
+  { id: 'mapa', name: 'Mapa rasgado', icon: 'map', r: 'comum', lore: 'Falta um pedaço; o caminho continua mesmo assim.' },
+  { id: 'pergaminho', name: 'Pergaminho selado', icon: 'scroll', r: 'comum', lore: 'Dentro, uma lista curta. Só o essencial.' },
+  { id: 'onda', name: 'Concha das marés', icon: 'wave', r: 'comum', lore: 'Encostada ao ouvido, soa como ritmo.' },
+  { id: 'ampulheta', name: 'Ampulheta de areia fina', icon: 'hourglass', r: 'rara', lore: 'Vira sozinha a cada 25 minutos de foco.' },
+  { id: 'bussola', name: 'Bússola do andarilho', icon: 'compass', r: 'rara', lore: 'Não aponta o norte; aponta a próxima ação.' },
+  { id: 'lua', name: 'Pedra da lua', icon: 'moon', r: 'rara', lore: 'Brilha mais nas noites em que se dorme cedo.' },
+  { id: 'livro', name: 'Tomo sem fim', icon: 'book', r: 'rara', lore: 'Sempre há mais uma página.' },
+  { id: 'elo', name: 'Elo de corrente', icon: 'link', r: 'rara', lore: 'Sozinho é pouco; com os outros, segura um portão.' },
+  { id: 'sol', name: 'Disco solar', icon: 'sun', r: 'rara', lore: 'Guarda a primeira luz de uma manhã bem começada.' },
+  { id: 'lotus', name: 'Lótus de jade', icon: 'lotus', r: 'epica', lore: 'Floresce no meio da bagunça.' },
+  { id: 'escudo', name: 'Escudo do recomeço', icon: 'shield', r: 'epica', lore: 'Amassado de mil quedas, nunca partido.' },
+  { id: 'lamina', name: 'Lâmina afiada', icon: 'blade', r: 'epica', lore: 'Corta a distração em duas.' },
+  { id: 'olho', name: 'Olho do vidente', icon: 'eye', r: 'epica', lore: 'Vê os padrões que você ainda não notou.' },
+  { id: 'fenix', name: 'Pluma de fênix', icon: 'phoenix', r: 'lendaria', lore: 'Renasce toda vez que você volta.' },
+  { id: 'coroa', name: 'Coroa do hábito', icon: 'crown', r: 'lendaria', lore: 'Pesa nada; é feita de dias comuns.' },
+];
+export const RELIC = Object.fromEntries(RELICS.map((x) => [x.id, x]));
+/** Relíquia do baú de um dia (sempre a mesma para aquele dia e aquela jornada). */
+export function relicFor(state, day) {
+  const seed = parseInt(hash(`${day}|${state.createdAt || 0}`), 36) || 0;
+  let roll = seed % 100;
+  let rar = 'comum';
+  for (const [k, v] of Object.entries(RARITY)) { if (roll < v.w) { rar = k; break; } roll -= v.w; }
+  const pool = RELICS.filter((x) => x.r === rar);
+  return pool[Math.floor(seed / 100) % pool.length];
+}
+/** Coleção: { id: { relic, count, first, last } } a partir dos dias zerados. */
+export function relics(state) {
+  const out = {};
+  const days = state.logs.filter((l) => l.type === 'day' && l.id === `dia:${l.day}`).map((l) => l.day).sort();
+  for (const d of days) {
+    const r = relicFor(state, d);
+    const x = (out[r.id] ||= { relic: r, count: 0, first: d });
+    x.count++; x.last = d;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- chefe da semana
+// O Capítulo da semana é uma batalha: cada ação que conta é um golpe. Vencer dá o que o capítulo
+// já dá (XP e página no Grimório); perder não custa nada — o chefe só foge no fim da semana.
+const BOSS = {
+  hidratacao: ['Golem da Sede', 'drop'], alimentacao: ['Ogro da Pressa', 'leaf'], movimento: ['Serpente do Sofá', 'walk'], treino: ['Titã da Inércia', 'dumbbell'],
+  sono: ['Espectro da Madrugada', 'moon'], foco: ['Hidra da Distração', 'mind'], tabaco: ['Sombra do Velho Hábito', 'shield'], alcool: ['Sombra do Velho Hábito', 'shield'],
+};
+export function chapterBoss(state, c, ws, today = dayKey()) {
+  if (!c) return null;
+  const p = challengeProgress(state, c, ws);
+  const a = findMission(state, c.a), b = findMission(state, c.b);
+  const [name, icon] = c.type === 'retomada' ? ['Dragão do Recomeço', 'phoenix'] : BOSS[trailOf(a)] || BOSS[trailOf(b)] || ['Dragão da Preguiça', 'flame'];
+  const fled = !p.done && today > addDays(ws, 6);
+  return { name, icon, max: p.goal, hits: p.value, hp: p.goal - p.value, defeated: p.done, fled };
+}
+
 // Faltas, quebras, bônus e selos são decididos pelo app; recaída só se desfaz no mesmo dia.
-export const canUndo = (l, today = dayKey()) => !!l && !['penalty', 'day', 'quest', 'challenge'].includes(l.type) && (l.type !== 'relapse' || l.day === today);
+export const canUndo = (l, today = dayKey()) => !!l && !['penalty', 'day', 'quest', 'challenge', 'chain', 'comeback'].includes(l.type) && (l.type !== 'relapse' || l.day === today);
 export function undoLog(state0, id, today = dayKey()) {
   const state = clone(state0);
   const i = state.logs.findIndex((l) => l.id === id);
@@ -1420,10 +1575,11 @@ export function chapterHint(state, today = dayKey()) {
   if (!c) return null;
   const p = challengeProgress(state, c, ws);
   const name = chapterName(state, c);
-  if (p.done) return { name, done: true, text: `Capítulo “${name}” concluído nesta semana.` };
+  const boss = chapterBoss(state, c, ws, today);
+  if (p.done) return { name, boss, done: true, text: `${boss.name} derrotado: capítulo “${name}” concluído.` };
   const part = p.parts.find((x) => x.v < x.n);
   const what = part?.mid ? `“${findMission(state, part.mid)?.name || ''}”` : part?.label || 'ações';
-  return { name, done: false, text: `Capítulo “${name}”: falta${part.n - part.v > 1 ? 'm' : ''} ${part.n - part.v} × ${what}.` };
+  return { name, boss, done: false, text: `${boss.name} (${boss.hp} de vida): falta${part.n - part.v > 1 ? 'm' : ''} ${part.n - part.v} × ${what}.` };
 }
 
 export function challengeText(state, c) {
@@ -3073,7 +3229,7 @@ export function notOnWorkdays(state0, mid) {
 
 // ---------------------------------------------------------------- backup, validação e migração
 
-const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap', 'penalty', 'relapse', 'quest']);
+const LOG_TYPES = new Set(['complete', 'small', 'trigger', 'extra', 'habit', 'focus', 'free', 'challenge', 'legacy', 'activity', 'progress', 'day', 'swap', 'penalty', 'relapse', 'quest', 'chain', 'comeback']);
 
 function cleanLog(l, warn) {
   if (!l || typeof l !== 'object') return null;

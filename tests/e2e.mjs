@@ -847,6 +847,71 @@ await step('Modalidade própria, região na mobilidade e convite para repetir o 
   await c.close();
 });
 
+await step('Corrente, chefe do capítulo e baú com relíquia', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const { q, errs } = await matheus(c);
+  // encadear "Desacelere" depois de "fruta" pelo detalhe da missão
+  await q.locator('.check .body[data-id=tpl-sono]').click();
+  await q.locator('.sheet [data-act=chain-set][data-after=tpl-fruta]').click(); await q.waitForTimeout(400);
+  assert.match(await q.locator('.sheet .chain-box').innerText(), /fruta → Desacelere/);
+  assert.equal((await getStateOf(q)).missions.find((m) => m.id === 'tpl-sono').after, 'tpl-fruta');
+  await q.locator('.sheet .sheet-x').click();
+  await q.waitForTimeout(400);
+  const order = await q.locator('.checklist-card .check .body').evaluateAll((els) => els.map((e) => e.dataset.id));
+  assert.equal(order.indexOf('tpl-sono'), order.indexOf('tpl-fruta') + 1, 'a próxima da corrente vem logo abaixo');
+  assert.match(await q.locator('.check .body[data-id=tpl-sono]').innerText(), /depois de Coma pelo menos 1 fruta/);
+  // concluir a primeira oferece a próxima; concluir a próxima dá o bônus
+  await q.locator('.cbox[data-id=tpl-fruta]').click(); await q.waitForTimeout(500);
+  await q.locator('.toast [data-act=mission-menu][data-id=tpl-sono]').click(); await q.waitForTimeout(300);
+  await q.locator('.sheet [data-act=complete][data-id=tpl-sono]').click(); await q.waitForTimeout(600);
+  assert.match(await q.locator('.toast').innerText(), /Corrente completa · \+5 XP/);
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/e2e-corrente.png' });
+  let st = await getStateOf(q);
+  assert.equal(st.logs.filter((l) => l.type === 'chain').length, 1);
+  // chefe do capítulo em Missões
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js'); const U = await import('./js/util.js');
+    const s = JSON.parse(localStorage.getItem('cronica-v2'));
+    const d = U.dayKey();
+    localStorage.setItem('cronica-v2', JSON.stringify(E.setChallenge(s, U.weekStart(d), { type: 'variedade', a: 'tpl-salada', b: 'tpl-fruta', n: 1 }, d)));
+  });
+  await q.reload(); await q.waitForTimeout(400);
+  assert.match(await q.locator('.card.hints').innerText(), /Ogro da Pressa/);
+  await q.locator('[data-act=tab][data-v=missoes]').first().click(); await q.waitForTimeout(300);
+  assert.match(await q.locator('.boss').innerText(), /Ogro da Pressa[\s\S]*1 de 2 de vida/);
+  // baú: zerar a quest diária abre um baú com relíquia, que entra na coleção da Ficha
+  await q.evaluate(async () => {
+    const E = await import('./js/engine.js');
+    let s = JSON.parse(localStorage.getItem('cronica-v2'));
+    const d = (await import('./js/util.js')).dayKey();
+    for (const it of E.dayChecklist(s, d, d)) {
+      if (it.m.id === 'tpl-salada' || it.status === 'concluida') continue;
+      const r = E.logAction(s, { missionId: it.m.id, day: d, now: Date.now(), ...(it.m.goal ? { complete: true } : {}), ...(E.isTimed(it.m.activity) ? { minutes: it.m.minutes } : {}) });
+      if (r.ok) s = r.state;
+    }
+    localStorage.setItem('cronica-v2', JSON.stringify(s));
+  });
+  await q.reload(); await q.waitForTimeout(400);
+  await q.locator('[data-act=tab][data-v=hoje]').first().click().catch(() => {}); await q.waitForTimeout(300);
+  await q.locator('.cbox[data-id=tpl-salada]').click();
+  let seen = '';
+  for (let i = 0; i < 12 && !/Baú aberto/.test(seen); i++) {
+    await q.waitForTimeout(400);
+    const lv = q.locator('.levelup:not(.out)');
+    if (await lv.count()) { seen = await lv.first().innerText(); if (!/Baú aberto/.test(seen)) await lv.first().click().catch(() => {}); }
+  }
+  assert.match(seen, /Baú aberto: .+/);
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/e2e-bau.png' });
+  await q.locator('.levelup:not(.out)').first().click().catch(() => {});
+  await q.waitForTimeout(500);
+  await q.locator('[data-act=tab][data-v=ficha]').first().click(); await q.waitForTimeout(400);
+  assert.match(await q.locator('.section-title', { hasText: 'Relíquias' }).innerText(), /Relíquias · 1\/20/i);
+  await q.locator('.relic:not(.locked)').first().click(); await q.waitForTimeout(300);
+  assert.match(await q.locator('.sheet').innerText(), /Encontrada em/);
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
 await step('Lembretes: Android recebe a agenda e o que foi feito sai; iPhone vai para o Calendário', async () => {
   // Android (APK simulado): a ponte guarda o que o Crônica manda
   const c = await mkctx({ viewport: { width: 375, height: 667 } });

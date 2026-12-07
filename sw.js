@@ -1,6 +1,6 @@
 // Service worker do Crônica: guarda o Crônica para uso offline depois do primeiro carregamento.
 // Ao publicar uma nova versão, `npm run versao` muda VERSION e renova o cache.
-const VERSION = 'cronica-3.1.8';
+const VERSION = 'cronica-3.1.9';
 // Núcleo: sem qualquer um destes, a versão nova não é instalada (a anterior continua inteira).
 const CORE = [
   './',

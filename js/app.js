@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.8';
+const VERSION = '3.1.9';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -200,6 +200,9 @@ function missionSub(m, d, status) {
   bits.push(xpChips(m));
   const s = E.streak(state, m, d);
   if (s >= 2) bits.push(`<span>${ic('flame', 'sm')} ${s}</span>`);
+  const prev = m.after && E.chainOf(state, m.id) ? E.findMission(state, m.after) : null;
+  if (prev) bits.push(`<span>${ic('link', 'sm')} depois de ${esc(shortName(prev))}</span>`);
+  if ((status === 'pendente' || status === 'parcial') && E.comebackDue(state, m, d)) bits.push(`<span class="gold">${ic('phoenix', 'sm')} de volta · +${E.COMEBACK_XP} XP</span>`);
   return bits.join('');
 }
 
@@ -267,7 +270,7 @@ function viewHoje() {
   const wc = trial || back || wr || off || sg ? null : E.weeklyCard(state, d); // um convite por vez
   // Uma lista só: a de agora primeiro (com o porquê), depois as próximas, as feitas e as opcionais.
   const isDone = (it) => it.status === 'concluida' || it.status === 'menor' || it.status === 'recaida';
-  const pending = [f.main, ...f.second, ...f.rest.filter((it) => !isDone(it))].filter(Boolean);
+  const pending = chainOrder([f.main, ...f.second, ...f.rest.filter((it) => !isDone(it))].filter(Boolean));
   const quitOpen = f.quit.filter((it) => !isDone(it)), quitDone = f.quit.filter(isDone);
   const rows = [
     ...pending.map((it, i) => checkRow(it, d, it === f.main, i >= 3)),
@@ -289,6 +292,18 @@ function viewHoje() {
   const hints = [questHint(d), E.chapterHint(state, d)?.text].filter(Boolean);
   if (hints.length) html += `<button class="card hints" data-act="tab" data-v="missoes">${hints.map((t) => `<span class="hint-line">${ic('flame', 'sm')} ${esc(t)}</span>`).join('')}</button>`;
   return html;
+}
+
+// Corrente: quem vem "depois de" outra pendente aparece logo abaixo dela (a de agora continua primeiro).
+function chainOrder(list) {
+  const ids = new Set(list.map((it) => it.m.id));
+  const kids = new Map();
+  for (const it of list) if (it.m.after && ids.has(it.m.after) && it !== list[0]) kids.set(it.m.after, it);
+  const out = [], seen = new Set();
+  const put = (it) => { if (!it || seen.has(it)) return; seen.add(it); out.push(it); put(kids.get(it.m.id)); };
+  for (const it of list) if (!(it !== list[0] && it.m.after && ids.has(it.m.after))) put(it);
+  for (const it of list) put(it);
+  return out;
 }
 
 function questHint(d) {
@@ -475,9 +490,17 @@ function challengeCard(d, withEdit = false) {
   return `<div class="section-title"><h2>Capítulo da semana</h2></div><section class="card ornate">
     <div class="row">${ic(E.CHALLENGE_TYPES[c.type].icon, 'lg')}<div class="grow"><h3>${E.CHALLENGE_TYPES[c.type].name} ${p.done ? '<span class="st concluida">Cumprido</span>' : ''}</h3>
     <p class="small">${esc(E.challengeText(state, c))}</p></div></div>
-    <div class="bar mt"><i style="width:${(p.value / p.goal) * 100}%"></i></div>
+    ${bossHTML(E.chapterBoss(state, c, ws, d))}
     <div class="row small mt-s"><span class="grow muted">${p.parts.map((x) => `${lbl(x)}: ${Math.min(x.v, x.n)}/${x.n}`).join(' · ')}</span><span class="gold">+${E.CHALLENGE_XP} XP</span></div>
     ${withEdit ? `<button class="btn small ghost mt" data-act="ch-edit">Alterar</button>` : ''}</section>`;
+}
+
+// Chefe do capítulo: cada ação que conta é um golpe. Se a semana acabar antes, ele só foge.
+function bossHTML(b) {
+  if (!b) return '';
+  const state_ = b.defeated ? 'Derrotado!' : b.fled ? 'Fugiu — sem custo' : `${b.hp} de ${b.max} de vida`;
+  return `<div class="boss mt ${b.defeated ? 'down' : ''}"><span class="seal sm">${ic(b.icon, 'sm')}</span><div class="grow"><div class="row small"><b class="grow">${esc(b.name)}</b><span class="${b.defeated ? 'gold' : 'muted'}">${state_}</span></div>
+    <div class="bar hp mt-s"><i style="width:${b.max ? (b.hp / b.max) * 100 : 0}%"></i></div></div></div>`;
 }
 
 // ------------------------------------------------------------------ quest de sequência
@@ -1073,7 +1096,10 @@ async function gainToast(r, opts = {}) {
     acts.push(`<button class="chip" data-act="toast-undo" data-id="${esc(log.id)}">${ic('undo', 'sm')} Desfazer</button>`);
     if (log.swap && log.impulse) acts.push(...[['helped', 'Ajudou'], ['indif', 'Indiferente'], ['not', 'Não ajudou'], ['fav', log.meta?.context?.[0] && E.OPTIONS.vontadeOcasiao[log.meta.context[0]] ? `★ Favorita ${E.OPTIONS.vontadeOcasiao[log.meta.context[0]].toLowerCase()}` : '★ Favorita']].map(([v, l]) => `<button class="chip" data-act="rate-swap" data-imp="${log.impulse}" data-swap="${esc(log.swap)}" data-ctx="${esc(log.meta?.context?.[0] || '')}" data-v="${v}">${l}</button>`));
     else if (log.missionId && log.type !== 'relapse' && log.type !== 'habit' && log.type !== 'progress' && !isHiddenLog(log)) acts.push(`<button class="chip" data-act="log-open" data-id="${esc(log.id)}">${ic('feather', 'sm')} Detalhar</button>`);
+    const nx = log.missionId && log.type !== 'relapse' ? E.chainNext(state, log.missionId, log.day) : null;
+    if (nx) acts.unshift(`<button class="chip on" data-act="mission-menu" data-id="${nx.id}">${ic('link', 'sm')} Agora: ${esc(shortName(nx))}</button>`);
   }
+  const bonus = (r.bonus?.granted || []).map((b) => `<div class="small gold">${ic(b.type === 'chain' ? 'link' : 'phoenix', 'sm')} ${b.type === 'chain' ? 'Corrente completa' : 'De volta depois de uma falta'} · +${b.xp} XP</div>`).join('');
   const li = E.levelInfo(main.before);
   const name = isHiddenLog(log) ? 'Escolha de disciplina' : log.name;
   const head = opts.undo ? `Desfeito${delta ? ` · ${delta > 0 ? '+' : ''}${delta} XP` : ''}` : log.type === 'relapse' ? 'Registrado com honestidade · 0 XP' : delta > 0 ? `<span id="toast-xp">+0</span> XP` : delta < 0 ? `<span class="neg">${delta} XP</span>` : 'Registrado · sem XP extra hoje';
@@ -1081,7 +1107,7 @@ async function gainToast(r, opts = {}) {
       <div class="grow"><div class="gain">${opts.title ? esc(opts.title) + ' · ' : ''}${head}</div>
       <div class="small muted">${esc(name)}</div></div>
       <span class="lv" id="toast-lv">Nv ${li.level} · ${li.into}/100</span></div>
-    ${split ? `<div class="split">${esc(split)}</div>` : ''}
+    ${bonus}${split ? `<div class="split">${esc(split)}</div>` : ''}
     <button class="bar toast-bar" data-act="attr" data-a="${esc(main.attr)}" aria-label="O que fez ${esc(E.attrName(main.attr, state))} subir"><i id="toast-bar" style="width:${li.pct * 100}%"></i></button>
     ${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}`, 7500);
   if (delta > 0 && !opts.undo) A.countUp($('#toast-xp', t), 0, delta, 650, (v) => `+${v}`);
@@ -1101,6 +1127,10 @@ async function gainToast(r, opts = {}) {
   }
   if (r.reward?.revoked && seq === toastSeq) setTimeout(() => toastText('A recompensa do capítulo saiu porque a meta deixou de estar cumprida.'), 400);
   if (r.dayDone?.granted && seq === toastSeq) await A.levelUp('Quest diária zerada!', { level: '✓', text: `+${r.dayDone.granted.xp} XP · ${splitText(r.dayDone.granted.xp, r.dayDone.granted.w)}${state.quest?.status === 'active' ? ` · Quest: ${E.questProgress(state, state.quest, today())}/${state.quest.days} dias` : ''}` });
+  if (r.dayDone?.granted && r.relic && seq === toastSeq) {
+    const n = E.relics(state)[r.relic.id]?.count || 1;
+    await A.levelUp(`Baú aberto: ${r.relic.name}`, { icon: r.relic.icon, text: `${E.RARITY[r.relic.r].name}${n > 1 ? ` · você já tem ${n}` : ' · nova na coleção'} — ${r.relic.lore}` });
+  }
   if (r.dayDone?.revoked && seq === toastSeq) setTimeout(() => toastText('Quest diária incompleta de novo: o bônus saiu.'), 300);
   if (r.quest?.done) await A.levelUp(`Quest de ${r.quest.done.days} dias concluída!`, { level: r.quest.done.days, text: `Selo de ${r.quest.done.days} dias conquistado · +${r.quest.log.xp} XP` });
   if (r.quest?.undone) setTimeout(() => toastText('A quest voltou a ficar em andamento: o selo saiu.'), 300);
@@ -1314,6 +1344,7 @@ function missionMenu(id) {
   const mx = m.kind === 'scheduled' && !m.impulse && !m.quit ? E.mastery(state, m, d) : null;
   const domBox = mx ? `<div class="dom mt"><div class="kicker">Domínio do hábito</div>${stageTrack(mx.stage)}<p class="tiny muted mt-s">${esc(E.STAGES[mx.stage].hint)} · ${mx.done} de ${mx.planned} nas últimas semanas</p></div>` : '';
   const alts = m.status === 'active' && m.id.startsWith('tpl-') ? E.swapCards(state, m) : [];
+  const chainBox = m.status === 'active' && m.kind === 'scheduled' && !m.impulse && !m.quit ? chainHTML(m) : '';
   const cardActs = m.status === 'active' && m.id.startsWith('tpl-') && !m.impulse && !m.quit && !mk2
     ? `<button class="btn block quiet mt" data-act="adjust" data-id="${m.id}">Ajustar esta sugestão</button>` : '';
   openSheet(`<div class="row"><span class="seal">${ic(m.icon)}</span><div class="grow"><h1>${esc(m.name)}</h1>
@@ -1323,9 +1354,22 @@ function missionMenu(id) {
     ${m.impulse ? '<p class="small muted mt-s">Registrar que cedeu não custa XP: é informação para você, não punição.</p>' : ''}
     <div class="axlist">${Object.entries(E.distribute(m.xp, E.weightsOf(m))).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="axrow">${gl(k)}<span class="grow">${esc(E.attrName(k, state))}</span><b class="gold">${isExercise(m) ? '~' : '+'}${v}</b></div>`).join('')}</div>
     ${m.criterion ? `<p class="mt-s"><b class="gold">Critério:</b> ${esc(m.criterion)}</p>` : ''}
-    ${missionMemory(m)}${whyBox}${domBox}
+    ${missionMemory(m)}${whyBox}${domBox}${chainBox}
     <div class="mt">${acts}</div>${cardActs}
     <button class="btn block quiet mt" data-act="${mk2 ? 'modality' : 'edit-mission'}" data-id="${m.id}" ${mk2 ? `data-k="${mk2}"` : ''}>${ic('scroll')} ${mk2 ? 'Frequência, dias e treinos' : 'Editar, pausar ou arquivar'}</button>`);
+}
+
+// Corrente de hábitos: "faço isto logo depois de…". Completar a corrente inteira no dia vale um bônus.
+function chainHTML(m) {
+  const c = E.chainOf(state, m.id);
+  const opts = state.missions.filter((o) => o.id !== m.id && o.status === 'active' && o.kind === 'scheduled' && !o.impulse && !o.quit && o.days.some((x) => m.days.includes(x)));
+  if (!opts.length) return '';
+  const name = (id) => esc(shortName(E.findMission(state, id) || { name: '?' }));
+  return `<div class="chain-box mt"><div class="kicker">${ic('link', 'sm')} Corrente</div>
+    ${c ? `<p class="small"><b>${c.map(name).join(' → ')}</b></p><p class="tiny muted">Tudo da corrente feito no mesmo dia: +${E.CHAIN_XP} XP.</p>` : `<p class="small">Prenda esta missão a outra que você já faz: uma puxa a outra. Corrente inteira feita no dia vale +${E.CHAIN_XP} XP.</p>`}
+    <div class="field"><span>Faço logo depois de</span><div class="chips">
+      <button class="chip ${m.after ? '' : 'on'}" data-act="chain-set" data-id="${m.id}" data-after="">Nada</button>
+      ${opts.map((o) => `<button class="chip ${m.after === o.id ? 'on' : ''}" data-act="chain-set" data-id="${m.id}" data-after="${o.id}">${ic(o.icon, 'sm')} ${esc(shortName(o))}</button>`).join('')}</div></div></div>`;
 }
 
 function kindLabel(m) {
@@ -1724,6 +1768,11 @@ function fichaProgress(level) {
 
   h += `<div class="seals mt">${E.QUEST_LENGTHS.map((n) => { const c = seals.filter((x) => x.days === n).length; const last = seals.find((x) => x.days === n); return last ? `<button class="seal-badge on" data-act="grim" data-id="${esc(last.id)}" aria-label="Selo de ${n} dias no Grimório"><b>${n}</b><i>dias</i>${c > 1 ? `<em>×${c}</em>` : ''}</button>` : `<span class="seal-badge"><b>${n}</b><i>dias</i></span>`; }).join('')}</div>
     <p class="tiny muted mt-s">${seals.length ? `${plural(seals.length, 'selo conquistado', 'selos conquistados')}.` : 'Complete uma quest para ganhar o primeiro selo.'}</p></section>`;
+  const col = E.relics(state);
+  const owned = Object.keys(col).length;
+  h += `<div class="section-title"><h2>Relíquias · ${owned}/${E.RELICS.length}</h2></div><section class="card">
+    <div class="relics">${E.RELICS.map((x) => col[x.id] ? `<button class="relic r-${x.r}" data-act="relic" data-k="${x.id}" aria-label="${esc(x.name)}">${ic(x.icon)}<span class="nm">${esc(x.name)}</span>${col[x.id].count > 1 ? `<b class="n">×${col[x.id].count}</b>` : ''}</button>` : `<span class="relic locked" aria-label="Relíquia ainda não encontrada">${ic('star')}<span class="nm">?</span></span>`).join('')}</div>
+    <p class="tiny muted mt-s">${owned ? 'Cada quest diária zerada abre um baú. Relíquias são coleção: não valem XP.' : 'Zere a quest diária para abrir o primeiro baú. Relíquias são coleção: não valem XP.'}</p></section>`;
   const ms = E.milestones(state);
   h += `<div class="section-title"><h2>Marcos · ${ms.filter((x) => x.done).length}/${ms.length}</h2></div><div class="card marcos">${ms.map((x) => `<button class="marco ${x.done ? 'on' : ''}" data-act="marco" data-k="${x.key}" aria-label="${esc(x.name)}${x.done ? ', conquistado' : ', bloqueado'}">
     <span class="look-art">${x.kind === 'emblem' ? `<span class="mini-emb">${ic(x.icon)}</span>` : `<span class="mini-medal fr-${x.id}">${medalSVG(0.7, x.id)}</span>`}</span>
@@ -1820,7 +1869,7 @@ function viewHistorico() {
     // Itens do checklist já aparecem acima; contadores (copos) não poluem a lista.
     const extraLogs = logs.filter((l) => l.type !== 'progress' && l.type !== 'day' && !ag.some((it) => it.m.id === l.missionId && (l.type === 'complete' || l.type === 'focus')));
     if (extraLogs.length && ag.length) html += `<div class="kicker mt">Registros</div>`;
-    html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow ${l.type === 'day' || l.type === 'challenge' || l.type === 'quest' || l.type === 'penalty' ? '' : 'tap'}" ${['day', 'challenge', 'quest', 'penalty', 'swap'].includes(l.type) ? '' : `data-act="log-open" data-id="${esc(l.id)}" role="button" tabindex="0"`}>${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
+    html += extraLogs.map((l) => `<div class="log"><span class="t">${fmtTime(l.ts)}</span><span class="grow ${['day', 'challenge', 'quest', 'penalty', 'chain', 'comeback'].includes(l.type) ? '' : 'tap'}" ${['day', 'challenge', 'quest', 'penalty', 'swap', 'chain', 'comeback'].includes(l.type) ? '' : `data-act="log-open" data-id="${esc(l.id)}" role="button" tabindex="0"`}>${esc(isHiddenLog(l) ? 'Escolha de disciplina' : l.name)}${l.trigger ? `<span class="small muted"> · ${esc(l.trigger)}</span>` : ''}${l.minutes && l.type !== 'focus' ? `<span class="small muted"> · ${l.minutes} min</span>` : ''}${l.intensity ? ` <span class="tag">${E.INTENSITY[l.intensity].label.toLowerCase()}</span>` : ''}${l.type === 'small' ? ' <span class="tag">menor</span>' : ''}${l.bonus ? ' <span class="tag">extra</span>' : ''}</span>
       <span class="xp ${l.xp > 0 ? '' : l.xp < 0 ? 'neg' : 'zero'}">${l.xp > 0 ? `+${l.xp}` : l.xp}</span>
       ${l.type === 'swap' || !E.canUndo(l, today()) ? '' : `<button class="icon-btn sm" data-act="undo-log" data-id="${esc(l.id)}" aria-label="Desfazer">${ic('undo', 'sm')}</button>`}</div>`).join('');
     html += '</section>';
@@ -2685,6 +2734,21 @@ const handlers = {
   'toast-undo': (t, id) => { closeToast(); undo(id); },
 
   'mission-menu': (t, id) => missionMenu(id),
+  relic: (t) => {
+    const x = E.RELIC[t.dataset.k], c = E.relics(state)[t.dataset.k];
+    if (!x || !c) return;
+    openSheet(`<div class="row"><span class="seal">${ic(x.icon, 'lg')}</span><div class="grow"><h1>${esc(x.name)}</h1><div class="small gold">${E.RARITY[x.r].name}</div></div></div>
+      <p class="mt">${esc(x.lore)}</p>
+      <p class="small muted mt">${c.count > 1 ? `Encontrada ${c.count} vezes · primeira em ${fmtDayShort(c.first)}, última em ${fmtDayShort(c.last)}.` : `Encontrada em ${fmtDayShort(c.first)}, num dia de quest diária zerada.`}</p>`);
+  },
+  'chain-set': (t, id) => {
+    const after = t.dataset.after || null;
+    const next = E.setAfter(state, id, after);
+    if (after && next === state) { toastText('Assim a corrente daria a volta em si mesma. Escolha outra.'); return; }
+    if (!commit(next)) return;
+    missionMenu(id);
+    toastText(after ? `Corrente: ${E.chainOf(state, id).map((x) => shortName(E.findMission(state, x))).join(' → ')}` : 'Saiu da corrente.');
+  },
   resched: (t, id) => {
     closeSheet();
     commit(E.reschedule(state, id, today(), t.dataset.to));

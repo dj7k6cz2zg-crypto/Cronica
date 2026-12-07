@@ -95,6 +95,13 @@ Em **Ajustes › Lembretes**. O Crônica decide os lembretes pelo plano: a hora 
 - **iPhone (3.1.7)**: um site instalado não agenda notificações sozinho. O Crônica usa o app gratuito **ntfy** (sem cadastro): a pessoa instala, assina um canal aleatório gerado pelo Crônica e manda um teste. A cada abertura, o Crônica agenda no ntfy.sh os lembretes das próximas 24 h, sem repetir os já enviados; o ntfy entrega na hora com tudo fechado. Os textos passam pelo ntfy.sh (dá para esconder o nome da missão); cigarro e álcool nunca vão. Um lembrete já agendado toca mesmo se a missão for feita antes.
 - **Calendário (alternativa sem instalar nada)**: os mesmos lembretes como eventos semanais com alerta. O Calendário não sabe o que já foi feito.
 
+## Corrente, volta, chefe e baú (3.1.9)
+
+- **Corrente de hábitos**: no detalhe de uma missão, “Faço logo depois de…” prende uma missão a outra que você já faz. Em Hoje, a próxima da corrente aparece logo abaixo da anterior e, ao concluir uma, o aviso oferece a próxima. Corrente inteira feita no mesmo dia: **+5 XP** (uma vez por dia; desfazer tira).
+- **Nunca falhe duas vezes**: quando uma missão foi perdida da última vez que estava marcada, ela aparece como “de volta · +5 XP”. Voltar vale o bônus; faltar continua sem tirar nada.
+- **Chefe do capítulo**: o Capítulo da semana vira uma batalha. Cada ação que conta é um golpe na vida do chefe (o nome vem da trilha). Vencer = capítulo cumprido; se a semana acabar antes, ele só foge, sem custo.
+- **Baú surpresa**: cada quest diária zerada abre um baú com uma relíquia (comum, rara, épica ou lendária), sempre a mesma para aquele dia. A coleção fica na Ficha (Relíquias · N/20) e é lida dos próprios registros. Relíquias não valem XP.
+
 ## Quests, patentes e marcos
 
 - **Quest diária**: o checklist do dia. Zerada (todos os itens) dá bônus de XP conforme a patente.
