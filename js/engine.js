@@ -2860,6 +2860,83 @@ export function lastDetail(state, mid) {
   return state.logs.filter((l) => l.missionId === mid && l.detail).sort((a, b) => b.ts - a.ts)[0] || null;
 }
 
+// ---------------- lembretes
+// O Crônica decide os lembretes a partir do plano: a hora de cada missão pendente e, se houver
+// missão de água, alguns toques ao longo do dia. Nunca no horário de sono, nunca para cigarro e
+// álcool (lembrar provoca vontade) nem para o que já é seu. O que já foi feito hoje não toca.
+export const REMINDER_DEFAULTS = { on: false, missions: true, water: true };
+export const reminderSettings = (state) => ({ ...REMINDER_DEFAULTS, ...(state.settings?.reminders || {}) });
+const atOf = (day, time) => { const [y, mo, d] = day.split('-').map(Number); const [h, mi] = time.split(':').map(Number); return new Date(y, mo - 1, d, h, mi).getTime(); };
+function asleepAt(p, min) {
+  const sl = toMin(p?.sleep || '23:00'), wk = toMin(p?.wake || '07:00');
+  return sl > wk ? min >= sl || min < wk : min >= sl && min < wk;
+}
+function remindable(m) {
+  return m.status === 'active' && !m.impulse && !m.quit && !m.maintenance && familyOf(m) !== 'disciplina' && !isRetired(m);
+}
+/** Lembretes concretos dos próximos `days` dias: [{ id, at, title, body }], em ordem. */
+export function reminderPlan(state, now = Date.now(), days = 7) {
+  const cfg = reminderSettings(state);
+  if (!cfg.on || !state.profile?.onboarded) return [];
+  const p = state.profile;
+  const out = [];
+  const today = dayKey(new Date(now));
+  for (let i = 0; i < days; i++) {
+    const day = addDays(today, i);
+    const list = [];
+    if (cfg.missions) for (const it of dayChecklist(state, day, day)) {
+      const m = it.m;
+      if (!remindable(m) || it.status !== 'pendente' || m.goal) continue;
+      const t = missionTime(m, day, p);
+      if (!t || asleepAt(p, toMin(t))) continue;
+      const card = CARD[m.card];
+      list.push({ id: `m:${m.id}:${day}`, at: atOf(day, t), title: m.name, body: card?.min ? `Dia apertado? Vale a versão menor: ${card.min}.` : `Hora marcada: ${t}. Depois é só marcar no Crônica.` });
+    }
+    const water = state.missions.find((m) => m.status === 'active' && m.goal && familyOf(m) === 'agua' && isScheduled(state, m, day));
+    if (cfg.water && water) {
+      const g = goalProgress(state, water, day);
+      if (!(g && g.pct >= 1)) {
+        // de 1h depois de acordar até 2h antes de dormir, a cada ~3h, sem colar em outro lembrete
+        const wk = toMin(p.wake || '07:00') + 60;
+        let end = toMin(p.sleep || '23:00') - 120; if (end <= wk) end += 1440;
+        for (let t = wk; t <= end; t += 180) {
+          const time = toTime(t);
+          if (list.some((x) => Math.abs(toMin(new Date(x.at).toTimeString().slice(0, 5)) - toMin(time)) < 45)) continue;
+          list.push({ id: `a:${day}:${time}`, at: atOf(day, time), title: 'Hora de um copo d’água', body: 'Um copo agora e um toque no Crônica.' });
+        }
+      }
+    }
+    out.push(...list.filter((x) => x.at > now));
+  }
+  return out.sort((a, b) => a.at - b.at).slice(0, 80);
+}
+/** Mesmo plano como calendário (.ics) com alerta: para aparelhos sem lembrete nativo (iPhone). */
+export function reminderICS(state, now = Date.now()) {
+  const cfg = { ...reminderSettings(state), on: true };
+  // a partir de amanhã: o que já foi feito hoje não pode tirar o dia da regra semanal
+  const t0 = new Date(now); t0.setHours(0, 0, 0, 0); t0.setDate(t0.getDate() + 1);
+  const plan = reminderPlan({ ...state, settings: { ...state.settings, reminders: cfg } }, t0.getTime(), 7);
+  // uma regra semanal por missão e horário: o calendário repete sozinho
+  const rules = new Map();
+  for (const r of plan) {
+    const d = new Date(r.at);
+    const key = `${r.id.startsWith('a:') ? 'a' : r.id.split(':').slice(0, 2).join(':')}|${d.toTimeString().slice(0, 5)}|${r.title}`;
+    const x = rules.get(key) || { first: r.at, title: r.title, body: r.body, days: new Set() };
+    x.days.add(['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][d.getDay()]);
+    x.first = Math.min(x.first, r.at);
+    rules.set(key, x);
+  }
+  const esc = (s) => String(s).replace(/[\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+  const stamp = (ms) => { const d = new Date(ms); return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`; };
+  const utc = new Date(now).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const ev = [...rules.entries()].map(([k, x], i) => [
+    'BEGIN:VEVENT', `UID:cronica-${hash(k)}-${i}@cronica`, `DTSTAMP:${utc}`, `DTSTART:${stamp(x.first)}`, `DTEND:${stamp(x.first + 5 * 60000)}`,
+    `RRULE:FREQ=WEEKLY;BYDAY=${[...x.days].join(',')}`, `SUMMARY:${esc(x.title)}`, `DESCRIPTION:${esc(x.body)}`, 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(x.title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT',
+  ].join('\r\n'));
+  return { count: rules.size, text: ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cronica//Lembretes//PT-BR', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Crônica', ...ev, 'END:VCALENDAR'].join('\r\n') + '\r\n' };
+}
+
 // ---------------- aprender sem adivinhar
 // Sugestões nascem dos registros e só aparecem com evidência suficiente. Cada uma responde
 // "por que isto apareceu?" em uma frase e pode ser aceita, adiada ou recusada para sempre.

@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.5';
+const VERSION = '3.1.6';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -123,6 +123,7 @@ function render() {
   if (!changed) window.scrollTo(0, y);
   ui.justDone = null;
   updateTimerUI();
+  syncReminders();
 }
 
 // Aparência conquistada: moldura do nível e emblema (só vale o que já foi desbloqueado).
@@ -1836,6 +1837,62 @@ const isAndroid = () => /Android/i.test(navigator.userAgent);
 // Como instalar, conforme o aparelho.
 const installHow = () => (isAndroid() ? 'no Chrome, toque em ⋮ → <b>Instalar app</b> (ou baixe o APK nos Ajustes)' : 'no Safari, Compartilhar → <b>Adicionar à Tela de Início</b>');
 
+// ------------------------------------------------------------------ lembretes
+// Android (APK): o Crônica manda ao aparelho os lembretes dos próximos 7 dias, e ele toca sozinho,
+// mesmo fechado. Cada mudança (marcar feito, mudar o plano) reenvia; o que já foi feito não toca.
+// iPhone e navegador: os mesmos lembretes vão para o Calendário, que avisa com tudo fechado.
+const nativeReminders = () => typeof window.CronicaAndroid?.setReminders === 'function';
+const notifState = () => { try { return window.CronicaAndroid.notificationState(); } catch { return 'ok'; } };
+function syncReminders(force) {
+  if (!nativeReminders() || S.isDemo()) return;
+  clearTimeout(syncReminders.t);
+  syncReminders.t = setTimeout(() => {
+    const json = JSON.stringify(E.reminderPlan(state, Date.now(), 7));
+    if (!force && json === syncReminders.last && Date.now() - (syncReminders.at || 0) < 3600e3) return;
+    try { window.CronicaAndroid.setReminders(json); syncReminders.last = json; syncReminders.at = Date.now(); } catch {}
+  }, force ? 0 : 800);
+}
+// resposta do Android depois de pedir permissão
+window.cronicaNotificacoes = () => { syncReminders(true); if ($('#settings-open')) settingsSheet(); };
+
+function remindersHTML() {
+  const cfg = E.reminderSettings(state);
+  const hasWater = state.missions.some((m) => m.status === 'active' && m.goal && E.familyOf(m) === 'agua');
+  const what = 'Na hora de cada missão e, se você acompanha água, alguns toques ao longo do dia. Nunca no horário de sono, nunca sobre cigarro ou álcool, e o que você já fez não toca.';
+  if (!nativeReminders()) {
+    return `<div class="section-title"><h2>Lembretes</h2></div>
+      <p class="small muted">${what}</p>
+      <p class="small mt-s">${isAndroid() ? 'No Android, o APK do Crônica avisa sozinho. Aqui no navegador, ' : 'No iPhone, '}o Crônica coloca os lembretes no Calendário, que avisa mesmo com tudo fechado.</p>
+      <button class="btn block ghost mt" data-act="rem-ics">${ic('clock')} Adicionar lembretes ao Calendário</button>`;
+  }
+  const st = cfg.on ? notifState() : 'ok';
+  const next = cfg.on && st === 'ok' ? E.reminderPlan(state, Date.now(), 2)[0] : null;
+  const fmtNext = (x) => { const d = new Date(x.at); return `${dayKey(d) === today() ? 'hoje' : 'amanhã'}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${x.title}`; };
+  return `<div class="section-title"><h2>Lembretes</h2></div>
+    <div class="toggle"><span>Lembretes no celular<br><span class="tiny muted">${what}</span></span><button class="switch ${cfg.on ? 'on' : ''}" data-act="rem-on" role="switch" aria-checked="${cfg.on}" aria-label="Lembretes no celular"></button></div>
+    ${cfg.on ? `${st === 'blocked' ? `<p class="small mt-s">As notificações do Crônica estão desligadas no Android.</p><button class="btn block ghost mt-s" data-act="rem-android">Ligar nos ajustes do Android</button>` : ''}
+      <div class="chips mt-s"><button class="chip ${cfg.missions ? 'on' : ''}" data-act="rem-opt" data-k="missions">Missões na hora marcada</button>${hasWater ? `<button class="chip ${cfg.water ? 'on' : ''}" data-act="rem-opt" data-k="water">Água ao longo do dia</button>` : ''}</div>
+      ${st === 'ok' ? `<p class="tiny muted mt-s">${next ? `Próximo: ${esc(fmtNext(next))}` : 'Nenhum lembrete nos próximos dois dias.'}</p>` : ''}` : ''}`;
+}
+function setReminders(patch) {
+  const next = structuredClone(state);
+  next.settings = { ...next.settings, reminders: { ...E.reminderSettings(state), ...patch } };
+  if (commit(next, { noRender: true })) { syncReminders(true); settingsSheet(); }
+}
+function remindersToCalendar() {
+  const { text, count } = E.reminderICS(state);
+  if (!count) { toastText('Nenhuma missão com horário para lembrar.'); return; }
+  const file = new File([text], 'cronica-lembretes.ics', { type: 'text/calendar' });
+  const url = URL.createObjectURL(file);
+  openSheet(`<h1>Lembretes no Calendário</h1>
+    <p class="small">${plural(count, 'lembrete semanal', 'lembretes semanais')}, cada um com alerta na hora. O Calendário avisa mesmo com o Crônica fechado.</p>
+    <a class="btn block mt" href="${url}">${ic('clock')} Abrir no Calendário</a>
+    ${navigator.canShare?.({ files: [file] }) ? `<button class="btn block ghost mt-s" data-act="rem-ics-share">Salvar o arquivo</button>
+    <p class="small muted mt">Se “Abrir” não mostrar o Calendário: toque em “Salvar o arquivo”, guarde no app Arquivos e abra o arquivo por lá. Escolha “Adicionar tudo”.</p>` : '<p class="small muted mt">No Calendário, escolha “Adicionar tudo”.</p>'}
+    <p class="small muted mt-s">O Calendário não sabe o que você já fez. Se mudar o plano, apague os eventos antigos e adicione de novo.</p>`);
+  remindersToCalendar.file = file;
+}
+
 function settingsSheet() {
   const p = E.normProfile(state.profile);
   const mods = Object.entries(p.training.mods || {}).filter(([k]) => E.ACTIVITIES[k]);
@@ -1856,6 +1913,8 @@ function settingsSheet() {
     <div class="section-title"><h2>Perfil e plano</h2></div>
     <button class="btn block ghost" data-act="obstacles">${ic('compass')} O que costuma atrapalhar</button>
     <button class="btn block ghost mt" data-act="redo-onb">${ic('scroll')} Rever respostas e plano</button>
+
+    ${S.isDemo() ? '' : remindersHTML()}
 
     <div class="section-title"><h2>Animações</h2></div>
     <div class="toggle"><span>Reduzir movimento<br><span class="tiny muted">O ajuste do iPhone é sempre respeitado.</span></span><button class="switch ${state.settings.motion === 'reduce' ? 'on' : ''}" data-act="motion" role="switch" aria-checked="${state.settings.motion === 'reduce'}" aria-label="Reduzir movimento"></button></div>
@@ -2720,6 +2779,15 @@ const handlers = {
     commit({ ...state, settings: { ...state.settings, [k]: !state.settings[k] } });
     t.classList.toggle('on', !!state.settings[k]); t.setAttribute('aria-checked', String(!!state.settings[k]));
   },
+  'rem-on': () => {
+    const on = !E.reminderSettings(state).on;
+    setReminders({ on });
+    if (on) { try { window.CronicaAndroid.requestNotifications(); } catch {} }
+  },
+  'rem-opt': (t) => setReminders({ [t.dataset.k]: !E.reminderSettings(state)[t.dataset.k] }),
+  'rem-android': () => { try { window.CronicaAndroid.openNotificationSettings(); } catch {} },
+  'rem-ics': () => remindersToCalendar(),
+  'rem-ics-share': async () => { try { await navigator.share({ files: [remindersToCalendar.file], title: 'Lembretes do Crônica' }); } catch {} },
   motion: (t) => {
     const v = state.settings.motion === 'reduce' ? 'auto' : 'reduce';
     A.setReduce(v === 'reduce');

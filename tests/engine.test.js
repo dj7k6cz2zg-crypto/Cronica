@@ -1348,3 +1348,24 @@ test('carta retirada: some a cada abertura (até com acento decomposto) e não r
   const r = E.logAction(s, { missionId: 'm-x', day: MON, now: at(MON) });
   assert.equal(r.ok, false);
 });
+
+test('lembretes: só ligados, na hora da missão, nada no sono, nada de cigarro, o que foi feito não toca', () => {
+  let s = stateWith({ ...profileB, onboarded: true });
+  s.profile.onboarded = true;
+  assert.deepEqual(E.reminderPlan(s, at(MON, 7)), [], 'desligado por padrão');
+  s.settings.reminders = { on: true };
+  const plan = E.reminderPlan(s, at(MON, 7), 1);
+  assert.ok(plan.length > 0);
+  assert.ok(plan.every((r) => r.at > at(MON, 7)), 'nada no passado');
+  assert.ok(!plan.some((r) => /fum|cigarro|álcool|beber/i.test(r.title)), 'cigarro e álcool não viram lembrete');
+  const sleep = E.toMin(profileB.sleep === '00:00' ? '24:00' : profileB.sleep), wake = E.toMin(profileB.wake);
+  assert.ok(plan.every((r) => { const d = new Date(r.at); const mm = d.getHours() * 60 + d.getMinutes(); return mm >= wake && mm < (sleep || 1440); }), 'nada no horário de sono');
+  const first = plan.find((r) => r.id.startsWith('m:') && !r.id.includes('foco'));
+  const mid = first.id.split(':')[1];
+  const done = E.logAction(s, { missionId: mid, day: MON, now: at(MON, 7, 5) }).state;
+  assert.ok(!E.reminderPlan(done, at(MON, 7, 6), 1).some((r) => r.id === first.id), 'feito não toca');
+  const ics = E.reminderICS(s, at(MON, 7));
+  assert.ok(ics.count > 0 && /BEGIN:VALARM/.test(ics.text) && /RRULE:FREQ=WEEKLY;BYDAY=/.test(ics.text));
+  s.settings.reminders = { on: true, missions: false, water: false };
+  assert.deepEqual(E.reminderPlan(s, at(MON, 7)), []);
+});

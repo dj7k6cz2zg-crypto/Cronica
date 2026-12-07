@@ -713,3 +713,4 @@ details.more[open] > summary::before { content: '▾ '; }
 .log.jl { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line-soft); color: inherit; font: inherit; text-align: left; }
 button.hc { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .log .tap { cursor: pointer; }
+a.btn { text-decoration: none; }

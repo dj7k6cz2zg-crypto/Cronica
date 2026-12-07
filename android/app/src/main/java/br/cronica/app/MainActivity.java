@@ -1,7 +1,9 @@
 package br.cronica.app;
 
 import android.annotation.SuppressLint;
+import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationManager;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -9,6 +11,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -37,6 +40,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "dj7k6cz2zg-crypto.github.io";
     private static final int REQ_IMPORT = 1;
     private static final int REQ_EXPORT = 2;
+    private static final int REQ_NOTIF = 3;
 
     private WebView web;
     private ValueCallback<Uri[]> pendingFiles;
@@ -147,6 +151,42 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void updateApk(String url) { runOnUiThread(() -> downloadUpdate(url)); }
 
+        /** Lembretes dos próximos dias, calculados pelo app: [{id, at, title, body}]. "[]" desliga. */
+        @JavascriptInterface
+        public void setReminders(String json) { Reminders.save(MainActivity.this, json == null ? "[]" : json); }
+
+        /** "ok", "ask" (ainda não perguntou) ou "blocked" (a pessoa desligou nos ajustes do Android). */
+        @JavascriptInterface
+        public String notificationState() {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                return getSharedPreferences(Reminders.PREFS, MODE_PRIVATE).getBoolean("perguntou", false) && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ? "blocked" : "ask";
+            return nm.areNotificationsEnabled() ? "ok" : "blocked";
+        }
+
+        /** Pede a permissão de notificação (Android 13+); a resposta volta para o app. */
+        @JavascriptInterface
+        public void requestNotifications() {
+            runOnUiThread(() -> {
+                Reminders.channel(MainActivity.this);
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    getSharedPreferences(Reminders.PREFS, MODE_PRIVATE).edit().putBoolean("perguntou", true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+                } else notifyApp();
+            });
+        }
+
+        /** Abre os ajustes de notificação do Crônica no Android. */
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(() -> {
+                Intent i = Build.VERSION.SDK_INT >= 26
+                    ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                    : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
+                try { startActivity(i); } catch (ActivityNotFoundException ignored) { }
+            });
+        }
+
         @JavascriptInterface
         public void saveBackup(String fileName, String json) {
             runOnUiThread(() -> {
@@ -186,6 +226,16 @@ public class MainActivity extends Activity {
             }
             pendingBackup = null;
         }
+    }
+
+    private void notifyApp() {
+        web.evaluateJavascript("window.cronicaNotificacoes && window.cronicaNotificacoes()", null);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == REQ_NOTIF) notifyApp();
     }
 
     // Voltar: fecha o painel aberto no app; sem painel, sai.

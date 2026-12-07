@@ -281,7 +281,10 @@ await step('Dia que passou: falta não tira XP; dia sem registro aparece como "s
   assert.equal(xpOf(s2), xp0, 'XP conquistado intacto');
   assert.ok(!(await p.locator('.toast.bad').count()), 'sem cobrança ao abrir');
   await p.locator('.tabbar [data-v=historico]').click();
+  // na segunda e na terça, os dias que passaram estão na semana anterior
+  if (!(await p.locator('.day-h:has-text("sem registro")').count())) { await p.locator('[data-act=hweek][data-v="-7"]').click(); await p.waitForTimeout(200); }
   assert.ok(await p.locator('.day-h:has-text("sem registro")').count() > 0, 'dia sem nenhum registro é "sem registro"');
+  if (await p.locator('[data-act=hweek][data-v="7"]:not([disabled])').count()) await p.locator('[data-act=hweek][data-v="7"]').click();
   await p.locator('.tabbar [data-v=hoje]').click();
 });
 
@@ -842,6 +845,54 @@ await step('Modalidade própria, região na mobilidade e convite para repetir o 
   assert.equal((await getStateOf(q)).logs.filter((l) => l.missionId === 'tpl-treino').length, 0, 'nada salvo sem confirmar');
   assert.deepEqual(errs, []);
   await c.close();
+});
+
+await step('Lembretes: Android recebe a agenda e o que foi feito sai; iPhone vai para o Calendário', async () => {
+  // Android (APK simulado): a ponte guarda o que o Crônica manda
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  await c.addInitScript(() => {
+    window.__sent = [];
+    window.CronicaAndroid = { getVersionCode: () => 99999, setReminders: (j) => window.__sent.push(JSON.parse(j)), notificationState: () => 'ok',
+      requestNotifications: () => setTimeout(() => window.cronicaNotificacoes && window.cronicaNotificacoes(), 50), openNotificationSettings: () => {} };
+  });
+  const { q, errs } = await matheus(c);
+  await q.locator('[data-act=settings]').first().click();
+  await q.locator('[data-act=rem-on]').click(); await q.waitForTimeout(400);
+  assert.match(await q.locator('.sheet').innerText(), /Próximo: (hoje|amanhã)/);
+  let last = await q.evaluate(() => window.__sent.at(-1));
+  assert.ok(last.length > 0, 'agenda enviada ao Android');
+  assert.ok(last.every((r) => r.at > Date.now() - 1000 && r.title && r.id));
+  const st = await getStateOf(q);
+  assert.equal(st.settings.reminders.on, true);
+  // marcar a salada como feita tira o lembrete dela de hoje
+  await q.locator('.sheet-x').click(); await q.waitForTimeout(200);
+  const before = await q.evaluate(() => window.__sent.at(-1).filter((r) => r.id.startsWith('m:tpl-salada:')).length);
+  await q.locator('.cbox[data-id=tpl-salada]').click(); await q.waitForTimeout(1300);
+  const after = await q.evaluate(() => window.__sent.at(-1).filter((r) => r.id.startsWith('m:tpl-salada:')).length);
+  const saladToday = await q.evaluate(() => { const d = new Date(); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return window.__sent.at(-1).some((r) => r.id === `m:tpl-salada:${k}`); });
+  assert.equal(saladToday, false, 'salada feita não toca hoje');
+  assert.ok(after <= before);
+  // desligar manda lista vazia
+  await q.locator('[data-act=settings]').first().click();
+  await q.locator('[data-act=rem-on]').click(); await q.waitForTimeout(300);
+  last = await q.evaluate(() => window.__sent.at(-1));
+  assert.deepEqual(last, []);
+  assert.deepEqual(errs, []);
+  await c.close();
+  // iPhone: sem ponte nativa, o caminho é o Calendário
+  const c2 = await mkctx({ viewport: { width: 375, height: 667 } });
+  const r2 = await matheus(c2);
+  await r2.q.locator('[data-act=settings]').first().click();
+  assert.equal(await r2.q.locator('[data-act=rem-on]').count(), 0);
+  await r2.q.locator('[data-act=rem-ics]').click(); await r2.q.waitForTimeout(300);
+  assert.match(await r2.q.locator('.sheet').innerText(), /lembretes? semana/i);
+  const href = await r2.q.locator('.sheet a.btn').getAttribute('href');
+  const ics = await r2.q.evaluate(async (u) => (await fetch(u)).text(), href);
+  assert.match(ics, /BEGIN:VCALENDAR[\s\S]*BEGIN:VALARM/);
+  assert.doesNotMatch(ics, /fum|cigarro/i);
+  if (SHOTS) await r2.q.screenshot({ path: SHOTS + '/lembretes-iphone.png' });
+  assert.deepEqual(r2.errs, []);
+  await c2.close();
 });
 
 await step('Layout em tela pequena (320px) sem rolagem lateral', async () => {

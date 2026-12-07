@@ -87,6 +87,13 @@ Cada atividade tem três camadas: **registrar** (um toque, como sempre), **detal
 - **O Crônica aprende sem adivinhar**: quando algo se repete (mesmo treino, mesma refeição, mesma ocasião de água, mesmo horário de caminhada), um convite pergunta se vira modelo ou atalho, com “Por que isto apareceu?”. Respostas: aceitar, “Não cabe hoje”, “Já faço isso”, “Não sugerir novamente” — tudo reversível em Ajustes › Decisões que você tomou.
 - Rascunhos são guardados só quando você escreveu algo; o painel fica aberto ao atualizar.
 
+## Lembretes (3.1.6)
+
+Em **Ajustes › Lembretes**. O Crônica decide os lembretes pelo plano: a hora de cada missão e, para quem acompanha água, toques a cada ~3 h acordado. Nunca no horário de sono, nunca sobre cigarro ou álcool (lembrar provoca vontade), nada para o que “já é seu”, e o que já foi feito não toca.
+
+- **Android (APK)**: lembretes nativos, sem servidor. O Crônica manda ao aparelho a agenda dos próximos 7 dias; o Android toca na hora mesmo com o Crônica fechado e volta a armar depois de reiniciar. Cada mudança (marcar feito, mudar o plano) reenvia a agenda.
+- **iPhone e navegador**: um site instalado não consegue agendar notificações sozinho (precisaria de servidor de push). Os mesmos lembretes vão para o **Calendário** como eventos semanais com alerta, que avisam com tudo fechado. O Calendário não sabe o que já foi feito.
+
 ## Quests, patentes e marcos
 
 - **Quest diária**: o checklist do dia. Zerada (todos os itens) dá bônus de XP conforme a patente.
