@@ -1369,3 +1369,21 @@ test('lembretes: só ligados, na hora da missão, nada no sono, nada de cigarro,
   s.settings.reminders = { on: true, missions: false, water: false };
   assert.deepEqual(E.reminderPlan(s, at(MON, 7)), []);
 });
+
+test('lembretes pelo ntfy: só as próximas horas, sem repetir o que já foi enviado, nome da missão opcional', () => {
+  const now = at(MON, 7);
+  const plan = [
+    { id: 'm:a:1', at: at(MON, 7, 0) + 5e3, title: 'Coma salada', body: 'x' },
+    { id: 'm:b:1', at: at(MON, 12, 30), title: 'Coma salada', body: 'Hora marcada' },
+    { id: 'a:1', at: at(MON, 13, 30), title: 'Hora de um copo d’água', body: 'Um copo' },
+    { id: 'm:c:2', at: at(addDays(MON, 2), 9), title: 'Treino', body: 'y' },
+  ];
+  const b = E.pushBatch(plan, { 'a:1': at(MON, 13, 30) }, now, { topic: 'cronica-t', url: 'https://x/' });
+  assert.deepEqual(b.send.map((x) => x.id), ['m:b:1'], 'nem colado no agora, nem repetido, nem além de 24 h');
+  assert.equal(b.send[0].body.delay, String(Math.floor(at(MON, 12, 30) / 1000)));
+  assert.equal(b.send[0].body.topic, 'cronica-t');
+  const g = E.pushBatch(plan, {}, now, { topic: 't', names: false });
+  assert.equal(g.send.find((x) => x.id === 'm:b:1').body.title, 'Hora de uma missão');
+  assert.equal(g.send.find((x) => x.id === 'a:1').body.title, 'Hora de um copo d’água');
+  assert.deepEqual(Object.keys(E.pushBatch(plan, { old: now - 2 * 3600e3 }, now, {}).keep), [], 'enviados antigos são esquecidos');
+});

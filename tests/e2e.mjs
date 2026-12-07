@@ -895,6 +895,33 @@ await step('Lembretes: Android recebe a agenda e o que foi feito sai; iPhone vai
   await c2.close();
 });
 
+await step('iPhone pelo ntfy: canal, teste, lembretes agendados sem duplicar e sem cigarro', async () => {
+  const c = await mkctx({ viewport: { width: 375, height: 667 } });
+  const posts = [];
+  await c.route('https://ntfy.sh/**', async (route) => { posts.push(JSON.parse(route.request().postData() || '{}')); await route.fulfill({ status: 200, contentType: 'application/json', body: '{"id":"x"}', headers: { 'access-control-allow-origin': '*' } }); });
+  const { q, errs } = await matheus(c, { track: { cigarro: true } });
+  await q.locator('[data-act=settings]').first().click();
+  await q.locator('[data-act=ntfy-setup]').click();
+  const topic = (await q.locator('#ntfy-topic').innerText()).trim();
+  assert.match(topic, /^cronica-[a-z0-9]{15}$/);
+  if (SHOTS) { await q.waitForTimeout(800); await q.screenshot({ path: SHOTS + '/ntfy-setup.png' }); }
+  await q.locator('[data-act=ntfy-test]').click(); await q.waitForTimeout(300);
+  assert.equal(posts.length, 1); assert.equal(posts[0].topic, topic); assert.ok(!posts[0].delay, 'teste chega na hora');
+  await q.locator('[data-act=ntfy-on]').click(); await q.waitForTimeout(2500);
+  const sched = posts.slice(1);
+  assert.ok(sched.length > 0, 'lembretes agendados');
+  assert.ok(sched.every((p) => p.topic === topic && Number(p.delay) * 1000 > Date.now() && Number(p.delay) * 1000 < Date.now() + 24.1 * 3600e3));
+  assert.ok(!sched.some((p) => /fum|cigarro/i.test(p.title + p.message)));
+  // reabrir não manda de novo
+  await q.reload(); await q.waitForTimeout(2500);
+  assert.equal(posts.length, 1 + sched.length, 'sem duplicar');
+  await q.locator('[data-act=settings]').first().click();
+  assert.match(await q.locator('.sheet').innerText(), /Próximo: (hoje|amanhã)/);
+  if (SHOTS) { await q.waitForTimeout(800); await q.locator('.sheet .section-title:has-text("Lembretes")').scrollIntoViewIfNeeded(); await q.screenshot({ path: SHOTS + '/ntfy-ligado.png' }); }
+  assert.deepEqual(errs, []);
+  await c.close();
+});
+
 await step('Layout em tela pequena (320px) sem rolagem lateral', async () => {
   const c = await mkctx({ viewport: { width: 320, height: 568 } });
   const q = await c.newPage();

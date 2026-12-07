@@ -2864,7 +2864,7 @@ export function lastDetail(state, mid) {
 // O Crônica decide os lembretes a partir do plano: a hora de cada missão pendente e, se houver
 // missão de água, alguns toques ao longo do dia. Nunca no horário de sono, nunca para cigarro e
 // álcool (lembrar provoca vontade) nem para o que já é seu. O que já foi feito hoje não toca.
-export const REMINDER_DEFAULTS = { on: false, missions: true, water: true };
+export const REMINDER_DEFAULTS = { on: false, missions: true, water: true, names: true };
 export const reminderSettings = (state) => ({ ...REMINDER_DEFAULTS, ...(state.settings?.reminders || {}) });
 const atOf = (day, time) => { const [y, mo, d] = day.split('-').map(Number); const [h, mi] = time.split(':').map(Number); return new Date(y, mo - 1, d, h, mi).getTime(); };
 function asleepAt(p, min) {
@@ -2910,6 +2910,27 @@ export function reminderPlan(state, now = Date.now(), days = 7) {
   }
   return out.sort((a, b) => a.at - b.at).slice(0, 80);
 }
+/**
+ * iPhone pelo app ntfy: os lembretes das próximas `horizon` horas viram mensagens agendadas
+ * (o ntfy guarda e entrega na hora, mesmo com o Crônica fechado). Só o que ainda não foi
+ * enviado deste aparelho; `sent` ({id: at}) evita duplicar a cada abertura.
+ */
+export function pushBatch(plan, sent = {}, now = Date.now(), opts = {}) {
+  const { topic, names = true, horizon = 24, max = 30, url } = opts;
+  const keep = Object.fromEntries(Object.entries(sent).filter(([, at]) => at > now - 3600e3));
+  const send = [];
+  for (const r of plan) {
+    if (send.length >= max) break;
+    if (keep[r.id] || r.at < now + 20e3 || r.at > now + horizon * 3600e3) continue;
+    const water = r.id.startsWith('a:');
+    send.push({ id: r.id, at: r.at, body: prune({
+      topic, title: names || water ? r.title : 'Hora de uma missão', message: names || water ? r.body : 'Abra o Crônica para ver qual.',
+      delay: String(Math.floor(r.at / 1000)), tags: [water ? 'droplet' : 'bell'], click: url,
+    }) });
+  }
+  return { send, keep };
+}
+
 /** Mesmo plano como calendário (.ics) com alerta: para aparelhos sem lembrete nativo (iPhone). */
 export function reminderICS(state, now = Date.now()) {
   const cfg = { ...reminderSettings(state), on: true };

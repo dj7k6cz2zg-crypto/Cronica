@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.6';
+const VERSION = '3.1.7';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -1844,7 +1844,8 @@ const installHow = () => (isAndroid() ? 'no Chrome, toque em ⋮ → <b>Instalar
 const nativeReminders = () => typeof window.CronicaAndroid?.setReminders === 'function';
 const notifState = () => { try { return window.CronicaAndroid.notificationState(); } catch { return 'ok'; } };
 function syncReminders(force) {
-  if (!nativeReminders() || S.isDemo()) return;
+  if (S.isDemo()) return;
+  if (!nativeReminders()) { pushSync(); return; }
   clearTimeout(syncReminders.t);
   syncReminders.t = setTimeout(() => {
     const json = JSON.stringify(E.reminderPlan(state, Date.now(), 7));
@@ -1852,6 +1853,53 @@ function syncReminders(force) {
     try { window.CronicaAndroid.setReminders(json); syncReminders.last = json; syncReminders.at = Date.now(); } catch {}
   }, force ? 0 : 800);
 }
+// iPhone: lembretes pelo app gratuito ntfy. O Crônica agenda no ntfy as próximas 24 h (o ntfy entrega
+// na hora, mesmo com tudo fechado). Canal e lista do que já foi enviado ficam só neste aparelho.
+const NTFY = 'https://ntfy.sh';
+const APPSTORE_NTFY = 'https://apps.apple.com/app/ntfy/id1625396347';
+const pushGet = () => { try { return JSON.parse(localStorage.getItem('cronica-ntfy') || '{}'); } catch { return {}; } };
+const pushSet = (v) => { try { localStorage.setItem('cronica-ntfy', JSON.stringify(v)); } catch {} };
+function newTopic() {
+  const a = new Uint8Array(15); crypto.getRandomValues(a);
+  return 'cronica-' + [...a].map((b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+}
+async function pushSend(body) {
+  const res = await fetch(NTFY + '/', { method: 'POST', body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('ntfy ' + res.status);
+}
+function pushSync() {
+  const loc = pushGet();
+  if (!loc.on || !loc.topic || !E.reminderSettings(state).on || navigator.onLine === false || pushSync.busy) return;
+  clearTimeout(pushSync.t);
+  pushSync.t = setTimeout(async () => {
+    pushSync.busy = true;
+    try {
+      const cfg = E.reminderSettings(state);
+      const { send, keep } = E.pushBatch(E.reminderPlan(state, Date.now(), 2), loc.sent || {}, Date.now(), { topic: loc.topic, names: cfg.names !== false, url: location.href.split('#')[0].split('?')[0] });
+      for (const x of send) { await pushSend(x.body); keep[x.id] = x.at; pushSet({ ...pushGet(), sent: keep }); }
+      pushSet({ ...pushGet(), sent: keep, ok: Date.now() });
+    } catch { /* sem rede ou ntfy fora: tenta de novo na próxima abertura */ } finally { pushSync.busy = false; }
+  }, 1500);
+}
+function pushSetupSheet() {
+  const loc = pushGet();
+  if (!loc.topic) pushSet({ ...loc, topic: newTopic() });
+  const topic = pushGet().topic;
+  openSheet(`<h1>Notificações no iPhone</h1>
+    <p class="small">O iPhone só deixa um site avisar com tudo fechado por meio de um serviço de envio. O Crônica usa o <b>ntfy</b>, gratuito e sem cadastro.</p>
+    <p class="small mt"><b class="gold">1.</b> Instale o app <b>ntfy</b>.</p>
+    <a class="btn block ghost mt-s" href="${APPSTORE_NTFY}" target="_blank" rel="noopener">${ic('download')} Abrir na App Store</a>
+    <p class="small mt"><b class="gold">2.</b> No ntfy, toque em <b>+</b>, cole o canal abaixo e toque em <b>Subscribe</b>. Permita as notificações.</p>
+    <div class="row mt-s"><code class="grow small" id="ntfy-topic" style="user-select:all;word-break:break-all">${esc(topic)}</code><button class="btn small ghost" data-act="ntfy-copy">Copiar</button></div>
+    <p class="small mt"><b class="gold">3.</b> Mande um teste e veja se chegou.</p>
+    <button class="btn block mt-s" data-act="ntfy-test">${ic('clock')} Mandar um teste</button>
+    <div id="ntfy-ok" hidden><button class="btn block mt-s" data-act="ntfy-on">${ic('check')} Chegou: ligar os lembretes</button></div>
+    <p class="tiny muted mt">Os lembretes passam pelo ntfy.sh com o título da missão e o horário (dá para esconder o nome depois). Cigarro e álcool nunca vão. O canal é um código aleatório: só quem tem o código recebe.</p>`);
+}
+function copyText(t) {
+  (navigator.clipboard?.writeText(t) || Promise.reject()).then(() => toastText('Copiado.'), () => toastText('Toque no código, selecione e copie.'));
+}
+
 // resposta do Android depois de pedir permissão
 window.cronicaNotificacoes = () => { syncReminders(true); if ($('#settings-open')) settingsSheet(); };
 
@@ -1860,10 +1908,22 @@ function remindersHTML() {
   const hasWater = state.missions.some((m) => m.status === 'active' && m.goal && E.familyOf(m) === 'agua');
   const what = 'Na hora de cada missão e, se você acompanha água, alguns toques ao longo do dia. Nunca no horário de sono, nunca sobre cigarro ou álcool, e o que você já fez não toca.';
   if (!nativeReminders()) {
+    const loc = pushGet();
+    const whatPush = 'Na hora de cada missão e, se você acompanha água, alguns toques ao longo do dia. Nunca no horário de sono e nunca sobre cigarro ou álcool.';
+    const on = cfg.on && loc.on && loc.topic;
+    if (!on) return `<div class="section-title"><h2>Lembretes</h2></div>
+      <p class="small muted">${whatPush}</p>
+      ${isAndroid() ? '<p class="small mt-s">No Android, o APK do Crônica avisa sozinho, sem instalar mais nada.</p>' : ''}
+      <button class="btn block mt" data-act="ntfy-setup">${ic('clock')} Receber notificações ${isAndroid() ? 'pelo ntfy' : 'no iPhone'}</button>
+      <button class="btn block quiet mt-s" data-act="rem-ics">Prefiro o Calendário, sem instalar nada</button>`;
+    const next = E.reminderPlan(state, Date.now(), 2)[0];
+    const fmtN = (x) => { const d = new Date(x.at); return `${dayKey(d) === today() ? 'hoje' : 'amanhã'}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${x.title}`; };
     return `<div class="section-title"><h2>Lembretes</h2></div>
-      <p class="small muted">${what}</p>
-      <p class="small mt-s">${isAndroid() ? 'No Android, o APK do Crônica avisa sozinho. Aqui no navegador, ' : 'No iPhone, '}o Crônica coloca os lembretes no Calendário, que avisa mesmo com tudo fechado.</p>
-      <button class="btn block ghost mt" data-act="rem-ics">${ic('clock')} Adicionar lembretes ao Calendário</button>`;
+      <div class="toggle"><span>Notificações pelo ntfy<br><span class="tiny muted">${whatPush}</span></span><button class="switch on" data-act="ntfy-off" role="switch" aria-checked="true" aria-label="Notificações pelo ntfy"></button></div>
+      <div class="chips mt-s"><button class="chip ${cfg.missions ? 'on' : ''}" data-act="rem-opt" data-k="missions">Missões na hora marcada</button>${hasWater ? `<button class="chip ${cfg.water ? 'on' : ''}" data-act="rem-opt" data-k="water">Água ao longo do dia</button>` : ''}<button class="chip ${cfg.names !== false ? 'on' : ''}" data-act="rem-opt" data-k="names">Mostrar o nome da missão</button></div>
+      <p class="tiny muted mt-s">${next ? `Próximo: ${esc(fmtN(next))}` : 'Nenhum lembrete nos próximos dois dias.'}${loc.ok ? '' : ' · ainda não enviado: abra o Crônica com internet'}</p>
+      <p class="tiny muted mt-s">O Crônica agenda as próximas 24 h a cada abertura. Um lembrete já agendado toca mesmo se você fizer antes da hora.</p>
+      <button class="btn block quiet mt-s" data-act="ntfy-setup">Ver o canal e mandar um teste</button>`;
   }
   const st = cfg.on ? notifState() : 'ok';
   const next = cfg.on && st === 'ok' ? E.reminderPlan(state, Date.now(), 2)[0] : null;
@@ -2787,6 +2847,28 @@ const handlers = {
   'rem-opt': (t) => setReminders({ [t.dataset.k]: !E.reminderSettings(state)[t.dataset.k] }),
   'rem-android': () => { try { window.CronicaAndroid.openNotificationSettings(); } catch {} },
   'rem-ics': () => remindersToCalendar(),
+  'ntfy-setup': () => pushSetupSheet(),
+  'ntfy-copy': () => copyText(pushGet().topic || ''),
+  'ntfy-test': async (t) => {
+    t.disabled = true;
+    try {
+      await pushSend({ topic: pushGet().topic, title: 'Crônica', message: 'Teste: se você está vendo isto, os lembretes vão chegar.', tags: ['bell'] });
+      toastText('Enviado. Chegou no ntfy?');
+      const ok = $('#ntfy-ok'); if (ok) ok.hidden = false;
+    } catch { toastText('Não foi possível enviar agora. Confira a internet e tente de novo.'); }
+    t.disabled = false;
+  },
+  'ntfy-on': () => {
+    pushSet({ ...pushGet(), on: true, sent: {}, ok: 0 });
+    const next = structuredClone(state);
+    next.settings = { ...next.settings, reminders: { ...E.reminderSettings(state), on: true } };
+    if (commit(next, { noRender: true })) { syncReminders(true); settingsSheet(); toastText('Lembretes ligados.'); }
+  },
+  'ntfy-off': () => {
+    pushSet({ ...pushGet(), on: false, sent: {} });
+    settingsSheet();
+    toastText('Desligado. O que já estava agendado para as próximas horas ainda pode tocar.');
+  },
   'rem-ics-share': async () => { try { await navigator.share({ files: [remindersToCalendar.file], title: 'Lembretes do Crônica' }); } catch {} },
   motion: (t) => {
     const v = state.settings.motion === 'reduce' ? 'auto' : 'reduce';

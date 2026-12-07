@@ -92,7 +92,8 @@ Cada atividade tem três camadas: **registrar** (um toque, como sempre), **detal
 Em **Ajustes › Lembretes**. O Crônica decide os lembretes pelo plano: a hora de cada missão e, para quem acompanha água, toques a cada ~3 h acordado. Nunca no horário de sono, nunca sobre cigarro ou álcool (lembrar provoca vontade), nada para o que “já é seu”, e o que já foi feito não toca.
 
 - **Android (APK)**: lembretes nativos, sem servidor. O Crônica manda ao aparelho a agenda dos próximos 7 dias; o Android toca na hora mesmo com o Crônica fechado e volta a armar depois de reiniciar. Cada mudança (marcar feito, mudar o plano) reenvia a agenda.
-- **iPhone e navegador**: um site instalado não consegue agendar notificações sozinho (precisaria de servidor de push). Os mesmos lembretes vão para o **Calendário** como eventos semanais com alerta, que avisam com tudo fechado. O Calendário não sabe o que já foi feito.
+- **iPhone (3.1.7)**: um site instalado não agenda notificações sozinho. O Crônica usa o app gratuito **ntfy** (sem cadastro): a pessoa instala, assina um canal aleatório gerado pelo Crônica e manda um teste. A cada abertura, o Crônica agenda no ntfy.sh os lembretes das próximas 24 h, sem repetir os já enviados; o ntfy entrega na hora com tudo fechado. Os textos passam pelo ntfy.sh (dá para esconder o nome da missão); cigarro e álcool nunca vão. Um lembrete já agendado toca mesmo se a missão for feita antes.
+- **Calendário (alternativa sem instalar nada)**: os mesmos lembretes como eventos semanais com alerta. O Calendário não sabe o que já foi feito.
 
 ## Quests, patentes e marcos
 
