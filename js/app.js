@@ -7,7 +7,7 @@ import {
 import * as S from './store.js';
 import * as A from './anim.js';
 
-const VERSION = '3.1.7';
+const VERSION = '3.1.8';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const ic = (n, cls = '') => `<svg class="i ${cls}" aria-hidden="true"><use href="#i-${esc(n)}"/></svg>`;
@@ -1914,8 +1914,9 @@ function remindersHTML() {
     if (!on) return `<div class="section-title"><h2>Lembretes</h2></div>
       <p class="small muted">${whatPush}</p>
       ${isAndroid() ? '<p class="small mt-s">No Android, o APK do Crônica avisa sozinho, sem instalar mais nada.</p>' : ''}
-      <button class="btn block mt" data-act="ntfy-setup">${ic('clock')} Receber notificações ${isAndroid() ? 'pelo ntfy' : 'no iPhone'}</button>
-      <button class="btn block quiet mt-s" data-act="rem-ics">Prefiro o Calendário, sem instalar nada</button>`;
+      <button class="btn block mt" data-act="rem-ics">${ic('clock')} Lembretes no Calendário${isAndroid() ? '' : ' do iPhone'}</button>
+      <p class="tiny muted mt-s">Sem instalar nada: o Calendário avisa na hora, mesmo com o Crônica fechado.</p>
+      <button class="btn block quiet mt-s" data-act="ntfy-setup">Usar o app ntfy</button>`;
     const next = E.reminderPlan(state, Date.now(), 2)[0];
     const fmtN = (x) => { const d = new Date(x.at); return `${dayKey(d) === today() ? 'hoje' : 'amanhã'}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${x.title}`; };
     return `<div class="section-title"><h2>Lembretes</h2></div>
